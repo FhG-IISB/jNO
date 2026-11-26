@@ -36,7 +36,7 @@ path is unaffected.
 | Affine parameter lowering | one trainable scalar per additive term, not nested | raises |
 | Enclosure radiation (`d.irradiation`) | 2-D / axisymmetric, diffuse-grey, transparent media only (`kappa == 0`); the term evaluated per face with the field unbound, no derivatives, no network or frozen parameter (a runtime scalar `jno.np.parameter`, in the term or in `eps`, is read at the value `fem.solve(name=value)` gives); the view factors and the tangent block on the radiating nodes are dense | raises |
 | `jno.derived` nonlocal fields | nodal Lagrange `on=` only; no chained derived fields; host geometry closed over by the rule is **frozen at build**, so it goes stale on a moving mesh | raises, except the moving mesh — **silent** |
-| Plasticity | small-strain, isotropic, linear-hardening | raises |
+| Plasticity | J2: small or finite strain (log-strain exponential map), linear or Voce isotropic and Armstrong–Frederick kinematic hardening, rate-independent or Perzyna -- all as formulas; tested on homogeneous oracles (`tests/test_fem_finite_plasticity.py`). Locking: P2 displacement, no F-bar at finite strain. Not anisotropic yield, crystal plasticity or contact-driven forming in a test | raises |
 | `jno.np.root` (per-point nonlinear solve) | native FEM assembler (weak terms, `.evolves`, `.initialize`); one small system per point, no Integral or `cellwise` in the residual; a point that does not converge is NaN and the march refuses the step (a steady solve sees a non-finite residual) | raises |
 | `.initialize` on a march | a volume state: number, tensor of its shape or formula (a parameter allowed); the unknown: number, nodal array or formula without a parameter; not a surface state | raises |
 | `tau.i(-1)` (the previous step of a march) | native 2-D/3-D Lagrange `domain(tau=...)` marches only; offset `-1` only; not with `tau=jno.solve.arclength(...)`; at the first step it is one declared grid step back | raises |
@@ -193,7 +193,8 @@ path is unaffected.
     constitutive branch, and the return map is never evaluated on cells carrying another material's
     constants. That is what makes a plastic part bearing on an elastic one expressible.
 
-    Kinematic / nonlinear (Voce) hardening are separate formulas, not built.
+    Kinematic (Armstrong–Frederick) and nonlinear (Voce) hardening, rate dependence and finite strain are
+    formulas with a per-point `jno.np.root` -- see *Finite-strain plasticity* in formulations.
 
 ??? measured "Curved boundaries: P3 buys nothing over P2"
     With the **default straight-sided** mesh the domain itself is approximated to O(h²), and that

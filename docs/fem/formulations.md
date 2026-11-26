@@ -310,8 +310,9 @@ and refuses a form that reads it. Checked against the exact backward-Euler recur
 uniform grid, an explicit non-uniform schedule and an adaptive one (`tests/test_fem_tau_step.py`).
 
 !!! warning "Scope"
-    small-strain, isotropic, linear-hardening; 3-D (2-D is plane strain). Kinematic / nonlinear
-    hardening and contact are separate (not built).
+    This section: small-strain, isotropic, linear hardening (closed-form return); 3-D (2-D is plane strain).
+    Nonlinear (Voce) and Armstrong–Frederick hardening, rate dependence and finite strain are below
+    ("Finite-strain plasticity"), through `jno.np.root`.
 
 **A state can be shared by a coupled system.** The march is not single-field: history buffers are indexed
 by *cell*, never by field, and the readout gathers every field's cell DOFs at once — so a state written
@@ -464,7 +465,44 @@ mech = inner(einsum("...ij,...jk->...ik", F, S), H(phi), 2)      # ∫ (F S):∇
 ```
 
 `jno.fem` routes the nonlinear form to Newton (exact 20%-stretch patch test; reduces to linear elasticity
-as strain → 0). Combine with the plastic return map for finite-strain plasticity — both are formulas.
+as strain → 0).
+
+### Finite-strain plasticity — the exponential map, and `root` for the multiplier
+
+Large-strain J2 is the small-strain return map applied to **logarithmic** strain (Simo, CMAME 99, 1992;
+Simo & Hughes 1998, ch. 9). The state is the inverse plastic metric `Cp⁻¹ = Fp⁻¹Fp⁻ᵀ`, which starts at the
+identity; the elastic trial is `be = F Cp⁻¹ Fᵀ`, its log strain `½ logm(be)`, and the update is the exponential
+map. With Voce hardening the plastic multiplier has no closed form, so it is a per-point `root`:
+
+```python
+mm, tp = lambda A, B: einsum("...ij,...jk->...ik", A, B), lambda A: einsum("...ij->...ji", A)
+cpi, _ = d.fem_symbols(value_shape=(3, 3)); cpi.initialize(I)      # Cp⁻¹, at rest the identity
+al, _ = d.fem_symbols()                                            # accumulated plastic strain
+F = I + jac(u, X); Fi = inv(F)
+eps_tr = 0.5 * logm(mm(mm(F, cpi.i(-1)), tp(F)))                   # trial elastic log strain
+tau_tr = K * trace(eps_tr) * I + 2 * mu * dev(eps_tr)              # Hencky (Kirchhoff) stress
+sy = lambda a: sy0 + Q * (1 - exp(-b * a))                         # Voce
+f  = lambda g: nrm(dev(tau_tr)) - 2 * mu * g - rt * sy(al.i(-1) + rt * g)
+dg = where(f(0.0) > 0, root(f, x0=0.0), 0.0)                       # the multiplier, per point
+nd = dev(tau_tr) / nrm(dev(tau_tr))
+tau_s = tau_tr - 2 * mu * dg * nd                                  # returned stress
+jno.fem([
+    inner(mm(tau_s, tp(Fi)), jac(phi, X), 2),                      # ∫ P : ∇φ,  P = τ F⁻ᵀ
+    cpi.evolves(mm(mm(Fi, expm(2 * (eps_tr - dg * nd))), tp(Fi))), # exponential-map update
+    al.evolves(al.i(-1) + rt * dg),
+    ...,                                                           # the grips
+]).solve()
+```
+
+A rate law replaces `where(f(0) > 0, root(f), 0)` by the Perzyna residual
+`root(lambda g: g - gdot0 * (tau - tau.i(-1)) * maximum(f(g) / sy0, 0) ** m, x0=0.0)`, which is zero where the
+point is elastic; an Armstrong–Frederick back stress is one more `(3, 3)` state and the relative stress
+`dev(tau_tr) - Xb.i(-1) / (1 + g_k g)` inside `f`. Checked on a cube in homogeneous uniaxial strain to a 30 %
+stretch against an independent recurrence in principal log strains (Voce, Armstrong–Frederick, Perzyna on a
+non-uniform schedule, adiabatic heating with thermal softening), with `det Cp⁻¹ = 1` to 1e-10 and the gradient
+to `sy0` through the whole march against finite differences (`tests/test_fem_finite_plasticity.py`); the
+coupled notched-bar tutorial adds heat conduction and gradient damage. Locking: plastic flow keeps volume, so
+use P2 displacement (no F-bar here).
 
 ### Hyperelasticity — the energy is the input
 
