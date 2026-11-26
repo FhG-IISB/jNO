@@ -228,6 +228,13 @@ def lower_initial_values(constraints):
         dom = u.__dict__.get("_domain")
         if dom is None or not getattr(dom, "_is_time_dependent", False):
             continue  # steady: the starting point, read by fem.solve()
+        if getattr(dom, "_is_pseudo_time", False):
+            # A `domain(tau=...)` load-path march has no `u.t`, so an initial-condition TERM would turn the
+            # form transient and be refused with an unrelated message. The march reads the value itself
+            # (the unknown's start and each internal state's buffer); record it for the changed-after-build
+            # guard all the same.
+            used.append((u, u.__dict__.get("_initial_version", 0)))
+            continue
         if getattr(u, "_is_constant", False):
             raise ValueError(
                 f"jno.fem: {u.name}.initialize(...) on a constant unknown of a time-dependent problem: a constant "

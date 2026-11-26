@@ -1999,10 +1999,17 @@ def assemble_fem_native(
     for _exprs in boundary_terms.values():
         for bare in _exprs:
             _collect_runtime_parameter_exprs(bare, _rt_param_exprs)
-    # The state readout reads the same packed slots, so a parameter that only an `.evolves` update uses
-    # (e.g. the initial notch length of a history field) is registered like one in a weak-form term.
+    # A state's `.evolves` formula and its `.initialize` start are evaluated by the same kernels (the state
+    # readout, `initial_states`), so a parameter read only there must be packed too.
+    from ...trace import Placeholder
+
     for _su in (evolution or {}).values():
-        _collect_runtime_parameter_exprs(_su.formula, _rt_param_exprs)
+        if getattr(_su, "formula", None) is not None:
+            _collect_runtime_parameter_exprs(_su.formula, _rt_param_exprs)
+        _start = getattr(getattr(_su, "target", None), "__dict__", {}).get("_initial")
+        _start = getattr(_start, "_expr", _start)
+        if isinstance(_start, Placeholder):
+            _collect_runtime_parameter_exprs(_start, _rt_param_exprs)
     # Point loads handed over by `jno.fem` (`c * v(px, py, pz)`): their coefficients and coordinates may
     # be runtime parameters too, so they join the parameter set the solve threads through.
     # Their parameters ride `runtime_parameter_exprs` (so the solve receives their values in `args`) but stay
@@ -2234,6 +2241,22 @@ def assemble_fem_native(
             )
         else:
             history_roles[key] = "frozen"  # plain-domain history read, threaded by hand; not marchable
+
+    # Where each internal state STARTS: `state.initialize(value)` on a march (a number, a tensor of the
+    # state's shape, or a formula of the coordinates / runtime parameters, evaluated at the quadrature
+    # points). States without one start at zero, as before. A primary unknown's history starts from the
+    # unknown's own `u.initialize` (the march seeds it from the readout at the start).
+    initial_values: Dict[Any, Any] = {}
+    for key, (base, _depth) in _history_raw.items():
+        if history_roles.get(key) != "internal" or "_initial" not in getattr(base, "__dict__", {}):
+            continue
+        if key in _surf_history_raw:
+            raise NotImplementedError(
+                f"jno.fem: {display_name(base)}.initialize(...) on a SURFACE state (one read in a boundary "
+                "term) is not wired; surface states start at zero. Initialize a volume state, or write the "
+                "start into the state's `.evolves` formula."
+            )
+        initial_values[key] = base.__dict__["_initial"]
 
     # A trainable DIRICHLET VALUE ``u(region) - net(x)`` (an unknown boundary profile). The net is not an
     # integrand coefficient -- it is evaluated at the boundary NODES to form the Dirichlet lift -- so it is
@@ -3882,6 +3905,48 @@ def assemble_fem_native(
                     m = jnp.asarray(_mask).reshape((-1,) + (1,) * (nxt.ndim - 1))
                     nxt = jnp.where(m, nxt, keep)
             out[key] = nxt
+        return out
+
+    def _fit_initial(v, shape, name, vs):
+        try:
+            return jnp.broadcast_to(v, shape)
+        except ValueError:
+            raise ValueError(
+                f"jno.fem: {name}.initialize(...) gives a value of shape {tuple(jnp.shape(v))}, which does not "
+                f"fit the state's per-point shape {tuple(vs)}. A state lives at "
+                "the quadrature points: give a number, a tensor of the state's shape (e.g. "
+                "`jno.np.identity(3)`), or a formula of the coordinates -- not nodal values."
+            ) from None
+
+    def initial_states(t=0.0, args=None):
+        """The starting value of every internal state with a ``.initialize(value)``, at the quadrature
+        points: ``{history_key: (n_cells, n_quad, *value_shape)}``. Traced in ``args`` (runtime parameters
+        inside the value get a gradient), so the march calls it inside its compiled program."""
+        from ..._fem import _bare as _bare_value
+        from ...trace import Placeholder as _PH
+
+        out: Dict[Any, Any] = {}
+        if not initial_values:
+            return out
+        dtype = jnp.zeros(()).dtype
+        local_all = jnp.zeros((n_cells, int(cell_all_dofs.shape[1])), dtype=dtype)
+        for key, val in initial_values.items():
+            spec = history_specs[key]
+            per_point = (int(spec["shape"][1]),) + tuple(spec["value_shape"])
+            name = spec["name"]
+            v = _bare_value(val)
+            if isinstance(v, _PH):
+                formula = _lower_statefield_to_trial(v, {})
+                out[key] = _elem_map(
+                    lambda c, la, _f=formula: _fit_initial(
+                        _vol_elem_readout(c, la, _f, t, args), per_point, name, per_point[1:]
+                    ),
+                    (jnp.arange(n_cells), local_all),
+                    _cell_chunk(n_cells, 1, cell_all_dofs.shape[1]),
+                ).astype(dtype)
+            else:
+                one = _fit_initial(jnp.asarray(v, dtype=dtype), tuple(spec["value_shape"]), name, spec["value_shape"])
+                out[key] = jnp.broadcast_to(one, (n_cells,) + per_point)
         return out
 
     # Which entries of a gap table a re-pairing may replace. `faces` (which facets are secondary),
@@ -6900,6 +6965,7 @@ def assemble_fem_native(
             _op.history_roles = history_roles  # {key: "primary" | "internal"} — how each state advances
             _op.state_readout = state_readout  # (u, t, args) -> {key: next per-QP VOLUME state}; march driver
             _op.surface_state_readout = surface_state_readout  # (u, t, args) -> {key: next per-FACE state}
+            _op.initial_states = initial_states  # (t, args) -> {key: start of each initialized internal state}
             _op.reads_previous_tau = TAU_PREV_TAG in temporal_tags  # `tau.i(-1)`: the march delivers args["__tau_prev__"]
             _op.path_specs = path_specs  # {fid: {frames (n_steps, n_nodes), ...}} — per-step load-path fields
             _op.derived_specs = derived_specs  # {fid: {fn, in_slices, every, ...}} — jno.derived rules

@@ -278,6 +278,12 @@ u.initialize(jno.np.sin(jno.np.pi * x) * jno.np.sin(jno.np.pi * y))   # a formul
 - **Time-dependent domain:** the initial state, the same as the term `u(initial) - u0` (which still works;
   giving both for one field raises). `jno.fem` reads it when it builds the form, so set it first; changing it
   afterwards raises at `fem.solve()`.
+- **Load-path march** (`domain(tau=...)`): the unknown's start, and for an internal state
+  (`state.evolves(...)`) the value its `.i(-1)` reads at the first step. A state takes a number, a tensor
+  of its shape (`cp.initialize(jno.np.identity(3))`) or a formula of the coordinates, evaluated at the
+  quadrature points; a runtime parameter inside a state's start gets a gradient. The unknown's start is
+  evaluated once, before the march, so it may not carry a parameter (that raises). Not yet for a surface
+  state (one read in a boundary term).
 - Not with `adapt=`: a start does not survive the change of mesh.
 - The same `u.initialize` is read by `jno.fdm` (steady start and initial state alike).
 

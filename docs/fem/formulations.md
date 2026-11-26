@@ -284,6 +284,14 @@ traj = jno.fem([
     auto-buffered from the solved `u` — no `.evolves`; an **internal** state read at `.i(-1)` with no
     `.evolves` on a `tau=` domain is a build error (never a silently frozen buffer = deformation theory).
 
+**Where a state starts is `.initialize`.** A history buffer starts at zero unless the state is given a
+start, so a state whose rest value is not zero needs no offset bookkeeping:
+
+```python
+cpi, _ = d.fem_symbols(value_shape=(3, 3))     # the inverse plastic metric Cp⁻¹, at rest the identity
+cpi.initialize(jno.np.identity(3))             # a number, a tensor of the state's shape, or a formula
+```
+
 **The step size is `tau - tau.i(-1)`.** On the march coordinate itself, `tau.i(-1)` is the previous step's
 `tau`, so a rate law, a heat equation or an inertia term writes the step it is actually taking — also when an
 explicit schedule or `fem.solve(tau=jno.solve.adaptive(...))` chooses the steps, where a constant typed into the

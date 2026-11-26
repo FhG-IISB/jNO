@@ -139,7 +139,37 @@ def run_history_march(fem, solve_fn=None, path=None, contact=None, values=None, 
     # (n_bfaces, n_quad_surf, depth, *shape). Depth = the most-negative `.i(k)` the form uses.
     buffers0 = {k: jnp.zeros(s["shape"], dtype=dtype) for k, s in specs.items()}
     sbuffers0 = {k: jnp.zeros(s["shape"], dtype=dtype) for k, s in surf_specs.items()}
-    u0 = jnp.zeros(n_dofs, dtype=dtype)
+    # Where the march STARTS: `u.initialize(...)` on the unknown, `state.initialize(...)` on an internal state
+    # (zero where none is given). The unknown's start is a constant, evaluated once here; the states' are
+    # evaluated by `_initial_carry` INSIDE each leg's program, so a runtime parameter in a state's start
+    # reaches the gradient and no start is ever baked into a cached program.
+    _x0 = fem._initialized_x0() if hasattr(fem, "_initialized_x0") else None
+    u0 = jnp.zeros(n_dofs, dtype=dtype) if _x0 is None else jnp.asarray(_x0, dtype=dtype).reshape(-1)
+    _init_states = getattr(op, "initial_states", None)
+    _roles = dict(getattr(op, "history_roles", {}) or {})
+    _primary = [k for k in specs if _roles.get(k) == "primary"]
+
+    def _initial_carry(param_args):
+        """``(u0, buffers0, sbuffers0)`` with every initialized start filled in, every depth slot alike.
+
+        A primary unknown's history (``u.i(-1)``) starts at the unknown's own start, read out at the quadrature
+        points exactly as the march reads it after a step."""
+        bufs = dict(buffers0)
+        if _init_states is not None:
+            for k, v in _init_states(tau_grid[0], dict(param_args)).items():
+                bufs[k] = jnp.broadcast_to(jnp.expand_dims(v, 2), specs[k]["shape"]).astype(dtype)
+        if _x0 is not None and _primary:
+            args = {
+                "__history__": bufs,
+                "__surface_history__": sbuffers0,
+                "__loadpath__": {},
+                "__tau_prev__": jnp.asarray(tau_prev0, dtype=dtype),
+                **param_args,
+            }
+            at0 = readout(u0, tau_grid[0], args)
+            for k in _primary:
+                bufs[k] = jnp.broadcast_to(jnp.expand_dims(at0[k], 2), specs[k]["shape"]).astype(dtype)
+        return u0, bufs, sbuffers0
 
     # Read-only per-load-step fields (``freeze_path``): one nodal frame per load step, scanned alongside
     # ``tau_grid`` and delivered to the residual/readout on ``args["__loadpath__"]`` (like ``__history__``,
@@ -313,13 +343,13 @@ def run_history_march(fem, solve_fn=None, path=None, contact=None, values=None, 
 
         spec = claim("load-path march")
         if spec is not None:
-            return _march_checkpointed(spec, _scan_step(param_args), (u0, buffers0, sbuffers0), _grid, _frames, param_args)
+            return _march_checkpointed(spec, _scan_step(param_args), _initial_carry(param_args), _grid, _frames, param_args)
         # Compiled once per (operator, solver) and reused by every later solve: the scan used to run eagerly,
         # so each `fem.solve()` traced and compiled the whole march again (see `_cached`). The previous-tau
         # column is a scan INPUT, never captured, so a second solve over another schedule reuses the program.
         scan = _cached(
             "scan",
-            lambda: jax.jit(lambda pa, g, gp, f: lax.scan(_scan_step(pa), (u0, buffers0, sbuffers0), (g, gp, f))),
+            lambda: jax.jit(lambda pa, g, gp, f: lax.scan(_scan_step(pa), _initial_carry(pa), (g, gp, f))),
         )
         _final, (traj, r_end, r_start) = scan(param_args, _grid, previous_taus(_grid, tau_prev0), _frames)
         _check_march_converged(r_end, r_start, _grid, solve_fn, states=traj)
@@ -463,7 +493,7 @@ def run_history_march(fem, solve_fn=None, path=None, contact=None, values=None, 
         if not (0.0 < relax <= 1.0):
             raise ValueError(f"fem.solve(tau=..., contact=...): relax must lie in (0, 1], got {relax}.")
         tables = repair(np.zeros(n_dofs), capture=spec.capture)
-        u, bufs, sbufs = u0, buffers0, sbuffers0
+        u, bufs, sbufs = _initial_carry(param_args)
         traj = []
         for k in range(n_steps):
             tau_k = tau_grid[k]
@@ -589,7 +619,7 @@ def run_history_march(fem, solve_fn=None, path=None, contact=None, values=None, 
             op=op,
             readout=readout,
             surf_readout=surf_readout,
-            buffers0=buffers0,
+            buffers0=_initial_carry({})[1],
             sbuffers0=sbuffers0,
             u0=u0,
             tau_pts=tau_pts,
@@ -643,9 +673,7 @@ def run_history_march(fem, solve_fn=None, path=None, contact=None, values=None, 
                 path,
                 limits,
                 tau_pts,
-                u0,
-                buffers0,
-                sbuffers0,
+                *_initial_carry(param_args),
                 _step_once,
                 param_args,
                 dtype,

@@ -459,6 +459,13 @@ def _unknown_symbol_of(node: Any) -> Any:
     return None
 
 
+def _reads_runtime_parameter(fem, expr) -> bool:
+    """Does ``expr`` contain one of the form's runtime (trainable) parameter nodes? Matched by identity."""
+    exprs = getattr(getattr(fem, "_op", None), "runtime_parameter_exprs", None) or {}
+    ids = {id(_bare(e)) for e in exprs.values()}
+    return bool(ids) and any(id(n) in ids for n in _walk(expr))
+
+
 def _lower_unknowns(obj: Any) -> Any:
     """Replace every ``domain.unknown()`` field in a term (or a list of terms) by its trial symbol.
 
@@ -5693,11 +5700,14 @@ class FEM:
             return out
         return Solution(out, lay[0])
 
-    def _initialized_x0(self):
+    def _initialized_x0(self):  # noqa: C901 -- one branch per accepted value kind
         """The starting point from the fields' ``.initialize(value)`` (zero where a field has none), or None when no
         field of a steady problem is initialized. A number fills its field (or one value per component), a nodal
         array is taken as it is, and a formula of the coordinates is evaluated at the field's DOF nodes."""
-        if self._mode not in ("linear", "nonlinear", "complex") or getattr(self.domain, "_is_time_dependent", False):
+        _march = bool(getattr(self.domain, "_is_pseudo_time", False))
+        if self._mode not in ("linear", "nonlinear", "complex") or (
+            getattr(self.domain, "_is_time_dependent", False) and not _march
+        ):
             return None  # a time-dependent form: initialize is its initial state, built in by jno.fem
         trials = {}
         for c in self._constraints or []:
@@ -5720,6 +5730,13 @@ class FEM:
                 continue
             size, val = int(offs[i + 1] - offs[i]), u.__dict__["_initial"]
             ncomp = int(np.prod(getattr(u, "value_shape", ()) or (1,)))
+            if _march and isinstance(_bare(val), Placeholder) and _reads_runtime_parameter(self, _bare(val)):
+                raise NotImplementedError(
+                    f"{u.name}.initialize: on a load-path march the unknown's start is evaluated once, before "
+                    "the march, so a runtime parameter inside it would get no gradient. Start the unknown at a "
+                    "number or a formula of the coordinates; an internal state's `.initialize` may carry a "
+                    "parameter (it is evaluated inside the march)."
+                )
             if isinstance(_bare(val), Placeholder):
                 if getattr(u, "_is_constant", False):
                     raise ValueError(f"{u.name}.initialize: a constant unknown starts at a number, not a formula.")
