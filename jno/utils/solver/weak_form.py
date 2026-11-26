@@ -38,6 +38,7 @@ from ...trace import (
     Literal,
     ModelCall,
     Placeholder,
+    Root,
     StateField,
     TestFunction,
     TrialFunction,
@@ -693,6 +694,11 @@ def _is_obviously_nonlinear_in_unknown(domain, expr):
     # `F` is (a hyperelastic P = dpsi/dF always is). Structural, like the gap above: the assembled-linear
     # path would build a tangent at u=0 and be silently wrong for every stretch but zero.
     if isinstance(expr, Diff) and _contains_unknown_symbol(domain, expr.wrt):
+        return True
+
+    # `root(fn)` solves a nonlinear equation per point; it is nonlinear in the unknown whenever its residual
+    # reads it (the plastic multiplier of a return map always does), even if `fn` looks linear in it.
+    if isinstance(expr, Root) and _contains_unknown_symbol(domain, expr.target):
         return True
 
     # A `jno.derived` field is a FrozenField, and a FrozenField is invisible to unknown-detection BY

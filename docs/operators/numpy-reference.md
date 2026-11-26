@@ -204,6 +204,26 @@ These are the tensor primitives a finite-strain constitutive update needs:
 `inv` for the multiplicative split `F = Fₑ·Fₚ`, `det` for the volumetric part
 `J = det F`, and `logm`/`expm` for a log-strain (Hencky) return map.
 
+### A per-point nonlinear solve — `root`
+
+`jnn.root(fn, x0)` is the `x` with `fn(x) = 0`, solved at **every quadrature point on its
+own**: the implicit local law of a return map with no closed form (Voce hardening, a Perzyna
+rate law, a finite-strain flow update). `fn` receives the unknown (index a vector one by
+component, `g[0]`) and returns the residual of its shape; `x0` is the start and fixes the shape.
+
+```python
+Δγ = jnn.root(lambda g: 3*μ*g + σy(α.i(-1) + g) - q_trial, x0=0.0)        # a Voce return
+g  = jnn.root(lambda g: jnn.stack([g[0] + g[1]**3 - a, g[1] - g[0] - b]), x0=[0.0, 0.0])
+```
+
+Newton per point in a `lax.while_loop` (the per-point Jacobian from one JVP per component,
+closed-form inverses up to 3 components), differentiated by the implicit function theorem
+(`jax.lax.custom_root`), so the FEM tangent and a parameter gradient get the exact derivative of
+the root, never the iterations. A root referenced many times in a term is solved once. A point
+that has not converged after `maxiter` steps (default 50, `tol=1e-12` relative step) is NaN, and
+the march that reads it refuses the step, naming `jno.np.root`. No Integral or `cellwise` inside
+the residual; native FEM assembler only.
+
 ---
 
 ## Symbolic Arithmetic

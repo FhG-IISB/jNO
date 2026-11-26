@@ -1083,6 +1083,47 @@ def det(x) -> FunctionCall:
     return _attach_coords(FunctionCall(_small_det, [_u(x)], name="det"), [x])
 
 
+def root(fn, x0=0.0, *, tol: float = 1e-12, maxiter: int = 50):
+    """``x`` with ``fn(x) = 0``, solved **at every quadrature point on its own** -- the implicit local law of a
+    constitutive update (the plastic multiplier of a Voce or Perzyna return map, a finite-strain flow update).
+
+    Example::
+
+        root = jno.np.root
+        Δγ = root(lambda g: 3*μ*g + σy(α.i(-1) + g) - q_trial, x0=0.0)     # a Voce return
+        g = root(lambda g: jno.np.stack([g[0] + g[1]**3 - a, g[1] - g[0] - b]), x0=[0.0, 0.0])
+
+    ``fn`` receives the unknown (a scalar, or a vector/tensor whose shape is ``x0``'s; index it by component,
+    ``g[0]``) and returns the residual of the same shape, written with any other expressions of the form -- the
+    trial, ``state.i(-1)``, coordinates, parameters, ``tau``.
+
+    Solved by Newton in a ``lax.while_loop``, with the per-point Jacobian from one JVP per component of the
+    unknown (closed-form inverses up to 3 components, ``jnp.linalg.solve`` above), stopping when every point's
+    step is below ``tol * (1 + |x|)``. Differentiated by the implicit function theorem
+    (``jax.lax.custom_root``): the FEM tangent and a parameter gradient see ``dx = -(dR/dx)^{-1} dR``, the exact
+    derivative of the root, never the iterations.
+
+    Fails loud: a point that has not converged after ``maxiter`` steps is set to NaN, and the solve that uses it
+    refuses its result, naming ``jno.np.root``. A residual that does not depend on its unknown raises here.
+
+    Scope: one equation (system) per point -- no Integral or ``cellwise`` inside the residual. Small systems
+    (a handful of unknowns); inequality conditions are written into the residual (``maximum(f, 0)``).
+    Evaluated by the native FEM assembler (weak terms, ``.evolves`` updates, ``.initialize`` starts).
+
+    Args:
+        fn: the residual, a function of the unknown.
+        x0: the starting guess, a number or an array of the unknown's shape (or an expression).
+        tol: relative step tolerance per point.
+        maxiter: Newton steps before a point counts as not converged.
+
+    Returns:
+        Root: the per-point solution, a trace expression.
+    """
+    from .trace import Root
+
+    return Root(fn, x0, tol=tol, maxiter=maxiter)
+
+
 def diff(target, wrt) -> Diff:
     """Differentiate a **scalar** expression w.r.t. another **expression** — ``∂target/∂wrt``.
 

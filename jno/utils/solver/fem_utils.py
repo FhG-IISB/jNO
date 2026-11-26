@@ -38,6 +38,8 @@ from ...trace import (
     OperationCall,
     OperationDef,
     RegionMask,
+    Root,
+    RootSlot,
     StateField,
     TagMask,
     TensorTag,
@@ -939,6 +941,16 @@ def _gather_temporal_tags(node, out=None):
                 _gather_temporal_tags(v, out)
         return out
 
+    # Any other node (a `diff`, a `root`, a cellwise mean, a history read, ...) evaluates its children in the
+    # same kernel, so a `tau` (or `tau.i(-1)`, a rate law's step) below it needs its slot as well; walking
+    # only the arithmetic nodes above left it to fall through to the domain context and raise.
+    from ...trace import Placeholder as _PlaceholderT
+
+    if isinstance(node, _PlaceholderT):
+        from .solver_helper import iter_children
+
+        for child in iter_children(node) or ():
+            _gather_temporal_tags(child, out)
     return out
 
 
@@ -1034,6 +1046,8 @@ _VARYING_NODES = (
     Tracker,
     OperationCall,
     DiffSlot,
+    Root,
+    RootSlot,
 )
 
 
@@ -1500,6 +1514,114 @@ def _call_neural_coefficient(model, module, arg_vals, local):
     )
 
 
+def _root_memo_get(local, node):
+    """A `root` solved once per evaluation: the residual of a return map reads its multiplier many times
+    (stress, flow direction, every state update), and the FEM evaluator has no node memo. Keyed by node identity
+    AND the JAX trace, so a value is never reused in another trace (a nested jvp/grad/vmap)."""
+    from ...trace_evaluator import _trace_state
+
+    memo = local.setdefault("__root_memo__", {})
+    hit = memo.get(id(node))
+    ts = _trace_state()
+    if hit is not None and hit[0] == ts:
+        return memo, ts, hit[1]
+    return memo, ts, None
+
+
+def _eval_root(domain, node, local):
+    """``x`` with ``R(x) = 0`` at every quadrature point (:func:`jno.np.root`).
+
+    The residual is an ordinary JAX function of the injected unknown, ``(n_quad, *value_shape)`` in and out, with
+    the points independent (a batch axis, as for ``diff``). Newton runs in a ``lax.while_loop`` on the flattened
+    per-point unknown ``(n_quad, n)``: the per-point Jacobian is ``n`` JVPs with a basis vector each, never a
+    ``(n_quad, n, n_quad, n)`` jacfwd, and the per-point solve is closed-form up to ``n = 3``. ``custom_root`` gives
+    the implicit derivative. A point whose step is still above ``tol * (1 + |x|)`` after ``maxiter`` steps is NaN."""
+    memo, ts, hit = _root_memo_get(local, node)
+    if hit is not None:
+        return hit
+    from .small_linalg import small_inv
+
+    vs = tuple(node.value_shape)
+    n = int(np.prod(vs)) if vs else 1
+    nq = int(local["physical_quad_points"].shape[0])
+    dtype = jnp.asarray(local["physical_quad_points"]).dtype
+
+    from ...trace import Placeholder as _Ph
+
+    if hasattr(node.x0, "_expr") or isinstance(node.x0, _Ph):
+        x0v = _eval_integrand(domain, getattr(node.x0, "_expr", node.x0), local)
+    else:
+        x0v = jnp.asarray(node.x0, dtype=dtype)
+    try:
+        X0 = jnp.broadcast_to(jnp.reshape(x0v, x0v.shape[:1] + vs) if x0v.ndim > len(vs) else x0v, (nq,) + vs)
+    except (ValueError, TypeError):
+        raise ValueError(
+            f"jno.np.root: the start x0 has shape {tuple(jnp.shape(x0v))}, which does not fit the unknown's "
+            f"per-point shape {vs}."
+        ) from None
+    X0 = jnp.reshape(X0.astype(dtype), (nq, n))
+
+    def R(Xf):
+        """Flattened residual (n_quad, n) of the flattened unknown (n_quad, n)."""
+        val = jnp.reshape(Xf, (nq,) + vs)
+        sub = {**(local.get("__root_slots__") or {}), node.slot.key: val}
+        out = _eval_integrand(domain, node.target, {**local, "__root_slots__": sub, "__root_memo__": {}})
+        out = jnp.asarray(out)
+        r = len(vs)
+        # Component-first, as `jno.np.stack([r0, r1])` builds it from per-point scalars: (*vs, n_quad, 1).
+        if r and out.ndim == r + 2 and out.shape[:r] == vs and out.shape[r] == nq and out.shape[-1] == 1:
+            out = jnp.moveaxis(out[..., 0], r, 0)
+        if out.ndim >= 1 and out.shape[0] == nq and out.size == nq * n:
+            return jnp.reshape(out, (nq, n)).astype(dtype)  # point-first: (n_quad, *vs), or (n_quad, 1) for a scalar
+        if out.size == n and (out.ndim == 0 or out.shape[0] != nq):  # the same residual at every point
+            return jnp.broadcast_to(jnp.reshape(out, (1, n)), (nq, n)).astype(dtype)
+        raise ValueError(
+            f"jno.np.root: the residual has shape {tuple(out.shape)} at {nq} quadrature points, which is not one "
+            f"value of the unknown's shape {vs} per point. Build it from the unknown's components and stack them: "
+            "`jno.np.stack([r0, r1])`."
+        )
+
+    eye = jnp.eye(n, dtype=dtype)
+
+    def point_jac(lin):
+        """(n_quad, n, n): column j is the linear map applied to the j-th basis vector at every point."""
+        cols = [lin(jnp.broadcast_to(eye[j], (nq, n))) for j in range(n)]
+        return jnp.stack(cols, axis=-1)
+
+    def point_solve(J, b):
+        if n == 1:
+            return b / J[..., 0]
+        if n <= 3:
+            return jnp.einsum("qij,qj->qi", small_inv(J), b)
+        return jnp.linalg.solve(J, b[..., None])[..., 0]
+
+    tol, maxiter = node.tol, node.maxiter
+
+    def solve(f, x_init):
+        def cond(c):
+            k, _x, done = c
+            return (k < maxiter) & ~jnp.all(done)
+
+        def body(c):
+            k, x, done = c
+            r, lin = jax.linearize(f, x)
+            dx = point_solve(point_jac(lin), -r)
+            x_new = jnp.where(done[:, None], x, x + dx)
+            small = jnp.max(jnp.abs(dx), axis=-1) <= tol * (1.0 + jnp.max(jnp.abs(x_new), axis=-1))
+            return k + 1, x_new, done | (small & jnp.all(jnp.isfinite(x_new), axis=-1))
+
+        _k, x, done = jax.lax.while_loop(cond, body, (0, x_init, jnp.zeros((nq,), dtype=bool)))
+        return jnp.where(done[:, None], x, jnp.nan)  # a point that never converged poisons what reads it
+
+    def tangent_solve(g, y):
+        return point_solve(point_jac(g), y)
+
+    X = jax.lax.custom_root(R, X0, solve, tangent_solve)
+    out = jnp.reshape(X, (nq,) + vs)
+    memo[id(node)] = (ts, out)
+    return out
+
+
 def _eval_integrand(domain, node, local):
     """
     Evaluate a jNO symbolic expression inside a local kernel.
@@ -1747,10 +1869,23 @@ def _eval_integrand(domain, node, local):
 
         def _scalar_of(value):
             sub = {**(local.get("__diff_slots__") or {}), node._slot.key: value}
-            out = _eval_integrand(domain, rewritten, {**local, "__diff_slots__": sub})
+            # a fresh root memo: a `root` below may depend on the slot, so a value solved outside must not be reused
+            out = _eval_integrand(domain, rewritten, {**local, "__diff_slots__": sub, "__root_memo__": {}})
             return jnp.sum(out)
 
         return jax.grad(_scalar_of)(wrt_val)
+
+    if isinstance(node, RootSlot):
+        slots = local.get("__root_slots__") or {}
+        if node.key not in slots:
+            raise RuntimeError(
+                f"jno.fem: the unknown of a `jno.np.root(...)` ({node.key}) was evaluated outside its root. It is "
+                "the argument of the residual function and must not escape it."
+            )
+        return slots[node.key]
+
+    if isinstance(node, Root):
+        return _eval_root(domain, node, local)
 
     if isinstance(node, Cellwise):
         # Per-cell L2 projection onto P0: the quadrature-WEIGHTED mean over this cell, broadcast back to

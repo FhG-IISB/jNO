@@ -158,3 +158,18 @@ def test_a_parameter_read_only_in_an_evolves_formula_is_packed():
     with exact_steps():
         assert np.isclose(float(end_mean(0.5)), 1.5, atol=ATOL)
         assert np.isclose(float(jax.grad(end_mean)(0.5)), 3.0, rtol=1e-8)
+
+
+def test_a_started_state_in_a_form_that_reads_the_step_size():
+    """The start is evaluated by the same kernels as the form, which pack every time slot -- `tau.i(-1)`
+    included -- so the start must be given the march's first previous tau too (it used to raise)."""
+    d, x, _y, tau = _march_domain(4)
+    v, q = d.fem_symbols()
+    s, _ = d.fem_symbols()
+    s.initialize(1.0)
+    fem = jno.fem([(1.0 + x) * (v - s.i(-1)) * q, s.evolves(s.i(-1) + (tau - tau.i(-1)))])
+    with exact_steps():
+        traj = np.asarray(fem.solve())
+    # s.i(-1) at step k is 1 + k * (1/3): every step, the first included, is one declared grid step long
+    want = 1.0 + np.arange(4) / 3.0
+    np.testing.assert_allclose(traj, np.broadcast_to(want[:, None], traj.shape), rtol=0, atol=ATOL)

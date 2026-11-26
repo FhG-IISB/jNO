@@ -81,6 +81,8 @@ __all__ = [
     "Jacobian",
     "Diff",
     "DiffSlot",
+    "Root",
+    "RootSlot",
     "Cellwise",
     "InsideValue",
     "contains_cellwise",
@@ -5442,6 +5444,116 @@ class Diff(Placeholder):
 
     def __repr__(self):
         return f"Diff({self.target}, wrt={self.wrt})"
+
+
+class RootSlot(Placeholder):
+    """The unknown of a :class:`Root`: a leaf whose value the evaluator injects while it solves. Indexing it
+    picks a COMPONENT (``g[0]``, ``g[i, j]``), never a quadrature point. Not user-facing on its own."""
+
+    def __init__(self, key: str, value_shape=()):
+        self.key = str(key)
+        self.value_shape = tuple(value_shape)
+
+    def __getitem__(self, key):
+        k = key if isinstance(key, tuple) else (key,)
+        if len(k) > len(self.value_shape) or not all(isinstance(i, int) for i in k):
+            raise IndexError(
+                f"jno.np.root: the unknown has per-point shape {self.value_shape}; index it by component with "
+                f"integers (`g[0]`, `g[0, 1]`), got {key!r}."
+            )
+        fc = FunctionCall(lambda a, _k=k, _r=len(self.value_shape): _component(a, _k, _r), [self], name="getitem")
+        fc.getitem_key = (Ellipsis,) + k
+        return fc
+
+    def __repr__(self):
+        return f"RootSlot({self.key})"
+
+
+def _component(a, k, rank):
+    """Component ``k`` of a per-point value ``a`` of shape ``(n_quad, *value_shape)`` (rank = len(value_shape)),
+    as a per-point scalar ``(n_quad, 1)`` -- the convention of every other component in a trace (see
+    ``_component_keeps_axis``), and what keeps a residual stacked component-first, ``(n, n_quad, 1)``, apart
+    from one stacked point-first, ``(n_quad, n)``, even when ``n`` equals the number of points."""
+    lead = a.ndim - rank
+    return a[(slice(None),) * lead + tuple(k)][..., None]
+
+
+class Root(Placeholder):
+    """``x`` with ``residual(x) = 0``, solved independently at every quadrature point. See :func:`jno.np.root`.
+
+    ``target`` is the residual written in the unknown :class:`RootSlot` ``slot``; it is a walked child, so the
+    trial, history reads, parameters and coordinates inside it are found by every pass (nonlinearity, history
+    depth, parameter packing). ``x0`` (a number, an array of the unknown's shape, or an expression) is the
+    starting guess."""
+
+    _slot_counter = 0
+
+    def __init__(self, fn, x0=0.0, *, tol=1e-12, maxiter=50):
+        x0b = x0._expr if hasattr(x0, "_expr") else x0
+        if isinstance(x0b, Placeholder):
+            vs = tuple(getattr(x0b, "value_shape", ()) or ())  # an expression start: its declared shape
+        else:
+            vs = tuple(np.shape(x0b))  # a number or an array: the unknown's per-point shape
+        Root._slot_counter += 1
+        self._slot = RootSlot(f"__root_{Root._slot_counter}__", vs)
+        residual = fn(self._slot)
+        residual = residual._expr if hasattr(residual, "_expr") else residual
+        if not isinstance(residual, Placeholder) or not any(n is self._slot for n in _walk_nodes(residual)):
+            raise ValueError(
+                "jno.np.root: the residual does not depend on its unknown (the argument the function is called "
+                "with), so there is nothing to solve for. Write the residual in that argument: "
+                "`root(lambda g: g**3 + g - a, x0=0.0)`."
+            )
+        if contains_integral(residual):
+            raise ValueError(
+                "jno.np.root: the residual contains an Integral. `root` is POINTWISE -- one equation per "
+                "quadrature point -- so a reduced residual would couple every point. Solve a global equation "
+                "as a field of the form instead."
+            )
+        if contains_cellwise(residual):
+            raise ValueError(
+                "jno.np.root: the residual contains a `jno.np.cellwise` projection, which couples the points of "
+                "a cell; `root` solves each point on its own. Project the result instead: `cellwise(root(...))`."
+            )
+        self.target = residual
+        self.x0 = x0b
+        self.tol = float(tol)
+        self.maxiter = int(maxiter)
+        if self.maxiter < 1 or not (self.tol > 0):
+            raise ValueError(f"jno.np.root: maxiter must be >= 1 and tol > 0; got maxiter={maxiter}, tol={tol}.")
+        self.value_shape = vs
+        _propagate_weak(self, residual)
+
+    @property
+    def slot(self):
+        return self._slot
+
+    def __getitem__(self, key):
+        k = key if isinstance(key, tuple) else (key,)
+        if self.value_shape and all(isinstance(i, int) for i in k) and len(k) <= len(self.value_shape):
+            fc = FunctionCall(lambda a, _k=k, _r=len(self.value_shape): _component(a, _k, _r), [self], name="getitem")
+            fc.getitem_key = (Ellipsis,) + k
+            return fc
+        return super().__getitem__(key)
+
+    def __repr__(self):
+        return f"Root({self.target})"
+
+
+def _walk_nodes(node):
+    """Every trace node below ``node`` (``node`` included), through the walked children."""
+    seen, stack = set(), [node]
+    while stack:
+        n = stack.pop()
+        if id(n) in seen:
+            continue
+        seen.add(id(n))
+        yield n
+        for _kind, _attr, val in _iter_placeholder_children(n):
+            if isinstance(val, Placeholder):
+                stack.append(val)
+            elif isinstance(val, (list, tuple)):
+                stack.extend(v for v in val if isinstance(v, Placeholder))
 
 
 class Cellwise(Placeholder):

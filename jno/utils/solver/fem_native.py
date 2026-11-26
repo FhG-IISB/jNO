@@ -1936,6 +1936,16 @@ def assemble_fem_native(
     for _su in (evolution or {}).values():
         _gather_temporal_tags(getattr(_su, "formula", None), _temporal_tag_set)
     temporal_tags: Tuple[str, ...] = tuple(sorted(_temporal_tag_set))
+    from ...trace import Root as _RootNode
+    from ...trace import _walk_nodes
+
+    _has_local_roots = any(
+        isinstance(_n, _RootNode)
+        for _b in [*volume_terms, *[b for _e in boundary_terms.values() for b in _e]]
+        + [getattr(_su, "formula", None) for _su in (evolution or {}).values()]
+        if _b is not None
+        for _n in _walk_nodes(_b)
+    )
     if TAU_PREV_TAG in temporal_tags and not getattr(domain, "_is_pseudo_time", False):
         raise ValueError(
             "jno.fem: the form reads `tau.i(-1)`, the previous step of a load-path march, but the domain has "
@@ -6966,6 +6976,7 @@ def assemble_fem_native(
             _op.state_readout = state_readout  # (u, t, args) -> {key: next per-QP VOLUME state}; march driver
             _op.surface_state_readout = surface_state_readout  # (u, t, args) -> {key: next per-FACE state}
             _op.initial_states = initial_states  # (t, args) -> {key: start of each initialized internal state}
+            _op.has_local_roots = _has_local_roots  # a `jno.np.root` in the form: named when a step turns NaN
             _op.reads_previous_tau = TAU_PREV_TAG in temporal_tags  # `tau.i(-1)`: the march delivers args["__tau_prev__"]
             _op.path_specs = path_specs  # {fid: {frames (n_steps, n_nodes), ...}} — per-step load-path fields
             _op.derived_specs = derived_specs  # {fid: {fn, in_slices, every, ...}} — jno.derived rules

@@ -40,7 +40,7 @@ fem = jno.fem([ui.t*vi + D*(ui.x*vi.x + ui.y*vi.y) + react - f*vi, ...])
 | **conditional / piecewise** | `where(cond, a, b)`, `maximum(a, b)`, `minimum(a, b)`, comparisons `u > 0` |
 | vector / tensor | `inner(a, b, n_contract=)`, `dot cross outer trace sym`; vector `.norm() .dot() .cross()` |
 | matrix / Voigt / complex | `MatrixView` (`.det .inv .eigvals .sym`), `VoigtView` (`.von_mises .deviatoric .invariants`), `ComplexView` (`.real .imag .conj`) |
-| constitutive | `diff(psi, F)` — stress from a stored energy, by AD; `cellwise(expr)` — the per-cell L2 projection onto P0 (B-bar / F-bar) |
+| constitutive | `diff(psi, F)` — stress from a stored energy, by AD; `cellwise(expr)` — the per-cell L2 projection onto P0 (B-bar / F-bar); `root(fn, x0)` — a nonlinear equation solved at every point (a return map's multiplier), with its implicit derivative |
 
 Ordinary Python arithmetic over components composes too, so a vector source can be written either
 way — `inner` when the whole vector is to hand, a plain sum when the components are:

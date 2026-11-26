@@ -132,6 +132,7 @@ def run_history_march(fem, solve_fn=None, path=None, contact=None, values=None, 
     # `tau.i(-1)` in the form: every step's args carry the previous step's tau (`fem_native._runtime_vals`).
     # Forms that do not read it get a placeholder they never look at, so the step signature stays one.
     _reads_tau_prev = bool(getattr(op, "reads_previous_tau", False))
+    _has_root = bool(getattr(op, "has_local_roots", False))  # names `jno.np.root` when a step's residual is NaN
     tau_prev0 = first_previous_tau(tau_pts) if _reads_tau_prev else 0.0
 
     # Virgin (zeroed) buffers per buffered state. VOLUME states live on cell quad points
@@ -156,7 +157,8 @@ def run_history_march(fem, solve_fn=None, path=None, contact=None, values=None, 
         points exactly as the march reads it after a step."""
         bufs = dict(buffers0)
         if _init_states is not None:
-            for k, v in _init_states(tau_grid[0], dict(param_args)).items():
+            _a0 = {**param_args, "__tau_prev__": jnp.asarray(tau_prev0, dtype=dtype)}  # every time slot is packed
+            for k, v in _init_states(tau_grid[0], _a0).items():
                 bufs[k] = jnp.broadcast_to(jnp.expand_dims(v, 2), specs[k]["shape"]).astype(dtype)
         if _x0 is not None and _primary:
             args = {
@@ -352,7 +354,7 @@ def run_history_march(fem, solve_fn=None, path=None, contact=None, values=None, 
             lambda: jax.jit(lambda pa, g, gp, f: lax.scan(_scan_step(pa), _initial_carry(pa), (g, gp, f))),
         )
         _final, (traj, r_end, r_start) = scan(param_args, _grid, previous_taus(_grid, tau_prev0), _frames)
-        _check_march_converged(r_end, r_start, _grid, solve_fn, states=traj)
+        _check_march_converged(r_end, r_start, _grid, solve_fn, states=traj, has_root=_has_root)
         return traj  # (n_steps, n_dofs)
 
     def _scan_step(param_args):
@@ -421,9 +423,11 @@ def run_history_march(fem, solve_fn=None, path=None, contact=None, values=None, 
             same = same and bool(np.all(traj == first))
             # Judge before writing: a non-root must not become the state a resume continues from. The
             # "returned its initial state" test needs the WHOLE march, so it waits for the last chunk.
-            _check_march_converged(r_end[:b], r_start[:b], np.asarray(_grid)[:b], solve_fn, unchanged=False)
+            _check_march_converged(
+                r_end[:b], r_start[:b], np.asarray(_grid)[:b], solve_fn, unchanged=False, has_root=_has_root
+            )
             ck.save(b, {**pack_carry(carry), "r_end": r_end, "r_start": r_start, "same": np.asarray(same)})
-        _check_march_converged(r_end, r_start, np.asarray(_grid), solve_fn, unchanged=same)
+        _check_march_converged(r_end, r_start, np.asarray(_grid), solve_fn, unchanged=same, has_root=_has_root)
         return ck.finish(n)
 
     # ---- ADAPTIVE load stepping (`fem.solve(tau=jno.solve.adaptive(limit=...))`) --------------------
@@ -918,7 +922,17 @@ _TRANSIENT_ADVICE = (
 
 
 def _check_march_converged(
-    r_end, r_start, grid, solve_fn=None, *, states=None, what="load-path march", coord="τ", advice=None, unchanged=None
+    r_end,
+    r_start,
+    grid,
+    solve_fn=None,
+    *,
+    states=None,
+    what="load-path march",
+    coord="τ",
+    advice=None,
+    unchanged=None,
+    has_root=False,
 ):
     """Raise if any step of a ``lax.scan`` march returned a non-root.
 
@@ -961,11 +975,20 @@ def _check_march_converged(
         return
     k = int(np.argmax(bad))
     tau_k = float(np.asarray(grid)[k]) if np.asarray(grid).size > k else float("nan")
+    root_note = (
+        "The residual is not finite and the form contains a `jno.np.root`: a per-point root that does not "
+        "converge returns NaN at that point, so check its x0 and maxiter, and that its residual has a real root "
+        "there. "
+        if has_root and not np.isfinite(r_end[k])
+        else ""
+    )
     raise RuntimeError(
         f"fem.solve: the {what} did not converge at step {k + 1} of {int(r_end.size)} ({coord}={tau_k:.6g}): "
         f"residual norm {r_end[k]:.3e} against the tolerance atol + rtol*||r(u_prev)|| = {bound[k]:.3e} "
         f"(atol={atol:g}, rtol={rtol:g}). That step is NOT a root, and every later step inherited "
-        "it as its starting state — the whole trajectory past this point is unreliable. " + (advice or _LOADPATH_ADVICE)
+        "it as its starting state — the whole trajectory past this point is unreliable. "
+        + root_note
+        + (advice or _LOADPATH_ADVICE)
     )
 
 

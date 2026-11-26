@@ -21,6 +21,8 @@ from ...trace import (
     OperationCall,
     OperationDef,
     Placeholder,
+    Root,
+    RootSlot,
     StateField,
     TestFunction,
     Tracker,
@@ -107,6 +109,16 @@ def iter_children(node: Any):
     if isinstance(node, DiffSlot):
         # Leaf: a value injected at evaluation time, wraps no traced sub-expression.
         return
+
+    if isinstance(node, Root):
+        # The residual carries the trial, history reads, parameters and coordinates the root depends on.
+        yield node.target
+        if isinstance(node.x0, Placeholder):
+            yield node.x0
+        return
+
+    if isinstance(node, RootSlot):
+        return  # leaf: the unknown a Root solves for
 
     if isinstance(node, InsideValue):  # read inside the domain at a boundary face: its target is the child
         yield node.target
