@@ -1656,6 +1656,11 @@ def _eval_integrand(domain, node, local):
                 return from_iv
 
             if node.tag not in local["domain_context"]:
+                if getattr(node, "_is_previous_time", False):
+                    raise NotImplementedError(
+                        "jno.fem: `tau.i(-1)` is only defined on the `domain(tau=...)` load-path march, which "
+                        "delivers the previous step's tau; this evaluation is outside it."
+                    )
                 raise KeyError(f"Temporal Variable tag '{node.tag}' not found in local/domain context.")
             arr = jnp.asarray(local["domain_context"][node.tag])
             t_scalar = jnp.reshape(arr, (-1,))[0]
@@ -2861,6 +2866,15 @@ def _make_internal_vars(
     vol = []
 
     if temporal_tags:
+        from ...trace import TAU_PREV_TAG
+
+        if TAU_PREV_TAG in temporal_tags:
+            raise NotImplementedError(
+                "jno.fem: `tau.i(-1)` (the previous step of a load-path march) is delivered by the native "
+                "2-D/3-D Lagrange assembler only; this form assembles through another route (1-D, a non-nodal "
+                "element family, or VPINN), which would read the current tau in its place and make every step "
+                "size zero. Use a native 2-D/3-D nodal-Lagrange form."
+            )
         t0 = jnp.asarray(t, dtype=dtype)
         t_batched = jnp.full((int(n_cells), 1), t0, dtype=t0.dtype)
         vol.extend([t_batched for _ in temporal_tags])

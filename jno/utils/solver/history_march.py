@@ -47,6 +47,26 @@ def _roll_buffer(buf, nv):
     return jnp.concatenate([nv[:, :, None, ...], buf[:, :, :-1, ...]], axis=2)
 
 
+def first_previous_tau(tau_pts):
+    """``tau.i(-1)`` at the march's FIRST step. That step solves at the first grid point from the initial
+    state, so there is no earlier step; its previous tau is taken one DECLARED grid step back,
+    ``tau_0 - (tau_1 - tau_0)``, so ``tau - tau.i(-1)`` is never zero. The declared grid, not the schedule
+    actually taken: the adaptive pilot solves the first point before it has chosen its next one, and the
+    replay over the frozen schedule must see the same value or it would not reproduce the pilot."""
+    pts = np.asarray(tau_pts, dtype=float).reshape(-1)
+    if pts.size < 2:
+        raise ValueError(
+            "jno.fem: the form reads `tau.i(-1)` (the step size is `tau - tau.i(-1)`), but the `tau=` grid has "
+            f"{pts.size} point(s), so there is no step to measure. Give `domain(tau=(start, end, n))` n >= 2."
+        )
+    return float(pts[0] - (pts[1] - pts[0]))
+
+
+def previous_taus(grid, tau_prev0):
+    """Each step's ``tau.i(-1)`` along ``grid``: ``[tau_prev0, grid[0], ..., grid[-2]]``."""
+    return jnp.concatenate([jnp.asarray([tau_prev0], dtype=grid.dtype), grid[:-1]])
+
+
 def run_history_march(fem, solve_fn=None, path=None, contact=None, values=None, checkpoint=None, cache_key=None):
     """March ``fem`` over its domain's pseudo-time grid and return the ``(n_steps, n_dofs)`` trajectory.
 
@@ -109,6 +129,10 @@ def run_history_march(fem, solve_fn=None, path=None, contact=None, values=None, 
     tau_pts = np.asarray(getattr(domain, "_time_points", [0.0]), dtype=float)
     dtype = jnp.zeros(()).dtype  # x64-aware default float
     tau_grid = jnp.asarray(tau_pts, dtype=dtype)
+    # `tau.i(-1)` in the form: every step's args carry the previous step's tau (`fem_native._runtime_vals`).
+    # Forms that do not read it get a placeholder they never look at, so the step signature stays one.
+    _reads_tau_prev = bool(getattr(op, "reads_previous_tau", False))
+    tau_prev0 = first_previous_tau(tau_pts) if _reads_tau_prev else 0.0
 
     # Virgin (zeroed) buffers per buffered state. VOLUME states live on cell quad points
     # (n_cell, n_quad, depth, *shape); SURFACE states (e.g. a friction slip) on boundary FACE quad points
@@ -225,12 +249,24 @@ def run_history_march(fem, solve_fn=None, path=None, contact=None, values=None, 
     def _roll(buf, nv):
         return _roll_buffer(buf, nv)
 
-    def _step_once(u_prev, buffers, sbuffers, tau_k, path_k, param_args, matrix_free=False):
+    def _step_args(buffers, sbuffers, path_k, param_args, tau_prev):
+        """The per-step ``args`` every assembly of one step sees -- the solve, the tangent, the readout and
+        the convergence norms alike, so none of them can read a different previous tau."""
+        return {
+            "__history__": buffers,
+            "__surface_history__": sbuffers,
+            "__loadpath__": path_k,
+            "__tau_prev__": tau_prev,
+            **param_args,
+        }
+
+    def _step_once(u_prev, buffers, sbuffers, tau_k, path_k, param_args, matrix_free=False, *, tau_prev):
         """One accepted load step: equilibrium at ``tau_k``, then advance every buffered state.
+        ``tau_prev`` is the previous step's tau (``tau.i(-1)`` in the form).
 
         The single definition of what a step *is* — the scan body below and the eager pilot both call
         it, so an adaptive schedule cannot drift from the fixed one by taking a subtly different step."""
-        args = {"__history__": buffers, "__surface_history__": sbuffers, "__loadpath__": path_k, **param_args}
+        args = _step_args(buffers, sbuffers, path_k, param_args, tau_prev)
         # Equilibrium at this load level, previous state frozen on the buffers. τ enters the load
         # through the residual's temporal coordinate (and the load-path field slices its frames); jacfwd
         # sees the buffers (volume AND surface) and the path slice as constants → the consistent tangent.
@@ -279,11 +315,13 @@ def run_history_march(fem, solve_fn=None, path=None, contact=None, values=None, 
         if spec is not None:
             return _march_checkpointed(spec, _scan_step(param_args), (u0, buffers0, sbuffers0), _grid, _frames, param_args)
         # Compiled once per (operator, solver) and reused by every later solve: the scan used to run eagerly,
-        # so each `fem.solve()` traced and compiled the whole march again (see `_cached`).
+        # so each `fem.solve()` traced and compiled the whole march again (see `_cached`). The previous-tau
+        # column is a scan INPUT, never captured, so a second solve over another schedule reuses the program.
         scan = _cached(
-            "scan", lambda: jax.jit(lambda pa, g, f: lax.scan(_scan_step(pa), (u0, buffers0, sbuffers0), (g, f)))
+            "scan",
+            lambda: jax.jit(lambda pa, g, gp, f: lax.scan(_scan_step(pa), (u0, buffers0, sbuffers0), (g, gp, f))),
         )
-        _final, (traj, r_end, r_start) = scan(param_args, _grid, _frames)
+        _final, (traj, r_end, r_start) = scan(param_args, _grid, previous_taus(_grid, tau_prev0), _frames)
         _check_march_converged(r_end, r_start, _grid, solve_fn, states=traj)
         return traj  # (n_steps, n_dofs)
 
@@ -291,15 +329,17 @@ def run_history_march(fem, solve_fn=None, path=None, contact=None, values=None, 
         """The scan body of one load step, for the given runtime-parameter values."""
 
         def step(carry, xs):
-            tau_k, path_k = xs  # this step's τ and its per-load-step field slices ({fid: (n_nodes,)})
+            tau_k, tau_prev, path_k = xs  # this step's τ, the previous step's, its per-load-step field slices
             u_prev, buffers, sbuffers = carry
-            u, new_buffers, new_sbuffers = _step_once(u_prev, buffers, sbuffers, tau_k, path_k, param_args)
+            u, new_buffers, new_sbuffers = _step_once(
+                u_prev, buffers, sbuffers, tau_k, path_k, param_args, tau_prev=tau_prev
+            )
             # The per-step solver's OWN convergence check is a no-op in here (it needs a concrete
             # residual, and everything under the scan is a tracer), so carry the numbers it would have
             # tested back out — see `_check_march_converged`. Costs two residual evaluations per step
             # against a whole Newton solve: measured at 2.4% (30.30 s -> 31.03 s, median of 3) on an
             # 8-step, 576-DOF Yeoh phase-field march.
-            args = {"__history__": buffers, "__surface_history__": sbuffers, "__loadpath__": path_k, **param_args}
+            args = _step_args(buffers, sbuffers, path_k, param_args, tau_prev)
             root_fn, u_ref = _root_of(lambda uu: op.residual(uu, args, tau_k), u_prev, param_args)
             r_end = jnp.linalg.norm(jnp.asarray(root_fn(u)))
             r_start = jnp.linalg.norm(jnp.asarray(root_fn(u_ref)))
@@ -338,11 +378,12 @@ def run_history_march(fem, solve_fn=None, path=None, contact=None, values=None, 
             carry = unpack_carry(carry, ck.resumed)
             r_end[:start], r_start[:start] = ck.resumed["r_end"][:start], ck.resumed["r_start"][:start]
             same = bool(ck.resumed["same"])
-        run = jax.jit(lambda c, g, f: lax.scan(step, c, (g, f)))
+        run = jax.jit(lambda c, g, gp, f: lax.scan(step, c, (g, gp, f)))
+        _gprev = previous_taus(_grid, tau_prev0)
         first = None if start == 0 else np.asarray(ck.frames[0])
         for a in range(start, n, int(spec.every)):
             b = min(n, a + int(spec.every))
-            carry, (traj, re_, rs_) = run(carry, _grid[a:b], {k: v[a:b] for k, v in _frames.items()})
+            carry, (traj, re_, rs_) = run(carry, _grid[a:b], _gprev[a:b], {k: v[a:b] for k, v in _frames.items()})
             traj = np.asarray(traj)
             ck.frames[a:b] = traj
             r_end[a:b], r_start[a:b] = np.asarray(re_), np.asarray(rs_)
@@ -426,10 +467,13 @@ def run_history_march(fem, solve_fn=None, path=None, contact=None, values=None, 
         traj = []
         for k in range(n_steps):
             tau_k = tau_grid[k]
+            tau_prev = tau_grid[k - 1] if k > 0 else jnp.asarray(tau_prev0, dtype=dtype)
             path_k = {fid: fr[k] for fid, fr in path_frames.items()}
             u_prev, settled, moved, rel, quiet, hist = None, False, None, float("inf"), 0, []
             for rnd in range(int(spec.rounds)):
-                u_new, nb, nsb = _step_compiled(u, bufs, sbufs, tau_k, path_k, {**param_args, "__gap_tables__": tables})
+                u_new, nb, nsb = _step_compiled(
+                    u, bufs, sbufs, tau_k, path_k, {**param_args, "__gap_tables__": tables}, tau_prev=tau_prev
+                )
                 un_raw = np.asarray(u_new)
                 # UNDER-RELAX before searching, exactly as the steady loop does -- see
                 # `run_contact_solve`. A follower contact normal makes the round map stop contracting,
@@ -515,6 +559,12 @@ def run_history_march(fem, solve_fn=None, path=None, contact=None, values=None, 
             )
         return _suspended(_march_eager_contact, contact, {})
 
+    if _is_arclength(path) and _reads_tau_prev:
+        raise NotImplementedError(
+            "jno.fem: `tau=jno.solve.arclength(...)` solves for the load factor instead of stepping a given tau, "
+            "so the form's `tau.i(-1)` (a step size) has no prescribed value there. Drive this form on the "
+            "declared grid, an explicit schedule or `jno.solve.adaptive(...)`."
+        )
     if _is_arclength(path):
         if path_frames:
             raise NotImplementedError(
@@ -603,6 +653,7 @@ def run_history_march(fem, solve_fn=None, path=None, contact=None, values=None, 
                 solve_fn,
                 _root_of,
                 cached=_cached,
+                tau_prev0=tau_prev0,
             )
             fem._tau_schedule = np.asarray(schedule)  # observability: what the pilot actually chose
             src = jnp.asarray(schedule, dtype=dtype)
@@ -957,6 +1008,7 @@ def _pilot_schedule(
     solve_fn=None,
     root_of=None,
     cached=None,
+    tau_prev0=0.0,
 ):
     """March EAGERLY with rejection; return ``(schedule, states)`` — the accepted τ values and the
     solution at each of them.
@@ -981,7 +1033,7 @@ def _pilot_schedule(
 
     import jax as _jax
 
-    def _attempt(u_prev, bufs, sbufs, tau_k, pargs):
+    def _attempt(u_prev, bufs, sbufs, tau_k, tau_prev, pargs):
         """One step plus the numbers the acceptance test needs — all inside one compiled program.
 
         Both norms are for the SAME equation (the step's own, with the pre-roll buffers), one at the
@@ -995,11 +1047,11 @@ def _pilot_schedule(
         unconverged, and since a rejection only shrinks the step -- which cannot release a bound -- the
         pilot cut to its floor and blamed an unstable branch. Measured on the 3-D SENT march, which
         died at τ=0 with the limit satisfied (overshoot ×0)."""
-        args = {"__history__": bufs, "__surface_history__": sbufs, "__loadpath__": {}, **pargs}
+        args = {"__history__": bufs, "__surface_history__": sbufs, "__loadpath__": {}, "__tau_prev__": tau_prev, **pargs}
         _res = lambda uu: op.residual(uu, args, tau_k)  # noqa: E731
         root_fn, u_ref = root_of(_res, u_prev, pargs)
         r_before = jnp.linalg.norm(jnp.asarray(root_fn(u_ref)))
-        u, nb, nsb = step_once(u_prev, bufs, sbufs, tau_k, {}, pargs)
+        u, nb, nsb = step_once(u_prev, bufs, sbufs, tau_k, {}, pargs, tau_prev=tau_prev)
         r_after = jnp.linalg.norm(jnp.asarray(root_fn(u)))
         return u, nb, nsb, r_before, r_after
 
@@ -1042,7 +1094,9 @@ def _pilot_schedule(
     # The first point of the declared grid is a solved step in the fixed march too (the virgin state at
     # the starting load), so the schedule starts there and no acceptance test applies to it.
     u, bufs, sbufs = u0, buffers0, sbuffers0
-    u, bufs, sbufs, _rb0, _ra0 = _attempt_c(u, bufs, sbufs, jnp.asarray(lo, dtype), param_args)
+    u, bufs, sbufs, _rb0, _ra0 = _attempt_c(
+        u, bufs, sbufs, jnp.asarray(lo, dtype), jnp.asarray(tau_prev0, dtype), param_args
+    )
     schedule, states = [lo], [u]
     tau = lo
     attempts = 0
@@ -1057,7 +1111,7 @@ def _pilot_schedule(
         trial = tau + dt
         try:
             u_try, bufs_try, sbufs_try, r_before, r_after = _attempt_c(
-                u, bufs, sbufs, jnp.asarray(trial, dtype), param_args
+                u, bufs, sbufs, jnp.asarray(trial, dtype), jnp.asarray(tau, dtype), param_args
             )
             ratio = _changed_too_much(u_try, u)
             # The compiled step cannot raise on non-convergence (the guard needs a concrete value and

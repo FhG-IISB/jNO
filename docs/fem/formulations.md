@@ -284,6 +284,23 @@ traj = jno.fem([
     auto-buffered from the solved `u` — no `.evolves`; an **internal** state read at `.i(-1)` with no
     `.evolves` on a `tau=` domain is a build error (never a silently frozen buffer = deformation theory).
 
+**The step size is `tau - tau.i(-1)`.** On the march coordinate itself, `tau.i(-1)` is the previous step's
+`tau`, so a rate law, a heat equation or an inertia term writes the step it is actually taking — also when an
+explicit schedule or `fem.solve(tau=jno.solve.adaptive(...))` chooses the steps, where a constant typed into the
+form would be silently wrong:
+
+```python
+x, y, z, tau = d.variable("interior", split=True)
+dτ = tau - tau.i(-1)                                          # the step being taken
+heat = rho*c*(T - T.i(-1))/dτ * q + k*inner(grad(T, X), grad(q, X), 1) - Q(tau) * q   # backward Euler
+```
+
+The march solves its first step at the first grid point from the initial state; for that step `tau.i(-1)` is
+one *declared* grid step back, `tau_0 - (tau_1 - tau_0)`, so `dτ` is never zero (and the adaptive replay sees the
+same value as its pilot). Only `-1` is offered on `tau`; `tau=jno.solve.arclength(...)` solves for the load factor
+and refuses a form that reads it. Checked against the exact backward-Euler recurrence of a linear decay on a
+uniform grid, an explicit non-uniform schedule and an adaptive one (`tests/test_fem_tau_step.py`).
+
 !!! warning "Scope"
     small-strain, isotropic, linear-hardening; 3-D (2-D is plane strain). Kinematic / nonlinear
     hardening and contact are separate (not built).

@@ -1900,6 +1900,7 @@ def assemble_fem_native(
     # the element kernel only when something consumes them: adding an extra traced array to every
     # kernel's `loc` is not inert (it perturbed a plain load-path march into a NaN), so a form that
     # never projects must assemble exactly as it did before.
+    from ...trace import TAU_PREV_TAG, display_name
     from ...trace import contains_cellwise as _contains_cellwise
 
     _uses_cellwise = any(_contains_cellwise(_b) for _b in volume_terms)
@@ -1929,7 +1930,18 @@ def assemble_fem_native(
     for _exprs in boundary_terms.values():
         for bare in _exprs:
             _gather_temporal_tags(bare, _temporal_tag_set)
+    # A state's `.evolves` formula is evaluated by the same kernels (the state readout), so a `tau` or
+    # `tau.i(-1)` read only there (a rate law) needs its slot too; without it the readout fell through to
+    # the domain context and raised a KeyError.
+    for _su in (evolution or {}).values():
+        _gather_temporal_tags(getattr(_su, "formula", None), _temporal_tag_set)
     temporal_tags: Tuple[str, ...] = tuple(sorted(_temporal_tag_set))
+    if TAU_PREV_TAG in temporal_tags and not getattr(domain, "_is_pseudo_time", False):
+        raise ValueError(
+            "jno.fem: the form reads `tau.i(-1)`, the previous step of a load-path march, but the domain has "
+            "no pseudo-time grid. Build it with `domain(tau=(start, end, n))`; on a `time=` domain write the "
+            "time derivative as `u.t` instead."
+        )
     # Does the OPERATOR read time, or only a source? A term reads time into the operator when it carries
     # both the trial and a time Variable (conservative: ``k(t) grad u . grad v + f(t) v`` written as one term
     # counts). A scheme that needs an autonomous operator (`jno.solve.exponential`) reads this flag.
@@ -2169,7 +2181,7 @@ def assemble_fem_native(
         )
     history_specs = {
         key: {
-            "name": str(getattr(base, "name", "hist")),
+            "name": display_name(base, "hist"),
             "depth": int(depth),
             "value_shape": tuple(getattr(base, "value_shape", ())),
             "shape": (n_cells, int(qp_shared.shape[0]), int(depth)) + tuple(getattr(base, "value_shape", ())),
@@ -2214,7 +2226,7 @@ def assemble_fem_native(
             # loud. (On a plain domain the same read is allowed — a residual you thread history into by
             # hand, e.g. to verify the zero-history reduction — so this only fires when marching.)
             raise ValueError(
-                f"jno.fem: internal state {str(getattr(base, 'name', 'state'))!r} is read at `.i(-1)` but "
+                f"jno.fem: internal state {display_name(base)!r} is read at `.i(-1)` but "
                 "has no `.evolves(...)` update — on a `domain(tau=...)` march its history buffer would stay "
                 "frozen at zero (a silently wrong, deformation-theory result). Add "
                 "`state.evolves(<formula>)` to the `jno.fem([...])` list describing how it advances; or, if "
@@ -2472,7 +2484,7 @@ def assemble_fem_native(
     _n_quad_surf = int(face_tables_per_field[0][4].shape[0]) if face_tables_per_field[0] is not None else 0
     surface_history_specs = {
         key: {
-            "name": str(getattr(base, "name", "hist")),
+            "name": display_name(base, "hist"),
             "depth": int(depth),
             "value_shape": tuple(getattr(base, "value_shape", ())),
             "shape": (int(conn.n_bfaces), _n_quad_surf, int(depth)) + tuple(getattr(base, "value_shape", ())),
@@ -3371,14 +3383,29 @@ def assemble_fem_native(
         """This cell's local DOFs across all fields, concatenated (matches ``cell_all_dofs[c]``)."""
         return jnp.concatenate([u_blocks[i][cells_f_j[i][c]].reshape(-1) for i in range(len(fields))])
 
+    def _time_slot_value(tag, t, a):
+        """The value a temporal slot carries: the current ``t`` -- or, for ``tau.i(-1)``, the previous step's
+        tau that the march delivers on ``args["__tau_prev__"]``. Missing means an assembly outside the
+        march reached a form that reads it; that is a wiring bug, so it raises instead of reusing ``t``
+        (which would make every step size zero)."""
+        if tag != TAU_PREV_TAG:
+            return t
+        if "__tau_prev__" not in a:
+            raise RuntimeError(
+                "jno.fem: `tau.i(-1)` was assembled without the march's previous tau (args['__tau_prev__']). "
+                "Only the `domain(tau=...)` load-path march supplies it; this assembly came from another "
+                "route. Please report it with the form."
+            )
+        return a["__tau_prev__"]
+
     def _runtime_vals(c, t, args, dtype):
         """Cell ``c``'s runtime values for the kernel's volume_vars prefix, ordered
         ``[temporal..., runtime_param...]`` (region masks follow). Temporal + scalar parameters are
         single ``(1,)`` values (read back as scalars); a nodal FIELD parameter contributes this cell's
         local nodal slice ``(n_local,)`` which ``_runtime_parameter_value_from_internal_vars``
         interpolates to the quad points. Empty prefix when the form is autonomous and non-parametric."""
-        tv = tuple(jnp.reshape(jnp.asarray(t, dtype=dtype), (-1,))[:1] for _ in temporal_tags)
         a = args or {}
+        tv = tuple(jnp.reshape(jnp.asarray(_time_slot_value(tag, t, a), dtype=dtype), (-1,))[:1] for tag in temporal_tags)
         pv = []
         for name in runtime_parameter_tags:
             if name not in a:
@@ -6873,6 +6900,7 @@ def assemble_fem_native(
             _op.history_roles = history_roles  # {key: "primary" | "internal"} — how each state advances
             _op.state_readout = state_readout  # (u, t, args) -> {key: next per-QP VOLUME state}; march driver
             _op.surface_state_readout = surface_state_readout  # (u, t, args) -> {key: next per-FACE state}
+            _op.reads_previous_tau = TAU_PREV_TAG in temporal_tags  # `tau.i(-1)`: the march delivers args["__tau_prev__"]
             _op.path_specs = path_specs  # {fid: {frames (n_steps, n_nodes), ...}} — per-step load-path fields
             _op.derived_specs = derived_specs  # {fid: {fn, in_slices, every, ...}} — jno.derived rules
             _op.repair_contact = _repair_contact  # host-side contact search; see `fem.solve(contact=...)`

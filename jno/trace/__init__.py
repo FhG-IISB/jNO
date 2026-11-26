@@ -1543,7 +1543,16 @@ class Placeholder:
 
         The step axis ``i`` is orthogonal to the spatial axis — it is *not* a coordinate and may not be
         passed to ``.bind()``.
+
+        On the march's pseudo-time coordinate itself, ``tau.i(-1)`` is the value of ``tau`` at the
+        previous step, so ``tau - tau.i(-1)`` is the size of the step being taken -- also when
+        ``fem.solve(tau=jno.solve.adaptive(...))`` or an explicit schedule chooses the steps. The march
+        starts by solving at the first grid point from the initial state; for that first step the previous
+        value is taken one first-step size back, ``tau_0 - (tau_1 - tau_0)``, so the step size is never
+        zero. Only ``-1`` is offered on ``tau``.
         """
+        if isinstance(self, Variable) and getattr(self, "axis", None) == "temporal":
+            return _previous_time(self, offset)
         return HistoryRef(self, offset)
 
     def bounds(self, lo=None, hi=None) -> "BoundConstraint":
@@ -7218,6 +7227,46 @@ def refreeze(frozen, values):
     return clone
 
 
+TAU_PREV_TAG = "__tau_prev__"
+"""Tag of the temporal variable ``tau.i(-1)`` lowers to: the march delivers the previous step's ``tau`` on
+``args["__tau_prev__"]`` and the native assembler packs it into this slot (``fem_native._runtime_vals``).
+Deliberately not ``__time...``: the collocation evaluator treats every tag starting with ``__time`` as the
+global time."""
+
+
+def display_name(node, default="state"):
+    """A readable name for a trace node in an error message. ``Placeholder.name`` is a METHOD (it names a
+    node in a graph), so ``getattr(node, "name")`` on a coordinate or an expression returns a bound method,
+    whose repr used to appear in messages; a symbol from ``fem_symbols`` carries a plain string."""
+    n = getattr(node, "name", None)
+    if isinstance(n, str):
+        return n
+    if isinstance(node, Variable) and getattr(node, "axis", None) == "temporal":
+        return "tau"
+    return default
+
+
+def _previous_time(var, offset):
+    """``tau.i(-1)``: the pseudo-time coordinate one march step back, a temporal :class:`Variable` of its own
+    (tag :data:`TAU_PREV_TAG`), so every pass that already handles ``tau`` -- the temporal-tag scan, the
+    kernel's volume-variable slots, the nonlinearity classifier -- handles it unchanged. One node per
+    coordinate (``tau.i(-1) is tau.i(-1)``)."""
+    if int(offset) != -1:
+        raise ValueError(
+            f"tau.i({offset}): on the pseudo-time coordinate only `tau.i(-1)` (the previous step's tau) is "
+            "offered, so the step size is `tau - tau.i(-1)`. Two steps back is not kept; write a multistep "
+            "formula from the step sizes you need as states with `.evolves`."
+        )
+    node = var.__dict__.get("_previous_time_node")
+    if node is None:
+        node = object.__new__(Variable)
+        node.__dict__.update({k: v for k, v in var.__dict__.items() if k != "_previous_time_node"})
+        node.tag = TAU_PREV_TAG
+        node.__dict__["_is_previous_time"] = True
+        var.__dict__["_previous_time_node"] = node
+    return node
+
+
 class HistoryRef(Placeholder):
     """A traced variable indexed in STEP time — ``v.i(k)`` for ``k <= 0`` (0 = current step, -1 = the
     previous step, …), produced by :meth:`Placeholder.i`.
@@ -7239,7 +7288,7 @@ class HistoryRef(Placeholder):
             )
         self.target = base  # every trace walk reaches the base through _iter_placeholder_children
         self.offset = off
-        self.name = f"{getattr(base, 'name', 'field')}.i({off})"
+        self.name = f"{display_name(base, 'field')}.i({off})"
         self.value_shape = tuple(getattr(base, "value_shape", ()))
         self.order = int(getattr(base, "order", 1))
         self.space = str(getattr(base, "space", "Lagrange"))
