@@ -1,4 +1,5 @@
-"""Closed-form determinant and inverse of the small (1x1, 2x2, 3x3) matrices of element geometry.
+"""Closed-form determinant and inverse of the small (1x1, 2x2, 3x3) matrices of element geometry, and their
+symmetric eigen-decomposition (:func:`small_eigh`).
 
 ``jnp.linalg.inv`` / ``det`` factorise with LU even for a 3x3: on a GPU a batch of them becomes separate
 cuSOLVER/cuBLAS ``getrf`` + ``trsm`` kernels that XLA cannot fuse into the element loop around them. The
@@ -10,10 +11,13 @@ back to ``jnp.linalg``.
 
 from __future__ import annotations
 
+from functools import partial
+
+import jax
 import jax.numpy as jnp
 import numpy as np
 
-__all__ = ["small_det", "small_inv", "small_matmul", "small_einsum"]
+__all__ = ["small_det", "small_inv", "small_matmul", "small_einsum", "small_eigh"]
 
 #: Per-instance multiply-adds (``M·N·K`` of one pairwise contraction, batch axes excluded) up to which a
 #: contraction is lowered as a broadcast multiply and a sum rather than a ``dot_general``: 8x8x8. Not a
@@ -67,6 +71,97 @@ def small_inv(J):
         )
         return adj / small_det(J)[..., None, None]
     return jnp.linalg.inv(J)
+
+
+#: Cyclic Jacobi sweeps of :func:`small_eigh` (3 rotations each on a 3x3, 1 on a 2x2, which is exact in one).
+#: Jacobi converges quadratically once the off-diagonal is below the eigenvalue gaps and stays accurate where
+#: they vanish: 5 sweeps take the reconstruction and the orthogonality to float64 round-off on random matrices
+#: and on repeated, nearly repeated and widely scaled spectra (``tests/test_small_eigh.py``).
+JACOBI_SWEEPS = 5
+
+
+def small_eigh(a, sweeps: int | None = None):
+    """``(w, V)`` with ``A = V diag(w) Vᵀ`` for a batch of SYMMETRIC 2x2 or 3x3 matrices (see :func:`_small_eigh`)."""
+    a = jnp.asarray(a)
+    if _n(a) not in (2, 3):
+        return jnp.linalg.eigh(a)
+    return _small_eigh_ad(a, JACOBI_SWEEPS if sweeps is None else int(sweeps))
+
+
+@partial(jax.custom_jvp, nondiff_argnums=(1,))
+def _small_eigh_ad(a, sweeps):
+    return _small_eigh(a, sweeps)
+
+
+@_small_eigh_ad.defjvp
+def _small_eigh_jvp(sweeps, primals, tangents):
+    """``eigh``'s own derivative (the rule of ``jax.lax.linalg.eigh``): ``dw = diag(Vᵀ dA V)``,
+    ``dV = V (F ∘ Vᵀ dA V)`` with ``F_ij = 1 / (w_j - w_i)``. Differentiating the Jacobi rotations instead
+    overflows where eigenvalues nearly repeat (the rotation angle's ``θ²``) and gave NaN gradients through a
+    finite-strain plastic march, where LAPACK's ``eigh`` with this rule gave the finite-difference value."""
+    (a,), (da,) = primals, tangents
+    w, v = _small_eigh(a, sweeps)
+    n = a.shape[-1]
+    eye = jnp.eye(n, dtype=w.dtype)
+    F = 1.0 / (eye + w[..., None, :] - w[..., :, None]) - eye
+    vt = jnp.swapaxes(v, -2, -1)
+    das = 0.5 * (da + jnp.swapaxes(da, -2, -1))
+    vav = small_matmul(small_matmul(vt, das), v)
+    return (w, v), (jnp.diagonal(vav, axis1=-2, axis2=-1), small_matmul(v, F * vav))
+
+
+def _small_eigh(a, sweeps: int):
+    """``(w, V)`` with ``A = V diag(w) Vᵀ`` for a batch of SYMMETRIC 2x2 or 3x3 matrices (last two axes), by
+    cyclic Jacobi on the matrix entries: elementwise work that fuses with the kernel around it. Larger matrices
+    go to ``jnp.linalg.eigh`` (in :func:`small_eigh`).
+
+    Why not ``jnp.linalg.eigh``: it is a LAPACK (CPU) or cuSOLVER (GPU) call per small matrix, which XLA cannot
+    fuse; finite-strain plasticity takes one per quadrature point for every ``logm`` / ``expm``. Why Jacobi and
+    not the closed-form (trigonometric) eigenvalues: those lose the eigenVECTORS where eigenvalues repeat -- an
+    isotropic state, ``C = I`` at the first step -- while Jacobi keeps ``V`` orthonormal to round-off there.
+
+    Unlike ``eigh``, the eigenvalues are NOT sorted (a spectral function ``V f(w) Vᵀ`` does not need it). Only the
+    symmetric part of ``a`` is read. Differentiated (through :func:`small_eigh`) by ``eigh``'s own rule, which is
+    ill-posed where eigenvalues repeat, as ``eigh``'s is: differentiate a spectral FUNCTION of it instead
+    (``jno.np.logm`` carries a stable rule)."""
+    n = _n(a)
+    A = {(i, j): 0.5 * (a[..., i, j] + a[..., j, i]) for i in range(n) for j in range(i, n)}
+    one, zero = jnp.ones_like(A[0, 0]), jnp.zeros_like(A[0, 0])
+    V = {(i, j): one if i == j else zero for i in range(n) for j in range(n)}
+
+    def ent(i, j):
+        return A[(i, j) if i <= j else (j, i)]
+
+    def put(i, j, x):
+        A[(i, j) if i <= j else (j, i)] = x
+
+    pairs = [(0, 1)] if n == 2 else [(0, 1), (0, 2), (1, 2)]
+    for _sweep in range(1 if n == 2 else sweeps):
+        for p, q in pairs:
+            # The rotation that zeroes A[p, q] (Golub & Van Loan, Matrix Computations, 4th ed., Alg. 8.5.1),
+            # in the form of Press et al., Numerical Recipes, 3rd ed., Sec. 11.1, eqs. 11.1.8-11.1.18.
+            # A[p, q] = 0 exactly gives t = 0 (no rotation) without dividing by it.
+            apq, app, aqq = ent(p, q), ent(p, p), ent(q, q)
+            nz = apq != 0
+            theta = (aqq - app) / (2.0 * jnp.where(nz, apq, 1.0))
+            t = jnp.where(theta >= 0, 1.0, -1.0) / (jnp.abs(theta) + jnp.sqrt(theta * theta + 1.0))
+            t = jnp.where(nz, t, 0.0)
+            c = 1.0 / jnp.sqrt(t * t + 1.0)
+            s = t * c
+            put(p, p, app - t * apq)
+            put(q, q, aqq + t * apq)
+            put(p, q, zero)
+            for r in range(n):
+                if r not in (p, q):
+                    arp, arq = ent(r, p), ent(r, q)
+                    put(r, p, c * arp - s * arq)
+                    put(r, q, s * arp + c * arq)
+            for r in range(n):
+                vrp, vrq = V[r, p], V[r, q]
+                V[r, p], V[r, q] = c * vrp - s * vrq, s * vrp + c * vrq
+    w = jnp.stack([A[i, i] for i in range(n)], axis=-1)
+    vecs = jnp.stack([jnp.stack([V[i, j] for j in range(n)], axis=-1) for i in range(n)], axis=-2)
+    return w, vecs
 
 
 def small_matmul(a, b, limit: int | None = None):

@@ -38,6 +38,17 @@ def _x64():
 import jno
 from jno.utils.solver.newton_krylov import exact_steps
 
+
+@pytest.fixture(autouse=True)
+def _lapack_eigh(monkeypatch):
+    """Count copies by LAPACK ``eigh``: the spectral functions run the elementwise ``small_eigh`` on a 3x3, which
+    leaves no single primitive per copy to count. The structure under test -- how often a node is traced -- is the
+    same either way."""
+    import jno.trace.views as views
+
+    monkeypatch.setattr(views, "_eig_and_matmul", lambda: (jnp.linalg.eigh, jnp.matmul))
+
+
 n = jno.np
 jac, inner, trace, logm, einsum = n.jacobian, n.inner, n.trace, n.logm, n.einsum
 mm = lambda A, B: einsum("...ij,...jk->...ik", A, B)  # noqa: E731

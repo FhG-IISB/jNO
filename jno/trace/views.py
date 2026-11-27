@@ -61,20 +61,31 @@ def _spectral_dscalar(w, kind: str, n: float):
     return n * w ** (n - 1.0)  # pow
 
 
+def _eig_and_matmul():
+    """The eigen-decomposition and the product for the spectral functions: elementwise ``small_eigh`` /
+    ``small_matmul`` (2x2, 3x3), ``jnp.linalg.eigh`` / ``@`` above. A LAPACK or cuSOLVER ``eigh`` per quadrature
+    point was the largest single cost of a finite-strain plastic tangent."""
+    from ..utils.solver.small_linalg import small_eigh, small_matmul
+
+    return small_eigh, small_matmul
+
+
 @partial(jax.custom_jvp, nondiff_argnums=(1, 2))
 def _spectral_matrix_function(a, kind: str, n: float):
     """``f(A) = V diag(f(λ)) Vᵀ`` for a symmetric ``A`` (batched on a leading axis)."""
-    w, vecs = jnp.linalg.eigh(a)
-    return (vecs * _spectral_scalar(w, kind, n)[..., None, :]) @ jnp.swapaxes(vecs, -2, -1)
+    eig, mm = _eig_and_matmul()
+    w, vecs = eig(a)
+    return mm(vecs * _spectral_scalar(w, kind, n)[..., None, :], jnp.swapaxes(vecs, -2, -1))
 
 
 @_spectral_matrix_function.defjvp
 def _spectral_matrix_function_jvp(kind, n, primals, tangents):
     (a,), (da,) = primals, tangents
-    w, vecs = jnp.linalg.eigh(a)
+    eig, mm = _eig_and_matmul()
+    w, vecs = eig(a)
     fw, dfw = _spectral_scalar(w, kind, n), _spectral_dscalar(w, kind, n)
     vt = jnp.swapaxes(vecs, -2, -1)
-    out = (vecs * fw[..., None, :]) @ vt
+    out = mm(vecs * fw[..., None, :], vt)
     # Löwner matrix: off-diagonal divided difference; diagonal (and near-degenerate) -> f'(λ)
     dw = w[..., :, None] - w[..., None, :]
     close = jnp.abs(dw) < _SPECTRAL_DEGENERATE_TOL
@@ -84,7 +95,7 @@ def _spectral_matrix_function_jvp(kind, n, primals, tangents):
         (fw[..., :, None] - fw[..., None, :]) / jnp.where(close, 1.0, dw),
     )
     das = 0.5 * (da + jnp.swapaxes(da, -2, -1))  # symmetric part (A is symmetric)
-    dout = vecs @ (loewner * (vt @ das @ vecs)) @ vt
+    dout = mm(mm(vecs, loewner * mm(mm(vt, das), vecs)), vt)
     return out, dout
 
 
