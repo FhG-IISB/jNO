@@ -92,19 +92,40 @@ __all__ = [
 
 
 def _preferred_direct_backend() -> str:
-    """The backend of ``lu()`` when none is named: cuDSS where it runs, else JAX's ``spsolve``.
+    """The backend of ``lu()`` when none is named: cuDSS on a GPU, MKL PARDISO on a CPU, where they are installed;
+    else JAX's ``spsolve``.
 
     Not a choice that depends on the problem: cuSolver's ``spsolve`` is a QR, and on a GPU with cuDSS it lost by more
     with every size (one parametric solve, RTX 3070: 280 ms against 11 ms at 7.6 k P2 dofs, 2.4 s against 36 ms at 13 k P1
-    elasticity dofs, over 240 s against 0.13 s at 49 k P2 dofs). float64 only: the cuDSS extension's values are doubles."""
+    elasticity dofs, over 240 s against 0.13 s at 49 k P2 dofs). On a CPU, ``spsolve`` is SuperLU through a callback that
+    factorizes every call; PARDISO keeps the symbolic analysis across a Newton loop, factors an exactly symmetric matrix
+    LDL^T and runs threaded: a 3-D P2 plastic tangent (5k DOFs) factored in 23-30 ms against 55 ms, its load-path march
+    1.9x faster per step. float64 only: both extensions' values are doubles."""
     import jax
 
-    from .utils.solver.linear import _cudss_available
+    from .utils.solver.linear import _cudss_available, _pardiso_available
     from .utils.solver.placement import solve_device
 
-    if jax.config.jax_enable_x64 and solve_device().platform == "gpu" and _cudss_available():
+    if not jax.config.jax_enable_x64:
+        return "device"
+    platform = solve_device().platform
+    if platform == "gpu" and _cudss_available():
         return "cudss"
+    if platform == "cpu" and _pardiso_available():
+        return "pardiso"
     return "device"
+
+
+def _default_lu(reuse):
+    """``lu()``'s spec once the solve's device is known (see ``lu``'s ``at_solve``).
+
+    PARDISO picked BY DEFAULT keeps the route the default always took on a complex form: the real-equivalent block, not
+    its complex-native one, which refuses a runtime-parameter override (``fem.solve(values=...)``) that the default
+    accepted. ``lu(backend="pardiso")`` named by the caller keeps the complex-native route."""
+    spec = lu(backend=_preferred_direct_backend(), reuse=reuse)
+    if spec.name == "lu-pardiso":
+        spec.traits = {**spec.traits, "complex_native": False}
+    return spec
 
 
 def lu(*, backend: str | None = None, host: bool | None = None, reuse: bool | None = None) -> LinearSolver:
@@ -127,8 +148,9 @@ def lu(*, backend: str | None = None, host: bool | None = None, reuse: bool | No
         backend: WHERE the factorization happens. All three obey the same ``(A, b) -> x`` contract and
             are equally differentiable; they differ in speed, reach, and what they need installed.
 
-            ``None`` (default) -- ``"cudss"`` where the solve runs on a GPU, it is installed and float64 is on, else
-            ``"device"``. Decided when ``fem.solve`` (or ``jno.fdm``'s) composes the solve, under the ``jax.default_device``
+            ``None`` (default) -- with float64 on: ``"cudss"`` where the solve runs on a GPU and it is installed,
+            ``"pardiso"`` where it runs on a CPU and that is installed (a complex form stays on the real-equivalent
+            block, as before); else ``"device"``. Decided when ``fem.solve`` (or ``jno.fdm``'s) composes the solve, under the ``jax.default_device``
             in force then; the solve's log line names which one ran. A caller that takes the spec without composing a
             solve (``jno.solve.eigs(linear=)``, a preconditioner's ``inner=``) gets ``"device"``.
 
@@ -221,7 +243,7 @@ def lu(*, backend: str | None = None, host: bool | None = None, reuse: bool | No
         # Which backend is known only at the solve: `jax.default_device` says where that runs, and it need not be
         # where this spec was built. Until then (a caller that does not compose it) this is the device's own solve.
         spec = lu(backend="device", reuse=reuse)
-        spec.at_solve = lambda: lu(backend=_preferred_direct_backend(), reuse=reuse)
+        spec.at_solve = lambda: _default_lu(reuse)
         return spec
     if backend not in ("device", "host", "cudss", "pardiso"):
         raise ValueError(

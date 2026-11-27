@@ -213,3 +213,19 @@ def test_the_plans_go_with_their_form():
     del fem
     gc.collect()
     assert not any(k[0] == key for k in L._LDL_PLANS)
+
+
+def test_lu_picks_pardiso_where_the_solve_runs_on_a_cpu_that_has_it():
+    """On a CPU, ``spsolve`` is SuperLU factorizing every call; PARDISO keeps its analysis across a Newton loop. Picked
+    by default, it keeps the real-equivalent route on a complex form (the default never refused ``values=`` there)."""
+    from jno.utils.solver.linear import _pardiso_available
+
+    if not _pardiso_available():
+        pytest.skip("needs pypardiso")
+    with jax.default_device(jax.devices("cpu")[0]):
+        spec = jno.solve.lu().at_solve()
+        assert spec.name == "lu-pardiso"
+        assert spec.traits["complex_native"] is False
+        assert jno.solve.lu(backend="pardiso").traits["complex_native"] is True  # named: the complex route stays
+        jax.config.update("jax_enable_x64", False)
+        assert jno.solve.lu().at_solve().name == "lu"  # float64 only
