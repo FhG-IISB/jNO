@@ -1628,6 +1628,25 @@ def _eval_root(domain, node, local):
 _EVAL_MEMO = _contextvars.ContextVar("jno_fem_eval_memo", default=None)
 
 
+class eval_scope:
+    """One node memo across several :func:`_eval_integrand` calls: inside it, a node evaluated in the SAME
+    ``local`` dict and trace is computed once for all of them. A kernel that evaluates several terms against one
+    ``local`` (the seeded element residual of a fused or multi-field kernel) shares their common subexpressions
+    this way -- a return map read by the force balance and by the heat equation. Only for a ``local`` that is
+    not changed in place inside the scope. Nested scopes join the outermost."""
+
+    __slots__ = ("_token",)
+
+    def __enter__(self):
+        self._token = _EVAL_MEMO.set({}) if _EVAL_MEMO.get() is None else None
+        return self
+
+    def __exit__(self, *exc):
+        if self._token is not None:
+            _EVAL_MEMO.reset(self._token)
+        return False
+
+
 def _eval_integrand(domain, node, local):
     """Evaluate ``node`` in the kernel context ``local``, each node ONCE per evaluation.
 

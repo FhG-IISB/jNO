@@ -92,6 +92,7 @@ from .fem_utils import (
     compress_plan,
     compress_plan_blocks,
     elem_map,
+    eval_scope,
     input_dependencies,
     raw_pattern_from_blocks,
     whole_pass_budget_bytes,
@@ -977,6 +978,61 @@ def _time_value_components(value_node, coords, vt, comp, region):
 
 #: The field key of a test function evaluated as a seeded trial field (see ``_seeded_element_residual``).
 _SEED_KEY = ("__test_seed__",)
+
+
+def _tfis(tfi):
+    """The test fields of a volume kernel: its one field, or a merged kernel's tuple (:class:`_MultiFieldTerms`)."""
+    return tfi if isinstance(tfi, tuple) else (tfi,)
+
+
+def _test_rows(cd, tfi):
+    """The per-cell test-DOF rows of a volume kernel, ``cd[tfi]``; a merged kernel's fields side by side."""
+    if not isinstance(tfi, tuple):
+        return cd[tfi]
+    parts = [cd[t] for t in tfi]
+    if all(isinstance(p_, np.ndarray) for p_ in parts):
+        return np.concatenate(parts, axis=1)
+    return jnp.concatenate([jnp.asarray(p_) for p_ in parts], axis=1)
+
+
+def _seed_key(test):
+    """The seed field key of ``test``: one per test FIELD, so a kernel that assembles several test fields'
+    terms (:class:`_MultiFieldTerms`) gives each field its own seed slot."""
+    return _SEED_KEY + (getattr(test, "field_key", getattr(test, "op_id", None)),)
+
+
+#: Internal A/B switch (tests): ``[False]`` keeps one element kernel per test field even where terms of
+#: several fields read the same costly node (see :class:`_MultiFieldTerms`). Read at build time.
+_MERGE_SHARED_KERNELS = [True]
+#: What the last builds assembled: ``"volume_kernels"`` holds, per build, the test fields of each volume
+#: kernel (a tuple per kernel), the structure the merge tests assert. Bounded; cleared by nothing else.
+_ASSEMBLY_STATS: Dict[str, Any] = {"volume_kernels": []}
+#: Calls whose per-point cost dwarfs the arithmetic around them: a spectral decomposition per point.
+_COSTLY_CALLS = frozenset({"logm", "expm", "sqrtm", "eigvalsh"})
+
+
+def _costly_nodes(coeff) -> frozenset:
+    """The ids of the costly nodes ``coeff`` reads: per-point ``root`` / ``diff`` solves and spectral matrix
+    functions. Two terms holding the same such node (by identity) compute it once only in one kernel. The walk
+    visits each node once (a weak form is a DAG, and a return map is read many times inside it)."""
+    from ...trace import Diff, FunctionCall, Root
+    from .solver_helper import iter_children
+
+    out, seen, stack = set(), set(), [coeff]
+    while stack:
+        nd = stack.pop()
+        if id(nd) in seen:
+            continue
+        seen.add(id(nd))
+        if isinstance(nd, (Root, Diff)) or (isinstance(nd, FunctionCall) and getattr(nd, "_name", None) in _COSTLY_CALLS):
+            out.add(id(nd))
+        if isinstance(nd, (tuple, list)):
+            stack.extend(nd)
+            continue
+        stack.extend(iter_children(nd) or ())
+    return frozenset(out)
+
+
 #: Internal A/B switch, read at build time: ``[None]`` seeds a kernel whose test field has more than one
 #: component (:func:`_seeding_pays`), ``[True]`` seeds every provably linear piece, ``[False]`` none (tests).
 _SEEDED_TEST = [None]
@@ -1025,7 +1081,7 @@ def _seeded_piece(piece):
             pr = _Trial(name="seed", value_shape=getattr(n, "value_shape", ()), order=getattr(n, "order", 1),
                         space=getattr(n, "space", "Lagrange"),
                         symmetric=n.__dict__.get("symmetric", False))  # fmt: skip
-            pr.field_key = _SEED_KEY
+            pr.field_key = _seed_key(n)
             proxies[n] = pr
         res = (_substitute(piece, proxies), tuple(tests.values()))
     try:
@@ -1033,6 +1089,14 @@ def _seeded_piece(piece):
     except TypeError:  # not weak-referenceable: recompute next time, it is a trace-time cost only
         pass
     return res
+
+
+def _symmetrise_blocks(Ke, own):
+    """:func:`_symmetrise_own_block` for a kernel that assembles several test fields (:class:`_MultiFieldTerms`):
+    ``own`` lists ``(row_lo, row_hi, col_lo, col_hi)``, each field's square diagonal block in ``Ke``."""
+    for r0, r1, c0, c1 in own:
+        Ke = Ke.at[r0:r1].set(_symmetrise_own_block(Ke[r0:r1], c0, c1))
+    return Ke
 
 
 def _symmetrise_own_block(Ke, lo: int, hi: int):
@@ -1073,6 +1137,20 @@ class _FusedVolumeTerms(tuple):
     data (``_vol_elem_res`` builds it once), so the fused kernel is also one ``jacfwd`` per cell
     instead of one per piece.
     """
+
+    __slots__ = ()
+
+
+class _MultiFieldTerms(tuple):
+    """``((coeff, test_field), ...)``: volume terms of SEVERAL test fields assembled as one element kernel,
+    because they read the same costly node (:func:`_costly_nodes`).
+
+    One kernel per test field (:class:`_FusedVolumeTerms`) is differentiated on its own, so a return map read by
+    the force balance and by the heat equation -- its per-point ``root``, its ``logm`` -- was traced in each:
+    measured on a coupled finite-strain march, five kernels whose tangents summed to twice the one that carries
+    the stress. Here the fields' residuals come out of ONE seeded evaluation (one seed slot per test field, one
+    memo scope), so the node is computed once per cell, and the tangent is one ``jacfwd`` over the union of the
+    columns the terms read. Its rows are the fields' test DOFs in this tuple's order."""
 
     __slots__ = ()
 
@@ -3555,8 +3633,8 @@ def assemble_fem_native(
             "vector_parameter_tags": vector_parameter_tags,
             "region_mask_names": rnames,
             "volume_vars": _runtime_vals(c, t, args, local_dtype) + cell_masks,
-            "trial_value_shape": fields[tfi]["value_shape"],
-            "trial_vec": vecs[tfi],
+            "trial_value_shape": fields[_tfis(tfi)[0]]["value_shape"],
+            "trial_vec": vecs[_tfis(tfi)[0]],
         }
         if _uses_cellwise:
             # |K| is their sum, so `jno.np.cellwise` divides by the true cell measure.
@@ -3597,7 +3675,16 @@ def assemble_fem_native(
         per, loc, w = _vol_loc(c, cell_sols, local_all.dtype, tfi, rnames, t, args, pts, cells, cells_f)
         # One test field, one mask: every piece integrates against this same `loc` and has the same
         # (n_test,) layout, so their sum is the group's element residual.
-        pieces = tuple(coeff) if isinstance(coeff, _FusedVolumeTerms) else (coeff,)
+        if isinstance(coeff, _MultiFieldTerms):
+            return _multi_field_residual(coeff, per, loc, w, seeded)
+        return _one_field_residual(coeff, tfi, per, loc, w, seeded)
+
+    def _pieces(coeff):
+        return tuple(coeff) if isinstance(coeff, _FusedVolumeTerms) else (coeff,)
+
+    def _one_field_residual(coeff, tfi, per, loc, w, seeded):
+        """The element residual of test field ``tfi``'s pieces ``coeff`` in the cell context ``loc``."""
+        pieces = _pieces(coeff)
         # The TANGENT is forward over this SEEDED evaluation. Forward-over-reverse is symmetric only to
         # round-off (3e-17 measured), so its element block is averaged within the solver's symmetry gate
         # (``_symmetrise_own_block``) -- bitwise symmetric, as LDLᵀ and the eigs symmetry guard need.
@@ -3608,6 +3695,26 @@ def assemble_fem_native(
             r = _integrate_term(domain, piece, loc, w)
             out = r if out is None else out + r
         return out
+
+    def _multi_field_residual(subs, per, loc, w, seeded):
+        """The element residuals of a merged kernel's test fields, side by side in ``subs`` order: every field's
+        seeded pieces in ONE evaluation (:func:`_seeded_multi_field`), so the node they share is computed once.
+        If that evaluation does not reduce (a piece that is not a real scalar per point), each field is
+        assembled on its own as an unmerged kernel would -- the same numbers, without the sharing."""
+        locs = [{**loc, "trial_value_shape": fields[t]["value_shape"], "trial_vec": vecs[t]} for _c, t in subs]
+        seeds = [[p for p in (_seeded_piece(pc) for pc in _pieces(c)) if p is not None] if seeded else [] for c, _t in subs]
+        blocks = _seeded_multi_field([(t, sd) for (_c, t), sd in zip(subs, seeds)], per, loc, w) if any(seeds) else None
+        out = []
+        for k, (c, t) in enumerate(subs):
+            if blocks is None:
+                out.append(_one_field_residual(c, t, per, locs[k], w, seeded))
+                continue
+            r = blocks[k]
+            for piece in _pieces(c) if r is None else [pc for pc in _pieces(c) if _seeded_piece(pc) is None]:
+                rr = _integrate_term(domain, piece, locs[k], w)
+                r = rr if r is None else r + rr
+            out.append(r)
+        return jnp.concatenate([jnp.reshape(r, (-1,)) for r in out])
 
     # ---- the test function as a seeded trial field ---------------------------------------------------
     # A weak term is LINEAR in its test function: per quadrature point it is ``f·v + F:∇v (+ ...)``. The
@@ -3644,17 +3751,15 @@ def assemble_fem_native(
         if any(_field_slot_or_none(loc, t) != tfi for _rw, tests in seeded for t in tests):
             return None  # a test basis other than this group's field: not this kernel's layout
         slot = len(per)
-        index = {**loc["field_index"], _SEED_KEY: slot}
+        index = {**loc["field_index"], **{_seed_key(t): slot for _rw, tests in seeded for t in tests}}
 
         def total(s):
             fd = _CellFieldData({**base, "cell_sol": s}, getattr(base, "_hess_fn", None))
             loc2 = {**loc, "fields": list(per) + [fd], "field_index": index}
             acc = 0.0
-            for rewritten, _tests in seeded:
-                val = _eval_integrand(domain, rewritten, loc2)
-                if jnp.iscomplexobj(val) or jnp.ndim(val) == 0 or val.shape[0] != w.shape[0] or val.size != w.shape[0]:
-                    raise _NotSeedable
-                acc = acc + jnp.sum(val.reshape(-1) * w)
+            with eval_scope():  # the pieces' common subexpressions once (`loc2` is not changed below)
+                for rewritten, _tests in seeded:
+                    acc = acc + _seeded_sum(rewritten, loc2, w)
             return acc
 
         s0 = jnp.zeros(jnp.shape(base["cell_sol"]), jnp.result_type(base["cell_sol"], w))
@@ -3671,6 +3776,8 @@ def assemble_fem_native(
         the derivative along ``ξ_i``; the quadrature weight and ``|det J|`` included), and the field's tensor
         factors. ``full=True``: every component pair, ``Cr[trial comp, test comp, q, a, b]``. ``None`` where the
         term is not read this way. See :func:`_vol_elem_diag`."""
+        if isinstance(tfi, tuple):  # a merged kernel (:class:`_MultiFieldTerms`): the exact pass takes it
+            return None
         cell_sols = _split_cell_local(local_all)
         per, loc, w = _vol_loc(c, cell_sols, local_all.dtype, tfi, rnames, t, args, pts, cells, cells_f)
         base = per[tfi]
@@ -3691,7 +3798,7 @@ def assemble_fem_native(
         Y0 = (jnp.zeros_like(X0[0]), jnp.zeros_like(X0[1]))
         n_q, vec, dim = X0[1].shape
         slot = len(per)
-        index = {**loc["field_index"], _SEED_KEY: slot}
+        index = {**loc["field_index"], **{_seed_key(tt): slot for _rw, tests in seeds for tt in tests}}
         dummy = jnp.zeros(jnp.shape(cs), dtype)
         hess = getattr(base, "_hess_fn", None)
 
@@ -3806,6 +3913,52 @@ def assemble_fem_native(
             out.append(jnp.zeros((int(np.prod(factors.p)),), dtype).at[jnp.asarray(factors.dof)].set(acc.reshape(-1)))
         return jnp.stack(out, axis=-1).reshape(-1)  # node-major, as the test DOFs are laid out
 
+    def _seeded_sum(rewritten, loc2, w):
+        """``Σ_q w_q I_q`` of one seeded piece; :class:`_NotSeedable` unless it is a real scalar per point."""
+        val = _eval_integrand(domain, rewritten, loc2)
+        if jnp.iscomplexobj(val) or jnp.ndim(val) == 0 or val.shape[0] != w.shape[0] or val.size != w.shape[0]:
+            raise _NotSeedable
+        return jnp.sum(val.reshape(-1) * w)
+
+    def _seeded_multi_field(subs_seeds, per, loc, w):
+        """:func:`_seeded_element_residual` for several test fields at once: one seed slot per field, every
+        field's seeded pieces summed in ONE scalar under one memo scope, its gradient the fields' residuals.
+        ``[residual or None per field]`` (``None``: that field has no seeded piece), or ``None`` if a piece does
+        not reduce."""
+        from .fem_utils import _field_slot_or_none
+
+        index, slots, active = dict(loc["field_index"]), [], []
+        for t, sd in subs_seeds:
+            if not sd:
+                slots.append(None)
+                continue
+            if any(_field_slot_or_none(loc, tt) != t for _rw, tests in sd for tt in tests):
+                return None
+            slot = len(per) + len(active)
+            index.update({_seed_key(tt): slot for _rw, tests in sd for tt in tests})
+            slots.append(slot)
+            active.append((t, sd))
+
+        def total(ss):
+            fds = [
+                _CellFieldData({**per[t], "cell_sol": s_}, getattr(per[t], "_hess_fn", None))
+                for (t, _sd), s_ in zip(active, ss)
+            ]
+            loc2 = {**loc, "fields": list(per) + fds, "field_index": index}
+            acc = 0.0
+            with eval_scope():  # every field's pieces against one `loc2`: the shared node once
+                for _t, sd in active:
+                    for rewritten, _tests in sd:
+                        acc = acc + _seeded_sum(rewritten, loc2, w)
+            return acc
+
+        s0 = tuple(jnp.zeros(jnp.shape(per[t]["cell_sol"]), jnp.result_type(per[t]["cell_sol"], w)) for t, _sd in active)
+        try:
+            gs = iter(jax.grad(total)(s0))
+        except _NotSeedable:
+            return None
+        return [None if sl is None else next(gs).reshape(-1) for sl in slots]
+
     def _vol_readout_loc(c, local_all, t=0.0, args=None, pts=None, rnames=()):
         """The per-cell ``loc`` a TEST-FREE volume expression is evaluated in, plus the geometric measure
         ``meas`` at the quadrature points.
@@ -3863,6 +4016,47 @@ def assemble_fem_native(
         loc, _meas = _vol_readout_loc(c, local_all, t, args, pts)
         return _eval_integrand(domain, formula, {**loc, "__state_readout__": True})
 
+    def _vol_elem_readout_many(c, local_all, keys, shapes, t=0.0, args=None, pts=None):
+        """:func:`_vol_elem_readout` of several states' formulas in ONE cell context and memo scope, so the costly
+        node they share is computed once: ``(n_quad, Σ size)``, each state's value flattened per point."""
+        loc, _meas = _vol_readout_loc(c, local_all, t, args, pts)
+        loc = {**loc, "__state_readout__": True}
+        with eval_scope():
+            vals = [_eval_integrand(domain, readout_formulas[k], loc) for k in keys]
+        nq = shapes[0][0]
+        return jnp.concatenate([jnp.broadcast_to(v, sh).reshape(nq, -1) for v, sh in zip(vals, shapes)], axis=-1)
+
+    _readout_groups_cache: List[Any] = []
+
+    def _readout_groups():
+        """The volume states' readouts, grouped: states whose formulas read a common costly node
+        (:func:`_costly_nodes`) in one kernel, the rest one each; first-appearance order."""
+        if _readout_groups_cache:
+            return _readout_groups_cache[0]
+        keys = [k for k in readout_formulas if k in history_specs]
+        if not _MERGE_SHARED_KERNELS[0] or len(keys) < 2:
+            groups = [[k] for k in keys]
+        else:
+            costly = [_costly_nodes(readout_formulas[k]) for k in keys]
+            parent = list(range(len(keys)))
+
+            def find(i):
+                while parent[i] != i:
+                    parent[i] = parent[parent[i]]
+                    i = parent[i]
+                return i
+
+            for i in range(len(keys)):
+                for j in range(i):
+                    if costly[i] and costly[i] & costly[j]:
+                        parent[find(i)] = find(j)
+            members: Dict[int, List[Any]] = {}
+            for i, k in enumerate(keys):
+                members.setdefault(find(i), []).append(k)
+            groups = [members[r] for r in sorted(members)]
+        _readout_groups_cache.append(groups)
+        return groups
+
     def _vol_elem_functional(c, local_all, formula, rnames=(), t=0.0, args=None, pts=None):
         """``∫_K F dΩ`` over cell ``c`` -> ``(1,)``, for a test-free ``formula``.
 
@@ -3888,22 +4082,43 @@ def assemble_fem_native(
         args = _derived_args(u_flat, args)  # an `.evolves` formula may read a jno.derived field
         local_all = u_flat[cell_all_dofs]  # (n_cell, n_local_all)
         out: Dict[Any, Any] = {}
-        for key, formula in readout_formulas.items():
-            if key not in history_specs:  # VOLUME states only; surface states advance in surface_state_readout
-                continue
+        # a moving mesh (coordinate parameters): the state is read where the quad points now are
+        _pts_ro = _apply_coord_params(pts_j, args) if _coord_specs else None
+        nxts: Dict[Any, Any] = {}
+        for keys in _readout_groups():
             # Chunked exactly like the residual/jacobian element maps -- a plain ``jax.vmap`` leaves the
             # batched intermediate uncapped, and a coupled form gathers every field's DOFs into one
             # ``local_all`` row, so the readout's per-cell working set grows with the field count. It also
             # runs inside the march's differentiated scan, so those intermediates are retained for the
-            # backward pass. One test-DOF's worth of cost per cell is the honest proxy: the readout carries
-            # no test function, so there is no element block -- only the per-quadrature-point value.
-            # a moving mesh (coordinate parameters): the state is read where the quad points now are
-            _pts_ro = _apply_coord_params(pts_j, args) if _coord_specs else None
-            nxt = _elem_map(
-                lambda c, la, _f=formula, _p=_pts_ro: _vol_elem_readout(c, la, _f, t, args, _p),
+            # backward pass. One test-DOF's worth of cost per cell (per state read together) is the honest
+            # proxy: the readout carries no test function, so there is no element block -- only the
+            # per-quadrature-point value.
+            if len(keys) == 1:
+                nxts[keys[0]] = _elem_map(
+                    lambda c, la, _f=readout_formulas[keys[0]], _p=_pts_ro: _vol_elem_readout(c, la, _f, t, args, _p),
+                    (jnp.arange(n_cells), local_all),
+                    _cell_chunk(n_cells, 1, cell_all_dofs.shape[1]),
+                )
+                continue
+            # States whose updates read one costly node (a return map's root, its logm / expm): ONE kernel
+            # evaluates them all under one memo scope, flattened side by side per point, split after.
+            shp = [(int(history_specs[k]["shape"][1]),) + tuple(history_specs[k]["value_shape"]) for k in keys]
+            big = _elem_map(
+                lambda c, la, _k=tuple(keys), _sh=tuple(shp), _p=_pts_ro: _vol_elem_readout_many(
+                    c, la, _k, _sh, t, args, _p
+                ),
                 (jnp.arange(n_cells), local_all),
-                _cell_chunk(n_cells, 1, cell_all_dofs.shape[1]),
+                _cell_chunk(n_cells, len(keys), cell_all_dofs.shape[1]),
             )
+            off = 0
+            for k, sh in zip(keys, shp):
+                size = int(np.prod(sh[1:], dtype=np.int64))
+                nxts[k] = big[:, :, off : off + size].reshape((n_cells,) + sh)
+                off += size
+        for key in readout_formulas:
+            if key not in history_specs:  # VOLUME states only; surface states advance in surface_state_readout
+                continue
+            nxt = nxts[key]
             _mask = readout_masks.get(key)
             if _mask is not None:
                 hb = (args or {}).get("__history__") if isinstance(args, dict) else None
@@ -4387,6 +4602,49 @@ def assemble_fem_native(
             "test field (it determines the equation block)."
         )
 
+    def _merge_shared_groups(groups, keyable):
+        """``groups`` (``(coeff, test field, mask names)``) with the groups of DIFFERENT test fields that read a
+        common costly node (:func:`_costly_nodes`) joined into one :class:`_MultiFieldTerms` kernel; its test field
+        becomes the tuple of its fields and its mask names their union (masks are looked up by name).
+
+        Groups that share no such node stay apart: a merged kernel's tangent is one ``jacfwd`` over the UNION of
+        the columns its terms read, which is waste when nothing is computed once for it. Only groups the compile
+        cache keys the same way merge (``keyable``): one unkeyable piece would make the whole merged kernel
+        unkeyable, and every rebuild would recompile it. A runtime triangulation keeps one kernel per field (its
+        host plans are built per field)."""
+        if not _MERGE_SHARED_KERNELS[0] or dynamic_topology or len(groups) < 2:
+            return groups
+        costly = [_costly_nodes(tuple(g[0]) if isinstance(g[0], _FusedVolumeTerms) else g[0]) for g in groups]
+        parent = list(range(len(groups)))
+
+        def find(i):
+            while parent[i] != i:
+                parent[i] = parent[parent[i]]
+                i = parent[i]
+            return i
+
+        for i in range(len(groups)):
+            for j in range(i):
+                if keyable[i] == keyable[j] and costly[i] and costly[i] & costly[j]:
+                    parent[find(i)] = find(j)
+        out: List[Any] = []
+        members: Dict[int, List[int]] = {}
+        for i in range(len(groups)):
+            members.setdefault(find(i), []).append(i)
+        for root in sorted(members):
+            idx = members[root]
+            if len(idx) == 1 or len({groups[i][1] for i in idx}) == 1:
+                out.extend(groups[i] for i in idx)  # one test field: already one kernel per mask
+                continue
+            by_field: Dict[int, List[Any]] = {}
+            for i in idx:  # one sub-kernel per test field, its pieces fused (masks are read by name)
+                c = groups[i][0]
+                by_field.setdefault(groups[i][1], []).extend(c if isinstance(c, _FusedVolumeTerms) else [c])
+            subs = tuple((cs[0] if len(cs) == 1 else _FusedVolumeTerms(cs), t) for t, cs in by_field.items())
+            names = tuple(sorted({r for i in idx for r in groups[i][2]}))
+            out.append((_MultiFieldTerms(subs), tuple(t for _c, t in subs), names))
+        return out
+
     _preprocess_cache: Dict[Tuple[int, int], Tuple[Any, Any, Any, Any]] = {}
 
     def _preprocess_terms(terms, bterms):
@@ -4434,6 +4692,10 @@ def assemble_fem_native(
         typed_with_masks = [
             (cs[0] if len(cs) == 1 else _FusedVolumeTerms(cs), tfi, rn) for (tfi, rn, _k), cs in _groups.items()
         ]
+        typed_with_masks = _merge_shared_groups(typed_with_masks, [k for (_t, _r, k) in _groups])
+        _ASSEMBLY_STATS["volume_kernels"] = (
+            _ASSEMBLY_STATS["volume_kernels"] + [tuple(_tfis(t[1]) for t in typed_with_masks)]
+        )[-16:]
 
         surface_work: List[Tuple[str, np.ndarray, List[Tuple[Any, int]]]] = []
         if bterms and conn.n_bfaces > 0:
@@ -4552,7 +4814,13 @@ def assemble_fem_native(
         return _dead_cache["dead"]
 
     def _live_cells(tfi):
-        """The cells holding a free DOF of test field ``tfi`` (int32), or ``None`` for every cell."""
+        """The cells holding a free DOF of test field ``tfi`` (int32), or ``None`` for every cell. For a merged
+        kernel's tuple of fields, the cells live for any of them."""
+        if isinstance(tfi, tuple):
+            each = [_live_cells(t) for t in tfi]
+            if any(e is None for e in each):
+                return None
+            return np.unique(np.concatenate(each)).astype(np.int32)
         key = ("cells", int(tfi))
         if key not in _dead_cache:
             dead, cells = _dead_dofs(), None
@@ -4587,7 +4855,7 @@ def assemble_fem_native(
         field, which never leaves out a field the residual can depend on. A runtime triangulation keeps every
         column (its host plan is built per triangulation from the full layout), and so does a term whose
         element residual cannot be traced here for the analysis (it then costs columns, not correctness)."""
-        key = (id(coeff), int(tfi), rnames)
+        key = (id(coeff), tfi, rnames)
         hit = _term_cols_cache.get(key)
         if hit is not None and hit[0] is coeff:
             return hit[1]
@@ -4614,7 +4882,16 @@ def assemble_fem_native(
             else np.zeros(0, np.int32)
         )
         own = None
-        if tfi in deps:
+        if isinstance(tfi, tuple):  # a merged kernel: each field's diagonal block, (rows, then columns)
+            own, r0 = [], 0
+            for t in tfi:
+                nr = int(np.asarray(cdofs[t]).shape[1])
+                if t in deps:
+                    lo = sum(loc_seg[i + 1] - loc_seg[i] for i in deps if i < t)
+                    own.append((r0, r0 + nr, int(lo), int(lo + loc_seg[t + 1] - loc_seg[t])))
+                r0 += nr
+            own = tuple(own) or None
+        elif tfi in deps:
             lo = sum(loc_seg[i + 1] - loc_seg[i] for i in deps if i < tfi)
             own = (int(lo), int(lo + loc_seg[tfi + 1] - loc_seg[tfi]))
         out = (cols, own)
@@ -4647,12 +4924,13 @@ def assemble_fem_native(
                 )
                 lc = _live_cells(tfi)  # None: every cell
                 cells_t = jnp.arange(n_cells) if lc is None else jnp.asarray(lc)
-                rows_t = cd_d[tfi] if lc is None else cd_d[tfi][lc]
+                rows_all = _test_rows(cd_d, tfi)
+                rows_t = rows_all if lc is None else rows_all[lc]
                 if _emesh is None:
                     R = _elem_map(
                         kernel,
                         (cells_t, local_all if lc is None else local_all[lc]),
-                        _residual_chunk(int(cells_t.shape[0]), cd_d[tfi].shape[1], cad_d.shape[1]),
+                        _residual_chunk(int(cells_t.shape[0]), rows_all.shape[1], cad_d.shape[1]),
                         scatter=(R, rows_t),
                     )
                 else:
@@ -4660,10 +4938,8 @@ def assemble_fem_native(
                         Rp,
                         rows_t,
                         # indices, not gathered values: each device gathers only its own cells' DOFs
-                        lambda xs, _k=kernel, _t=tfi: _elem_map(
-                            _k,
-                            (xs[0], u_flat[xs[1]]),
-                            _residual_chunk(int(xs[0].shape[0]), cd_d[_t].shape[1], cad_d.shape[1]),
+                        lambda xs, _k=kernel, _nr=int(rows_all.shape[1]): _elem_map(
+                            _k, (xs[0], u_flat[xs[1]]), _residual_chunk(int(xs[0].shape[0]), _nr, cad_d.shape[1])
                         ),
                         (cells_t, cad_d if lc is None else cad_d[lc]),
                         _emesh,
@@ -4932,9 +5208,8 @@ def assemble_fem_native(
             for _coeff_s, _tfi_s, _rn_s, _sel_s, _own_s in typed_with_masks:
                 _lc = _live_cells(_tfi_s)
                 _cs = _cad32[:, _sel_s]
-                _blocks.append(
-                    ("outer", _cdofs32[_tfi_s], _cs) if _lc is None else ("outer", _cdofs32[_tfi_s][_lc], _cs[_lc])
-                )
+                _rw = _test_rows(_cdofs32, _tfi_s)
+                _blocks.append(("outer", _rw, _cs) if _lc is None else ("outer", _rw[_lc], _cs[_lc]))
             for _region_s, _face_ids_s, _btyped_s in surface_work:
                 _pc = np.asarray(parent_j, dtype=np.int64)[np.asarray(_face_ids_s, dtype=np.int64)]
                 _fcols = _cad32[_pc]
@@ -5018,8 +5293,9 @@ def assemble_fem_native(
             rows, cols = [], []
             for _c_s, _tfi_s, _rn_s, _sel_s, _own_s in typed_with_masks:
                 _ch = cadh[:, _sel_s]
-                sh = (n_cells, cdh[_tfi_s].shape[1], _ch.shape[1])
-                rows.append(np.broadcast_to(cdh[_tfi_s][:, :, None], sh).reshape(-1))
+                _rw = np.asarray(_test_rows(cdh, _tfi_s))
+                sh = (n_cells, _rw.shape[1], _ch.shape[1])
+                rows.append(np.broadcast_to(_rw[:, :, None], sh).reshape(-1))
                 cols.append(np.broadcast_to(_ch[:, None, :], sh).reshape(-1))
             for _r_s, _fids_s, _bt_s in surface_work:
                 pc = ph[np.asarray(_fids_s, dtype=np.int64)]
@@ -5162,18 +5438,23 @@ def assemble_fem_native(
                     Ke = jax.jacfwd(
                         lambda vs: _vol_elem_res(c, la.at[_s].set(vs), _e, _t, _r, t, args, _p, cl_d, clf_d, seeded=True)
                     )(la[_s])
-                    return Ke if _o is None else _symmetrise_own_block(Ke, _o[0], _o[1])
+                    if _o is None:
+                        return Ke
+                    return (
+                        _symmetrise_blocks(Ke, _o) if isinstance(_o[0], tuple) else _symmetrise_own_block(Ke, _o[0], _o[1])
+                    )
 
                 _lc = _live_cells(tfi)  # None: every cell (see `_dead_dofs`)
                 _cells_t = jnp.arange(n_cells) if _lc is None else jnp.asarray(_lc)
                 _n_t = int(_cells_t.shape[0])
                 _la_t = local_all if _lc is None else local_all[_lc]
-                _cd_t = cd_d[tfi] if _lc is None else cd_d[tfi][_lc]
+                _rows_all = _test_rows(cd_d, tfi)
+                _cd_t = _rows_all if _lc is None else _rows_all[_lc]
                 _cad_t = cad_d[:, sel] if _lc is None else cad_d[_lc][:, sel]
-                _chunk_v = _cell_chunk(_n_t, cd_d[tfi].shape[1], int(sel.shape[0]))
+                _chunk_v = _cell_chunk(_n_t, _rows_all.shape[1], int(sel.shape[0]))
                 if diag:
                     # per cell: the block's entries at (row a, the column holding the same global DOF)
-                    _rows_t = cd_d[tfi]
+                    _rows_t = _rows_all
 
                     def _kd(c, la, _k=_ke, _rt=_rows_t, _s=_sel_j):
                         same = _rt[c][:, None] == cad_d[c][_s][None, :]  # (n_test, n_term_cols)
@@ -5243,7 +5524,7 @@ def assemble_fem_native(
                     # 16^3 P1/P1 Navier-Stokes tangent, growing with the cell count where the chunked
                     # scratch does not.
                     k = _blk_sizes[_nblk[0]]
-                    n_t, n_l = int(cd_d[tfi].shape[1]), int(sel.shape[0])
+                    n_t, n_l = int(_rows_all.shape[1]), int(sel.shape[0])
                     inv_b = _inv_block(_plan, _nblk[0], _off[0], k, shape=(_n_t, n_t * n_l))
                     acc = _acc[0] if _acc[0] is not None else jnp.zeros((_plan[2],), dtype=local_all.dtype)
                     _acc[0] = _elem_map(
