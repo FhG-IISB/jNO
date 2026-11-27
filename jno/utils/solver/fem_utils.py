@@ -11,6 +11,7 @@ Responsibilities:
 - evaluate symbolic expressions at quadrature points inside volume/surface kernels,
 - normalize Dirichlet data and prepare residual/Jacobian runtime objects.
 """
+import contextvars as _contextvars
 import hashlib as _hashlib
 from collections import OrderedDict
 from functools import partial
@@ -37,6 +38,7 @@ from ...trace import (
     ModelCall,
     OperationCall,
     OperationDef,
+    Placeholder,
     RegionMask,
     Root,
     RootSlot,
@@ -1622,7 +1624,44 @@ def _eval_root(domain, node, local):
     return out
 
 
+#: The node memo of the integrand evaluation in progress (see :func:`_eval_integrand`); ``None`` outside one.
+_EVAL_MEMO = _contextvars.ContextVar("jno_fem_eval_memo", default=None)
+
+
 def _eval_integrand(domain, node, local):
+    """Evaluate ``node`` in the kernel context ``local``, each node ONCE per evaluation.
+
+    The tree walk below reads a shared subexpression at every reference, and the copies multiply along the tree
+    (``dev(A)`` reads ``A`` twice, a stress reads its strain three times, a flow direction ``xi / |xi|`` doubles
+    that again). XLA merges identical operations in a program compiled on its own, but not inside a
+    ``while_loop`` body, where a Newton step evaluates its tangent: a finite-strain return map ran its per-point
+    ``eigh`` hundreds of times per tangent. So the value of a node is kept for the rest of the outermost call,
+    keyed by the node, the EXACT ``local`` dict and the JAX trace. A slot override (``root``, ``diff``) always
+    builds a new ``local`` dict, so it never sees a value computed with other slot values; a value computed in
+    one trace is never handed to another (an inner jvp/vmap/loop body, or back out of it). The memo holds the
+    node and the dict, so neither id can be reused while it lives, and it is dropped when the outermost call
+    returns, so a kernel that refills its ``local`` in place between calls starts fresh."""
+    memo = _EVAL_MEMO.get()
+    if memo is None:
+        token = _EVAL_MEMO.set({})
+        try:
+            return _eval_integrand(domain, node, local)
+        finally:
+            _EVAL_MEMO.reset(token)
+    if isinstance(node, (Literal, Constant)) or not isinstance(node, Placeholder):
+        return _eval_integrand_node(domain, node, local)
+    from ...trace_evaluator import _trace_state
+
+    key, ts = (id(node), id(local)), _trace_state()
+    hit = memo.get(key)
+    if hit is not None and hit[0] is node and hit[1] is local and hit[2] == ts:
+        return hit[3]
+    out = _eval_integrand_node(domain, node, local)
+    memo[key] = (node, local, ts, out)
+    return out
+
+
+def _eval_integrand_node(domain, node, local):
     """
     Evaluate a jNO symbolic expression inside a local kernel.
 
