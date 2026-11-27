@@ -6957,13 +6957,17 @@ def assemble_fem_native(
             if _constrained is not None and (
                 _held or bool(np.any(np.asarray(s_d_vals) != 0))
             ):  # on the host: no device copy
-                _op.lift_start = lambda u0, args=None: dirichlet_lift_start(
-                    lambda uu: residual(uu, 0.0, args),
-                    lambda uu: jacobian(uu, 0.0, args),
-                    lambda uu: _proj_p(uu, args, 0.0),
+                # The lift at load level `t`: the steady start takes it at 0, and every step of a load-path march
+                # from the previous solution at its new tau -- a boundary increment written into the Dirichlet
+                # DOFs alone would otherwise sit in the first layer of cells (see `dirichlet_lift_start`).
+                _op.lift_step = lambda u0, args=None, t=0.0: dirichlet_lift_start(
+                    lambda uu: residual(uu, t, args),
+                    lambda uu: jacobian(uu, t, args),
+                    lambda uu: _proj_p(uu, args, t),
                     _constrained,
                     diagonal_free=(lambda uu: jacobian(uu, 0.0, args, diag=True)) if _op.matrix_free else None,
                 )(u0)
+                _op.lift_start = lambda u0, args=None: _op.lift_step(u0, args, 0.0)
             _op.linear_in_unknown = linear_in_unknown
             # Which DOFs carry an ESSENTIAL condition rather than an equation. A solver that extrapolates
             # (``staggered(over_relax>1)``) must leave these alone: the sub-solve already puts them exactly

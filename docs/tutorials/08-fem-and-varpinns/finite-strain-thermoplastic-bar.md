@@ -7,8 +7,8 @@
 
 A notched bar pulled to a 20 % elongation. The metal flows plastically at large strain, its plastic work heats
 it, the heat softens it, and a damage field grows where the flow concentrates. The whole model is formulas in
-one `jno.fem([...])`, marched over a pseudo-time grid by `fem.solve()`. The only solver setting is a line search
-for the per-step Newton.
+one `jno.fem([...])`, marched over a pseudo-time grid by `fem.solve()`. The only solver settings are a line
+search for the per-step Newton and a sparse LU for its linear solves.
 
 ## The model
 
@@ -36,12 +36,13 @@ fem = jno.fem([
     al.evolves(al_n), Xb.evolves(...), D.evolves(D_n),
     ...,                                                                         # grips
 ])
-traj = fem.solve(nonlinear=jno.solve.newton(line_search=True))
+traj = fem.solve(nonlinear=jno.solve.newton(line_search=True, direct=True), linear=jno.solve.lu())
 ```
 
-Plain Newton stalls at the first plastic step and then diverges. The tangent is consistent there: it matches
-finite differences of the residual as the increment shrinks. But the stiff rate law and the yield and damage
-kinks make the residual strongly nonlinear, so the per-step Newton needs a line search.
+Each load step starts from the linearised response to the grip's increment, which spreads it over the bar;
+`fem.solve()` does this for every march with a prescribed value. Newton then needs a line search: a full step
+can let far more of the bar yield than the solution does, and Newton wanders from there. At this mesh size a
+sparse LU solves each Newton step faster than the default iterative solver.
 
 ## What to notice
 

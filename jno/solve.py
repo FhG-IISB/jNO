@@ -690,9 +690,10 @@ def _root_driver(
     name, *, damping, rtol, atol, max_steps, inner_tol, inner_maxit, line_search, ls_max, ls_c, direct=False,
     reuse=False, anderson=0, stall=None, ptc=None,
 ) -> NonlinearSolver:  # fmt: skip
-    from .utils.solver.newton_krylov import _ptc_check, _stall_check
+    from .utils.solver.newton_krylov import _ptc_check, _stall_check, check_newton_line_search
 
     stall = _stall_check(stall)
+    line_search = check_newton_line_search(line_search, name)
     ptc = _ptc_check(ptc)
     if ptc is not None and direct is False:
         raise ValueError(
@@ -860,7 +861,7 @@ def newton(
     max_steps: int = 100,
     inner_tol: float = 1e-10,
     inner_maxit: int = 2000,
-    line_search: bool = False,
+    line_search: bool | str = False,
     ls_max: int = 25,
     ls_c: float = 1e-4,
     direct: bool | None = None,
@@ -898,6 +899,13 @@ def newton(
 
     ``damping < 1`` relaxes each update; ``line_search=True`` adds residual-norm Armijo backtracking (up
     to ``ls_max`` halvings, constant ``ls_c``) so a stiff problem converges without hand-tuning.
+    ``line_search="exact"`` instead moves to the minimum of the ENERGY along the Newton direction -- the root
+    of ``r(u + a du) . du``, bisected on ``[0, 1]`` until that slope is half its starting value (the line search
+    of :func:`staggered`, with that looser stop). It needs the residual to be the gradient of an energy
+    (elasticity, plasticity, phase field; not a flow), and there it is the one to use where the energy has a
+    kink: Armijo only asks that ``||r||`` falls, and a full step can lower ``||r||`` while it climbs past the
+    minimum. Measured on a perfectly plastic notched strip pulled far in one load step: 42 Newton steps with
+    Armijo, 18 with ``"exact"``, NaN with none (``tests/test_fem_newton_globalization.py``).
 
     ``reuse=True`` is **lagged-Jacobian Newton**: step against the last ASSEMBLED tangent until its
     contraction drops below 1/2, then refresh -- fewer assemblies (and, with ``direct=True``,

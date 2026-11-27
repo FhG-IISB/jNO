@@ -292,6 +292,9 @@ def run_history_march(fem, solve_fn=None, path=None, contact=None, values=None, 
             **param_args,
         }
 
+    # A box-constrained form's driver root-finds its min-map, not the residual (`_root_of`): no lift there.
+    _lift = getattr(op, "lift_step", None) if getattr(solve_fn, "prepare_residual", None) is None else None
+
     def _step_once(u_prev, buffers, sbuffers, tau_k, path_k, param_args, matrix_free=False, *, tau_prev):
         """One accepted load step: equilibrium at ``tau_k``, then advance every buffered state.
         ``tau_prev`` is the previous step's tau (``tau.i(-1)`` in the form).
@@ -312,8 +315,23 @@ def run_history_march(fem, solve_fn=None, path=None, contact=None, values=None, 
         _r, _j, _restrict, _prolong = _reduced(lambda u: op.residual(u, args, tau_k), _jac, param_args)
         from .solver_api import tangent_args
 
+        u_start = u_prev
+        if _lift is not None and _jac is not None:
+            # The step's PREDICTOR: the linearised response to this step's increment, taken at the previous
+            # solution (`dirichlet_lift_start`). Newton from `u_prev` itself would begin at the projected state,
+            # the new boundary values in the Dirichlet DOFs and their neighbours where they were, so the whole
+            # boundary increment sits in the first layer of cells: a finite-strain plastic bar's first exact step
+            # was then several times the grip increment and the residual grew 1e4-fold, failing at the first
+            # loaded step under every line search. Only a starting point: no gradient flows through it (the step's
+            # root is differentiated implicitly). Statically on wherever the form prescribes a non-zero value.
+            from .newton_krylov import one_step
+
+            res_l, jac_l, _gap = _lift(u_prev, args, tau_k)
+            _rl, _jl, _, _ = _reduced(res_l, jac_l, param_args)
+            with tangent_args(args, tau_k), one_step():  # one (forced) step: the model is affine, and only a start
+                u_start = jax.lax.stop_gradient(_prolong(_newton(_rl, _restrict(u_prev), _jl)))
         with tangent_args(args, tau_k):
-            u = _prolong(_newton(_r, _restrict(u_prev), _j))
+            u = _prolong(_newton(_r, _restrict(u_start), _j))
         # Advance every buffered state: volume states via their `.evolves` formula / a primary-unknown
         # history; surface states (a friction slip) via the surface readout on the region's faces.
         new_states = readout(u, tau_k, args)
@@ -908,7 +926,8 @@ _MARCH_FALLBACK_TOL = (1e-8, 1e-8)
 
 
 _LOADPATH_ADVICE = (
-    "Globalize the per-step solve (jno.solve.newton(line_search=True) / staggered(line_search=True), "
+    'Globalize the per-step solve (jno.solve.newton(line_search=True), or line_search="exact" for a form '
+    "that is the gradient of an energy -- elasticity, plasticity; staggered(line_search=True); "
     "or damping<1), take smaller load steps (a finer domain(tau=(...)) grid, or "
     "tau=jno.solve.adaptive(limit=...)), or raise the driver's max_steps."
 )

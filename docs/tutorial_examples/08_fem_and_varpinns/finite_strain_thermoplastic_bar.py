@@ -2,7 +2,8 @@
 """A notched bar pulled to large strain: finite-strain J2 viscoplasticity, plastic heating and gradient damage,
 all in ONE term list.
 
-The model, from the equations to the code; ``fem.solve()`` gets only a solver setting (a line search, below):
+The model, from the equations to the code; ``fem.solve()`` gets only solver settings (a line search and a sparse
+LU, below):
 
 * **force balance** (slow loading, no inertia), in the reference configuration: ``∫ P : ∇φ = 0``;
 * **multiplicative split** ``F = Fe Fp``, stored as the inverse plastic metric ``Cp⁻¹ = Fp⁻¹ Fp⁻ᵀ`` (a state that
@@ -132,9 +133,10 @@ fem = jno.fem(
     ]
 )
 print(jno.info(fem))
-# The whole load path. Plain Newton stalls at the first plastic step (the stiff rate law and the yield and damage
-# kinks make the residual strongly nonlinear there, with a consistent tangent), so the per-step Newton gets a line search.
-traj = np.asarray(fem.solve(nonlinear=jno.solve.newton(line_search=True)))
+# The whole load path. Each step starts from the linearised response to its grip increment; Newton then needs a
+# line search, because a full step can let far more of the bar yield than the solution does. At this size a
+# sparse LU solves each Newton step faster than the default iterative solve.
+traj = np.asarray(fem.solve(nonlinear=jno.solve.newton(line_search=True, direct=True), linear=jno.solve.lu()))
 print(jno.info(traj, context=fem))
 
 

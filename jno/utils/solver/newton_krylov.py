@@ -358,7 +358,7 @@ def _armijo(f, x, delta, rn, *, ls_c):
     return lambda a: _armijo_ok(jnp.linalg.norm(f(x + a * delta)), rn, a, ls_c=ls_c)
 
 
-def _bisect_slope(f, x, delta, *, atol, rtol, max_iters, dtype):
+def _bisect_slope(f, x, delta, *, atol, rtol, max_iters, dtype, r0=None):
     """**Exact** line search: the ``lam`` that MINIMIZES the energy along ``delta``, by bisection.
 
     The other line search here, :func:`_retreat` with :func:`_armijo`, is *backtracking* -- it accepts the
@@ -405,7 +405,9 @@ def _bisect_slope(f, x, delta, *, atol, rtol, max_iters, dtype):
     region, so the sub-solve took a NaN step and stopped there (its own ``||r|| > atol`` is also False
     for NaN). Which runs hit it was round-off luck: reordering a 3x3 contraction's sum flipped it."""
     slope = lambda lam: jnp.dot(jnp.asarray(f(x + lam * delta)).reshape(-1), delta)  # noqa: E731
-    s0, s1 = slope(jnp.zeros((), dtype)), slope(jnp.ones((), dtype))
+    # ``r0``: the residual at ``x`` when the caller has it (a Newton step does), saving one evaluation.
+    s0 = slope(jnp.zeros((), dtype)) if r0 is None else jnp.dot(jnp.asarray(r0).reshape(-1), delta)
+    s1 = slope(jnp.ones((), dtype))
     # Scaled by ||delta|| so `atol` is a slope in physical units rather than a raw dot product.
     tol = atol * jnp.linalg.norm(delta) + rtol * jnp.abs(s0)
 
@@ -435,8 +437,53 @@ def _bisect_slope(f, x, delta, *, atol, rtol, max_iters, dtype):
     )
     lam = jnp.where(hi_ok, 0.5 * (lo + hi), lo)  # never the midpoint of a bracket ending in a non-finite trial
     # No sign change over [0, 1]: phi' never crosses zero, so the energy is still decreasing at the full
-    # step and there is nothing to find inside it (their Fig. 2a).
-    return jnp.where(s0 * s1 > 0.0, jnp.ones((), dtype), lam)
+    # step and there is nothing to find inside it (their Fig. 2a). And a full step whose slope is already under
+    # the tolerance IS the answer: near a root the energy is quadratic along the Newton step and its minimum
+    # sits at lam = 1, where the slope's sign is round-off. Bisecting then returned the first midpoint whenever
+    # the tolerance admitted it -- measured with rtol 0.5, an affine problem's one-step solve took three halved
+    # steps -- and halves Newton's last steps, losing its quadratic convergence. (NaN: `<=` is False, bisect.)
+    full = (s0 * s1 > 0.0) | (jnp.abs(s1) <= tol)
+    return jnp.where(full, jnp.ones((), dtype), lam)
+
+
+# ``newton(line_search="exact")`` stops its bisection once the slope has fallen to this fraction of the slope
+# at the start: the curvature half of the strong Wolfe conditions (Nocedal & Wright, Numerical Optimization,
+# 2nd ed., 2006, eq. 3.7) with c2 = 0.5. It is what keeps the step from overshooting the energy's minimum
+# along the direction; solving the 1-D problem tighter costs a residual per halving and does not shorten
+# Newton (not tuned beyond that: 0.5 is the one value measured).
+_NEWTON_SLOPE_RTOL = 0.5
+NEWTON_LINE_SEARCHES = (False, True, "exact")
+
+
+def check_newton_line_search(line_search, name="newton"):
+    """``line_search`` as one of :data:`NEWTON_LINE_SEARCHES`, or a ValueError naming the choices."""
+    if line_search is False or line_search is True or line_search == "exact":
+        return line_search
+    raise ValueError(
+        f"jno.solve.{name}(line_search={line_search!r}) is not a line search: pass True (residual-norm Armijo "
+        f'backtracking), "exact" (the step to the minimum of the energy along the Newton direction, for a '
+        f"residual that is the gradient of one -- elasticity, plasticity, phase field) or False (the fixed damping)."
+    )
+
+
+def _step_length(f, x, delta, rn, *, line_search, damping, ls_c, ls_max, r0=None):
+    """How far ``x`` moves along the Newton direction ``delta``: the fixed ``damping`` (no line search),
+    residual-norm Armijo backtracking (``True``), or the slope search (``"exact"``, :func:`_bisect_slope`
+    on ``phi'(a) = r(x + a delta) . delta``, stopped at :data:`_NEWTON_SLOPE_RTOL`).
+
+    Why both. The Armijo test asks only that ``||r||`` falls. On a residual that is the gradient of an energy
+    with a kink -- a yield surface -- a full step can lower ``||r||`` a little while it climbs PAST the energy's
+    minimum along ``delta``: a weakly hardening plastic body then yields far more than the solution does, and
+    Newton wanders (a perfectly plastic notched strip pulled far in one load step: 42 Newton steps with Armijo,
+    18 with the slope search). The slope search never crosses that minimum. It needs ``phi'`` to mean
+    something, i.e. ``r`` a gradient; on a non-variational residual (a flow) keep ``True``."""
+    if line_search is False:
+        return damping
+    if line_search == "exact":
+        return damping * _bisect_slope(
+            f, x, delta, atol=0.0, rtol=_NEWTON_SLOPE_RTOL, max_iters=ls_max, dtype=x.dtype, r0=r0
+        )
+    return _retreat(_armijo(f, x, delta, rn, ls_c=ls_c), hi=damping, lo=0.0, max_halvings=ls_max, dtype=x.dtype)
 
 
 def bicgstab(matvec, b, *, tol=1e-10, maxit=2000, return_iters=False):
@@ -780,9 +827,13 @@ def newton_krylov(
         linear_solve, "the newton_krylov inner linear_solve slot", tol=inner_tol, maxit=inner_maxit
     )
 
-    def _backtrack(f, u, delta, rn):
-        """First ``alpha`` in ``damping * 0.5^i`` meeting residual-norm Armijo; else the last (tiny)."""
-        return _retreat(_armijo(f, u, delta, rn, ls_c=ls_c), hi=damping, lo=0.0, max_halvings=ls_max, dtype=u.dtype)
+    line_search = check_newton_line_search(line_search, "newton_krylov")
+    one = _ONE_STEP[0]  # the march's step predictor: one near-exact step (see `_ONE_STEP`)
+    max_steps = 1 if one else max_steps
+
+    def _backtrack(f, u, delta, rn, r0=None):
+        """The step length along ``delta``: see :func:`_step_length`."""
+        return _step_length(f, u, delta, rn, line_search=line_search, damping=damping, ls_c=ls_c, ls_max=ls_max, r0=r0)
 
     anderson = _check_anderson(anderson)
 
@@ -809,7 +860,7 @@ def newton_krylov(
     def _update(f, u, eta=None):
         ru, jvp = jax.linearize(f, u)  # ru = f(u); jvp(v) = J @ v, reused across inner iters
         delta = _solve_at(u, jvp, -ru, eta)
-        alpha = _backtrack(f, u, delta, jnp.linalg.norm(ru)) if line_search else damping
+        alpha = _backtrack(f, u, delta, jnp.linalg.norm(ru), ru) if line_search else damping
         return u + alpha * delta
 
     def solve(f, x0):
@@ -832,6 +883,7 @@ def newton_krylov(
             eta = None
             if forcing:  # inexact Newton, as in `newton_direct`
                 eta = _ew_forcing(rn, rn_prev, eta_prev, k, atol + rtol * r0n)
+                eta = jnp.asarray(_ONE_STEP_FORCING, rn.dtype) if one else eta
             with gate_suspended(record=True):  # inexact by design; the outer residual is the contract
                 u = _update(f, u, eta)
             r_new = f(u)
@@ -995,6 +1047,27 @@ def exact_steps():
         _FORCING[0] = prev
 
 
+#: Set by the load-path march around its step PREDICTOR (``dirichlet_lift_start``'s affine model): ONE Newton
+#: step and stop. The predictor is only a start; iterating it to the outer tolerance took ~8 forced Krylov solves
+#: per load step (a direct solve is exact in one anyway). Read when the driver is traced, like ``_FORCING``.
+_ONE_STEP = [False]
+#: The forcing term of that one step on an iterative solve: a near-exact predictor. Solved only to the usual
+#: first forcing term (0.1), the per-step Newton after it needed MORE steps on a heated plastic bar than from no
+#: predictor at all; iterated to the outer tolerance, it cost ~8 solves.
+_ONE_STEP_FORCING = 1e-3
+
+
+@contextlib.contextmanager
+def one_step():
+    """Every Newton driver traced inside takes one step and stops (see ``_ONE_STEP``)."""
+    prev = _ONE_STEP[0]
+    _ONE_STEP[0] = True
+    try:
+        yield
+    finally:
+        _ONE_STEP[0] = prev
+
+
 #: Eisenstat & Walker (SIAM J. Sci. Comput. 17 (1996) 16), choice 2: eta_k = GAMMA (||r_k||/||r_k-1||)^ALPHA,
 #: safeguarded by GAMMA eta_k-1^ALPHA when that is larger than 0.1, started at ETA_0, never above ETA_MAX.
 _EW_GAMMA, _EW_ALPHA, _EW_ETA0, _EW_ETA_MAX = 0.9, 2.0, 0.1, 0.1
@@ -1137,6 +1210,10 @@ def newton_direct(
     f_root = lambda u: f_c(u, *f_consts0)  # noqa: E731
     J_root = lambda u: J_c(u, *J_consts0)  # noqa: E731
 
+    line_search = check_newton_line_search(line_search, "newton_direct")
+    one = _ONE_STEP[0]  # the march's step predictor: one near-exact step (see `_ONE_STEP`)
+    max_steps = 1 if one else max_steps
+
     def _plain(J):
         """A BCOO tangent with its ordering flags cleared, so a carried tangent and a freshly assembled one
         always share a pytree structure (the flags are static metadata; lax.cond and while_loop
@@ -1145,8 +1222,8 @@ def newton_direct(
             return jsparse.BCOO((J.data, J.indices), shape=J.shape, indices_sorted=False, unique_indices=False)
         return J
 
-    def _backtrack(u, delta, rn):  # residual-norm Armijo -- the same retreat newton_krylov uses
-        return _retreat(_armijo(f_fwd, u, delta, rn, ls_c=ls_c), hi=damping, lo=0.0, max_halvings=ls_max, dtype=u.dtype)
+    def _backtrack(u, delta, rn, r0=None):  # the same step-length rule newton_krylov uses (`_step_length`)
+        return _step_length(f_fwd, u, delta, rn, line_search=line_search, damping=damping, ls_c=ls_c, ls_max=ls_max, r0=r0)
 
     def _step_tangent(u, dtau):
         """The tangent a step solves: J, or with ptc the pseudo-time shifted J + |diag J| / dtau."""
@@ -1182,13 +1259,14 @@ def newton_direct(
                     # never tighter than half the outer target over the current residual (the last step need
                     # not out-solve the bound the loop stops on). The loop still stops on the TRUE residual.
                     eta = _ew_forcing(rn, rn_prev, eta_prev, k, atol + rtol * r0n)
+                    eta = jnp.asarray(_ONE_STEP_FORCING, rn.dtype) if one else eta
                     with linearized_at(u):
                         delta = linear_solve(_step_tangent(u, dtau), -r, rtol=eta)
                 else:
                     eta = eta_prev
                     with linearized_at(u):
                         delta = linear_solve(_step_tangent(u, dtau), -r)  # solve of the assembled tangent
-            alpha = _backtrack(u, delta, rn) if line_search else damping
+            alpha = _backtrack(u, delta, rn, r) if line_search else damping
             u_try = u + alpha * delta
             r_try = f_fwd(u_try)
             if ptc is None:
@@ -1242,7 +1320,7 @@ def newton_direct(
                     delta = linear_solve(J, -r, rtol=eta)
                 else:
                     delta = linear_solve(J, -r)
-            alpha = _backtrack(u, delta, rn) if line_search else damping
+            alpha = _backtrack(u, delta, rn, r) if line_search else damping
             u_try = u + alpha * delta
             r_try = f_fwd(u_try)
             theta = jnp.linalg.norm(r_try) / rn

@@ -381,11 +381,21 @@ tied or not, `tests/test_fem_coupling_history_march.py`).
     as everywhere else in jNO, the solver's iteration cap is all there is.
 
 The error names the fixes in order of what usually works: globalize the per-step solve
-(`jno.solve.newton(line_search=True)` / `staggered(line_search=True)`, or `damping<1`), take smaller
+(`jno.solve.newton(line_search=True)`, or `line_search="exact"` for a form that is the gradient of an energy;
+`staggered(line_search=True)`, or `damping<1`), take smaller
 steps (a finer `domain(tau=(...))` grid, or the adaptive path below), or raise `max_steps`. In the Yeoh
 case above, `line_search=True` alone recovers the exact answer — and note P1 solves the same form
 undamped: a higher-order element's full Newton step produces larger gradients at its extra quadrature
 points, so P2 is the more exposed one.
+
+Each load step starts from the **linearised response to its increment**, taken at the previous solution: the
+lift the steady solve takes from rest. Written into the Dirichlet DOFs alone, a boundary increment would sit in
+the first layer of cells, and a finite-strain plastic bar's first exact Newton step was then several times
+the grip increment (`tests/test_fem_newton_globalization.py`). For a form that is the gradient of an energy
+(elasticity, plasticity), `line_search="exact"` moves each Newton step to the energy's minimum along it; the
+Armijo test of `line_search=True` only asks that `||r||` falls, and can accept a step that climbs past that
+minimum (a perfectly plastic notched strip pulled far in one step: 42 Newton steps with Armijo, 18 with
+`"exact"`).
 
 ### Adaptive load stepping
 
