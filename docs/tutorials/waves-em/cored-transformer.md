@@ -8,6 +8,14 @@ of — or as well as — `sigma` is a **magnetic material**, and it is solved fo
 second family of elements on the shared cell grid, carrying magnetisation currents that couple back
 into the circuit.
 
+![Three views of the square core with the primary winding on its left limb, coloured by current density from dark blue to yellow: the primary current is largest for mu_r = 200, ten times smaller for 2000 and ten times smaller again for 20000; the open secondary on the right limb is drawn dashed with no current.](cored_transformer.png)
+
+The figure is the same one-volt drive on three cores. Each primary filament is coloured by its current
+density as the solution exports it, on one logarithmic scale: the better the core, the smaller the
+magnetising current. The secondary is open, so it carries none (dashed). The light-grey ring is the core's
+input geometry; its magnetisation currents are not drawn. The cell pitch is 2 mm, a demonstration pitch
+(see the [PEEC page](../../methods/peec.md) on convergence).
+
 Nothing is switched on. **What a region carries decides what it is:**
 
 ```python
@@ -21,11 +29,17 @@ The secondary carries no current by construction, so `current` and the port impe
 about it — the induced voltage lives in the nodal potentials, and `sol.voltage` is how they are read:
 
 ```python
-jno.peec([
-    v(*at("P0")) - v(*at("P1")) - 1.0,   # drive the primary with one volt
-    i(*at("S0")) - 0.0,                  # the secondary is OPEN — no current
-    v(*at("S1")) - 0.0,                  # a reference to measure the induced volts against
-], freq=1e5).solve().voltage("S0", "S1")
+pad = lambda tag, where: d.variable(tag, where=where, split=True, sample=(2, None))
+P0 = pad("P0", lambda x, y, z: (x < -0.0021) & (z < 0.0021) & (z > 0.0001))  # the primary's two pads
+...
+return jno.peec(
+    [
+        v(*P0) - v(*P1) - 1.0,  # drive the primary with one volt
+        i(*S0) - 0.0,  # the secondary is OPEN: no current
+        v(*S1) - 0.0,  # and a reference to measure the induced volts against
+    ],
+    freq=freq,
+).solve()
 ```
 
 With one turn on each limb, the ideal-transformer law appears on its own — and gets closer as the

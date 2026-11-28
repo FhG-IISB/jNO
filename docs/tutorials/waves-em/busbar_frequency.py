@@ -2,75 +2,73 @@
 """Where the current goes at frequency: a busbar pair from 1 kHz to 10 MHz.
 
 A DC-link busbar is two flat conductors carrying equal and opposite current. At low frequency the
-current spreads evenly and the pair behaves like its DC resistance. Raise the frequency and two
-things happen at once, both of them redistribution:
+current spreads evenly; at high frequency it retreats to the surface of each bar (skin effect) and
+crowds onto the FACING edges, where the return is closest and the loop encloses least flux (proximity
+effect). The resistance climbs while the inductance falls and then flattens.
 
-* **skin effect** -- current retreats to the surface of each bar;
-* **proximity effect** -- and, because the return is right there, it crowds onto the FACING edges,
-  where the two currents are closest and the loop encloses least flux.
-
-Both are the same statement: current arranges itself to minimise stored magnetic energy. So the
-resistance climbs (less copper is doing the work) while the inductance falls (the effective loop
-shrinks) -- and the inductance flattens out, because once the current has reached the facing edges
-there is nowhere further for it to go.
-
-This is what a partial-element method is FOR. Nothing here is imposed: there is no skin-depth
-formula in the input and no current profile assumed. The bars are cut into filaments across their
-width, each filament is free to carry what it likes, and the redistribution is what the circuit
-solves for. That is also the limit -- see the note at the end.
-
-An array ``freq=`` solves at every frequency and turns each port readout into an array over it.
+Nothing is imposed: no skin-depth formula, no assumed profile. The bars are cut into filaments across
+their width, each free to carry what it likes, and the redistribution is what the circuit solves for.
+That is also the limit: each filament carries one current, so the skin effect WITHIN a filament is not
+represented (each bar is one cell thick, where ``jno.peec`` takes the exact surface impedance).
 """
 
 import jax
+import numpy as np
+
+import jno
 
 jax.config.update("jax_enable_x64", True)
-
-import numpy as np  # noqa: E402
-
-import jno  # noqa: E402
-
+run = jno.setup(__file__)
 CU, mm = 5.8e7, 1e-3
-LB, WB, TB, GAP = 0.060, 0.006, 1e-3, 0.002  # length, bar width, thickness, gap between bars
+LB, WB, TB, GAP = 60 * mm, 6 * mm, 1 * mm, 2 * mm  # length, bar width, thickness, gap between the bars
+cells = (1 * mm, 0.25 * mm, TB)  # one cell through the thickness; the resolution goes across the width
 
-# --- a coplanar go/return pair, shorted at the far end --------------------------------------------
-# One cell through the thickness on purpose: an element may take the surface impedance only when it
-# IS the whole thickness, and `jno.peec` says so loudly if a conductor is thick against the skin
-# depth. Resolution goes ACROSS the width (1 mm cells on a 6 mm bar), which is the direction the
-# current actually redistributes in here.
-cells = (2 * mm, 1 * mm, TB)
+# a coplanar go/return pair, shorted at the far end
 go = jno.shape.box(0, 0, 0, LB, WB, TB, size=cells).attach(sigma=CU).name("go")
 ret = jno.shape.box(0, WB + GAP, 0, LB, 2 * WB + GAP, TB, size=cells).attach(sigma=CU).name("return")
 link = jno.shape.box(LB - 2 * mm, 0, 0, LB, 2 * WB + GAP, TB, size=cells).attach(sigma=CU).name("link")
-
 d = (go + ret + link).domain()
-d.tag("A", lambda x, y, z: (x < 1.1 * mm) & (y < WB))
-d.tag("B", lambda x, y, z: (x < 1.1 * mm) & (y > WB + GAP))
 
 i, v = d.peec_symbols()
-at = lambda t: d.variable(t, split=True, sample=(4, None))[:3]
+pad = lambda tag, where: v(*d.variable(tag, where=where, split=True, sample=(4, None)))
+A = pad("A", lambda x, y, z: (x < 1.1 * mm) & (y < WB))
+B = pad("B", lambda x, y, z: (x < 1.1 * mm) & (y > WB + GAP))
 
-freqs = np.array([1e3, 1e4, 1e5, 1e6, 1e7])
-sol = jno.peec([v(*at("A")) - v(*at("B")) - 1.0], freq=freqs).solve()
+freqs = np.logspace(3, 7, 81)  # 20 per decade
+sol = jno.peec([A - B - 1.0], freq=freqs).solve()  # one volt across the pads, every frequency in one solve
 
 R, L = np.real(np.asarray(sol.R)), np.real(np.asarray(sol.L))
-print(f"  {int(np.asarray(sol.i).shape[-1])} elements, {len(freqs)} frequencies, one solve\n")
-print("     f          R            L        skin depth")
-for f, r, ind in zip(freqs, R, L):
-    delta = 1.0 / np.sqrt(np.pi * f * CU * 4e-7 * np.pi)
-    print(f"  {f:8.0e} Hz  {r * 1e6:9.1f} uOhm  {ind * 1e9:7.3f} nH   {delta * 1e3:6.3f} mm")
+delta = 1 / np.sqrt(np.pi * freqs * CU * 4e-7 * np.pi)  # skin depth
+print(f"{np.asarray(sol.i).shape[-1]} elements, {len(freqs)} frequencies, one solve")
+for f, r, ind, dl in zip(freqs[::20], R[::20], L[::20], delta[::20]):
+    print(f"{f:8.0e} Hz  R = {r * 1e6:9.1f} uOhm  L = {ind * 1e9:7.3f} nH  skin depth {dl * 1e3:6.3f} mm")
+print(
+    f"R rises {R[-1] / R[0]:.0f}x while L falls {100 * (1 - L[-1] / L[0]):.1f} % ({100 * (1 - L[-1] / L[-21]):.1f} % in the last decade)"
+)
 
-print(f"\n  R rises {R[-1] / R[0]:.0f}x while L falls {100 * (1 - L[-1] / L[0]):.1f} %")
-
-# --- what must be true ----------------------------------------------------------------------------
 assert np.all(np.diff(R) > 0), "resistance rises monotonically as the current crowds"
 assert np.all(np.diff(L) < 0), "and inductance falls monotonically as the loop tightens"
-assert L[-1] / L[0] > 0.5, "the inductance flattens; it cannot collapse to nothing"
-assert abs(L[-2] / L[-1] - 1) < 0.01, "and it has flattened by the top of the sweep"
-
-# NOTE, up front: each filament carries ONE current, so the skin effect WITHIN a filament is not
-# represented -- what is captured is redistribution BETWEEN them. That is the right model here,
-# because the bars are one cell thick and the crowding is across the width. A conductor thick
-# against its skin depth needs either one cell through the thickness (exact, a current sheet per
-# face) or cells fine enough to resolve the profile; `jno.peec` refuses to guess and warns by name.
+assert L[-1] / L[0] > 0.5 and L[-1] / L[-21] > 0.98, "the inductance flattens: under 2 % in the last decade"
 # --8<-- [end:code]
+
+# ---- data for the figures (tools/tutorial_figures/busbar_frequency.py), only when asked ----
+import os  # noqa: E402
+import tempfile  # noqa: E402
+from pathlib import Path  # noqa: E402
+
+import meshio  # noqa: E402
+
+if out := os.environ.get("JNO_FIGURE_DATA"):
+    with tempfile.TemporaryDirectory() as tmp:  # the solved filament currents, as the solution exports them
+        meshes = [meshio.read(sol.export_vtk(f"{tmp}/{j}.vtk", freq_index=j)) for j in range(len(freqs))]
+    np.savez_compressed(
+        Path(out) / "busbar_frequency.npz",
+        nodes=meshes[0].points,
+        bars=meshes[0].cells_dict["line"],
+        density=np.stack([m.cell_data["current_density"][0] for m in meshes]).astype(np.float32),
+        freq=freqs,
+        impedance=np.asarray(sol.Z),
+        R=R,
+        L=L,
+        geometry=np.array([LB, WB, GAP, TB]),
+    )

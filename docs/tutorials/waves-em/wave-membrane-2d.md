@@ -4,59 +4,60 @@
 
 A square drum head, clamped on all four edges, plucked into its fundamental mode and released:
 $u_{tt}=c^2\Delta u$ with $u=0$ on the boundary. This is the first **second-order-in-time** FEM
-problem — the unknown carries a *second* time derivative `ui.tt`, which `jno.fem` auto-reduces to a
+problem: the unknown carries a *second* time derivative `ub.tt`, which `jno.fem` reduces to a
 first-order system in $y=[u,\,v{=}u_t]$.
 
-![Animation of the membrane displacement over one period on a symmetric red-blue scale, the fundamental mode oscillating between positive and negative.](wave_membrane_2d.gif)
+![Animation of the membrane displacement as a 3-D surface over one period: the plucked hump sinks, passes through flat, swings to the opposite side and returns, on one fixed colour and height range.](wave_membrane_2d.gif)
 
-## A second time derivative + two initial conditions
+The animation is the computed displacement at each of the 120 time steps of the period, drawn as a surface
+over the drum head (each triangle coloured by its mean value). The colour range and the height range are
+fixed and symmetric, so the swing between the two signs is the whole motion.
 
-`ui.tt` makes the form second order; a second-order problem needs **two** initial conditions —
-displacement and velocity. The velocity IC binds the `"initial"`-slice coordinates **and time**
-`ti0` (the `.t` derivative carries its region on the temporal variable):
+## A second time derivative and two initial conditions
 
-```python
-xi0, yi0, ti0 = d.variable("initial", split=True)
-ui0 = u.bind(x=xi0, y=yi0, t=ti0)
-weak = ui.tt * vi + C**2 * (ui.x * vi.x + ui.y * vi.y)      # ∫ u_tt φ + c² ∫ ∇u·∇φ = 0
-fem  = jno.fem([weak, u(xb, yb) - 0.0,
-                u(xi0, yi0) - jno.fn(pluck, [xi0, yi0]),    # displacement IC
-                ui0.t - 0.0])                               # velocity IC (at rest)
-```
-
-## `fem.solve()` steps with θ=½, not backward Euler
-
-The augmented block has state $y=[u;v]$ of size $2N$ — split with `fem.offsets` (`[0, N, 2N]`).
-`fem.solve()` integrates it itself with the energy-conserving **trapezoidal rule** (θ=½) — **not**
-plain backward Euler, which (unlike the parabolic first-order case) would spuriously damp an undamped
-membrane. For a transient solve the result is a differentiable *trace node*, so we read the trajectory
-(one $y$ per step) through a minimal crux and split it into displacement and velocity:
+`ub.tt` makes the form second order; a second-order problem needs **two** initial conditions, the
+displacement and the velocity. The velocity condition binds the `"initial"`-slice coordinates **and
+time**, so its `.t` carries its region on the temporal variable:
 
 ```python
-N   = fem.offsets[1]                                 # y = [u; v]; first N = displacement
-sol = fem.solve()                                    # θ=½ trapezoidal stepping, done inside
-state = np.asarray(jno.core([sol.mse]).eval([sol]))  # (n_steps, 2N) trajectory of y = [u; v]
-traj, V = state[:, :N], state[:, N:]                 # displacement and velocity histories
+fem = jno.fem(
+    [
+        ub.tt * vb + C**2 * jno.np.inner(grad(u), grad(v)),  # int u_tt phi + c^2 grad u . grad phi = 0
+        u(*b) - 0.0,
+        u(*ci) - jno.np.sin(np.pi * ci[0]) * jno.np.sin(np.pi * ci[1]),  # plucked
+        u.bind(x=ci[0], y=ci[1], t=ci[2]).t - 0.0,  # released from rest
+    ]
+)
 ```
 
-The energy check $E=\tfrac12 v^\top M v+\tfrac12 u^\top K u$ still pulls the mass/stiffness blocks
-straight from `fem.M` and `fem.operator.A`.
+## `fem.solve()` steps with $\theta=\tfrac12$, not backward Euler
+
+The augmented block has state $y=[u;v]$ of size $2N$, split with `fem.offsets`. `fem.solve()` integrates it
+itself with the energy-conserving **trapezoidal rule** ($\theta=\tfrac12$), not plain backward Euler, which
+(unlike the parabolic first-order case) would spuriously damp an undamped membrane. For a transient solve
+the result is a differentiable *trace node*, so the trajectory (one $y$ per step) is read through a minimal
+crux and split into displacement and velocity:
+
+```python
+N = fem.offsets[1]  # the state is [u; u_t]: displacement first
+sol = fem.solve()
+state = np.asarray(jno.core([sol.mse]).eval([sol]))  # (steps + 1, 2N)
+U, V = state[:, :N], state[:, N:]
+```
+
+The energy check $E=\tfrac12 v^\top M v+\tfrac12 u^\top K u$ takes the mass and stiffness blocks straight
+from `fem.M` and `fem.operator.A`. The run uses double precision: with `float32`, `jno.fem` warns that the
+frequencies of a second-order problem can be several percent wrong.
 
 ## What to notice
 
-- `ui.tt` triggers the second-order route; `ui.t` is the velocity. The state is `y = [u; v]`.
-- The centre antinode tracks the analytic standing wave $\sin(\pi x)\sin(\pi y)\cos(\omega t)$,
-  $\omega=c\pi\sqrt2$, to ~1% over a full period.
-- The amplitude after one period is conserved ($\approx 1$) — the trapezoidal rule does not bleed
-  energy from an undamped wave (Newmark average-acceleration; Newmark 1959).
-
-## Result
-
-The fundamental mode swings between its positive and negative extremes and back over one period, on a colour scale held fixed and symmetric across every frame.
-
-![Line plot of the centre-node displacement from jNO versus the analytic cosine over one period; the two curves overlap.](wave_membrane_2d.png)
-
-The centre antinode tracks the analytic standing wave $\sin(\pi x)\sin(\pi y)\cos(\omega t)$ to rel-$L^2\approx1.2\times10^{-2}$ over the full period, and the amplitude is conserved ($\approx1$) — the trapezoidal ($\theta=\tfrac12$) rule does not bleed energy from the undamped drum.
+- `ub.tt` triggers the second-order route; `.t` on the initial slice is the velocity. The state is
+  `y = [u; v]`.
+- On a mesh of size 0.02 (6032 DOFs, 120 steps per period) the centre node follows the analytic standing
+  wave $\sin(\pi x)\sin(\pi y)\cos(\omega t)$, $\omega=c\pi\sqrt2$, to a relative $L^2$ error of
+  $4.5\times10^{-5}$ over a full period.
+- The amplitude after one period is conserved ($\|u(T)\|/\|u(0)\|=1.00000$): the trapezoidal rule does not bleed energy from an
+  undamped wave (Newmark average acceleration; Newmark 1959).
 
 ## Full script
 

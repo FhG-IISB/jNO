@@ -1,121 +1,76 @@
 # --8<-- [start:code]
-"""Time-harmonic 2D Maxwell (in-plane vector E field) with a genuine complex FEM field.
+"""Time-harmonic 2D Maxwell for the in-plane electric field E = (Ex, Ey): a complex curl-curl equation.
 
-Frequency-domain Maxwell for the in-plane electric field ``E = (Ex, Ey)`` (TE polarisation) is the
-**curl-curl** equation
+    curl(curl E) - k^2 E = J ,   k^2 = 30 + 4i   (complex: a lossy medium)
 
-    curl(curl E) - k^2 E = J ,     k^2 = omega^2 * mu * eps   (complex in a lossy medium),
-
-with ``E`` complex-valued. jno exposes this directly: ``d.fem_symbols(..., complex=True)`` returns a
-**complex** trial/test, so the weak form is written once with ordinary complex algebra (``*`` is the
-complex product, ``1j``, ``.real``/``.imag``). Under the hood a complex field is carried as **two
-coupled real fields** ``(E_r, E_i)`` and ``jno.fem`` lowers ``weak.real`` onto the coupled multifield
-real system it already assembles -- the same machine behind the two-temperature / Stokes examples. No
-separate "complex solver": ``1j`` is just the imaginary unit, the tracer carries the rest.
-
-Two practical points for a *nodal* (Lagrange) discretisation of curl-curl:
-  * the 2-D scalar curl is ``curl F = dFy/dx - dFx/dy`` -- written ``F.x[1] - F.y[0]`` (grad-then-index,
-    since the backend differentiates the trial, not a component of it);
-  * nodal elements need a **grad-div penalty** ``+ s * div(E) div(v)`` to kill the spurious curl
-    kernel; it is consistent here because the exact field is divergence-free (so the penalty vanishes
-    at the solution). With it, P1 converges ~O(h^2) and P2 is essentially exact.
-
-Verification (no hand-waving): a manufactured divergence-free ``E`` with **Re(E) != Im(E)** and a
-genuinely complex ``k^2`` -- curl(curl E_r)=2*pi^2 E_r, curl(curl E_i)=8*pi^2 E_i -- so the forcing is
-``J = curl(curl E) - k^2 E`` in closed form. The script recovers it to a tight tolerance and renders
-the *computed* field (no invented structure).
+``complex=True`` makes E one complex symbol, so the weak form is written once with ordinary complex
+algebra; ``weak.real`` lowers it onto two coupled real fields. A nodal discretisation needs a grad-div
+penalty to remove the spurious curl kernel, consistent here because the exact field is divergence-free.
+The check is a manufactured divergence-free E with Re(E) != Im(E): J = curl(curl E) - k^2 E in closed form.
 """
 
 import jax
+import numpy as np
+
+import jno
 
 jax.config.update("jax_enable_x64", True)  # the coupled real system is float64
+run = jno.setup(__file__)
+pi, KR, KI = np.pi, 30.0, 4.0
+k2 = KR + 1j * KI
 
-import numpy as np  # noqa: E402
+# manufactured divergence-free fields: Re(E) a curl eigenfield (2 pi^2), Im(E) a higher mode (8 pi^2);
+# m is the namespace they are evaluated in: jno.np inside the weak form, numpy for the reference
+E_re = lambda X, Y, m: (pi * m.sin(pi * X) * m.cos(pi * Y), -pi * m.cos(pi * X) * m.sin(pi * Y))
+E_im = lambda X, Y, m: (2 * pi * m.sin(2 * pi * X) * m.cos(2 * pi * Y), -2 * pi * m.cos(2 * pi * X) * m.sin(2 * pi * Y))
 
-import jno  # noqa: E402
-
-pi, sin, cos = np.pi, jno.np.sin, jno.np.cos
-KR, KI = 30.0, 4.0  # k^2 = 30 + 4i  (non-resonant, lossy -> complex, non-singular)
-k2 = KR + 1j * KI  # the complex coefficient, written as a plain Python complex
-
-# manufactured divergence-free fields: E_r is a curl-eigenfield (eig 2*pi^2), E_i a higher mode (8*pi^2)
-E_r = lambda X, Y: (pi * sin(pi * X) * cos(pi * Y), -pi * cos(pi * X) * sin(pi * Y))  # noqa: E731
-E_i = lambda X, Y: (2 * pi * sin(2 * pi * X) * cos(2 * pi * Y), -2 * pi * cos(2 * pi * X) * sin(2 * pi * Y))  # noqa: E731
-
-d = jno.shape.rect(0.0, 0.0, 1.0, 1.0, size=0.06).domain()
-E, v = d.fem_symbols(value_shape=(2,), names=("E", "v"), order=2, complex=True)  # a P2 COMPLEX vector field + its test
-xi, yi, _ = d.variable("interior", split=True)
+d = jno.shape.rect(0, 0, 1, 1, size=0.025).domain()
+x, y, _ = d.variable("interior", split=True)
 xb, yb, _ = d.variable("boundary", split=True)
-Eb, vb = E.bind(x=xi, y=yi), v.bind(x=xi, y=yi)
+E = d.unknown.vector(2, order=2, complex=True)
+v = E.test()
+Eb, vb = E.bind(x=x, y=y), v.bind(x=x, y=y)
 
-curl = lambda F: F.x[1] - F.y[0]  # dFy/dx - dFx/dy  # noqa: E731
-div = lambda F: F.x[0] + F.y[1]  # noqa: E731
-s = KR  # grad-div penalty weight (consistent: exact E is divergence-free)
+curl = lambda F: F.x[1] - F.y[0]  # dFy/dx - dFx/dy (grad-then-index)
+div = lambda F: F.x[0] + F.y[1]
 
-exr, eyr = E_r(xi, yi)
-exi, eyi = E_i(xi, yi)
-# J = curl(curl E) - k^2 E, as complex data: J_r = (2pi^2 - kr) E_r + ki E_i ; J_i = (8pi^2 - kr) E_i - ki E_r
-jxr, jyr = (2 * pi**2 - KR) * exr + KI * exi, (2 * pi**2 - KR) * eyr + KI * eyi
-jxi, jyi = (8 * pi**2 - KR) * exi - KI * exr, (8 * pi**2 - KR) * eyi - KI * eyr
-Jx, Jy = jno.complex(jxr, jxi), jno.complex(jyr, jyi)  # complex forcing components (re + 1j*im)
-
-# ONE complex weak form; `.real` lowers it onto the coupled (E_r, E_i) real system.
-weak = curl(Eb) * curl(vb) + s * div(Eb) * div(vb) - k2 * Eb.dot(vb) - (Jx * vb[0] + Jy * vb[1])
-brx, bry = E_r(xb, yb)
-bix, biy = E_i(xb, yb)  # E = exact on the wall (per-component: a coordinate-dependent vector BC is not yet one term)
+# J = curl(curl E) - k^2 E, component by component, as complex data
+J = [
+    jno.complex((2 * pi**2 - KR) * a + KI * c, (8 * pi**2 - KR) * c - KI * a)
+    for a, c in zip(E_re(x, y, jno.np), E_im(x, y, jno.np))
+]
+weak = curl(Eb) * curl(vb) + KR * div(Eb) * div(vb) - k2 * Eb.dot(vb) - (J[0] * vb[0] + J[1] * vb[1])
+er, ei = E_re(xb, yb, jno.np), E_im(xb, yb, jno.np)  # E = the exact field on the wall, per component
 fem = jno.fem(
     [
         weak.real,
-        E.real(xb, yb)[0] - brx,
-        E.real(xb, yb)[1] - bry,
-        E.imag(xb, yb)[0] - bix,
-        E.imag(xb, yb)[1] - biy,
+        E.real(xb, yb)[0] - er[0],
+        E.real(xb, yb)[1] - er[1],
+        E.imag(xb, yb)[0] - ei[0],
+        E.imag(xb, yb)[1] - ei[1],
     ],
     quad_degree=6,
 )
 
-sol = np.asarray(fem.solve()).reshape(-1)  # the differentiable steady solve (complex = coupled real fields)
-off = np.asarray(fem.offsets)
-pts = np.asarray(fem.field_points[0])
-n = int(off[1])
-E_re = sol[:n].reshape(-1, 2)  # computed Re(E) = (Ex_r, Ey_r) at every node
-E_im = sol[n:].reshape(-1, 2)  # computed Im(E)
-
-px, py = pts[:, 0], pts[:, 1]  # the manufactured reference, in plain numpy (E_r/E_i use jno.np for the trace)
-ex_re = np.stack([pi * np.sin(pi * px) * np.cos(pi * py), -pi * np.cos(pi * px) * np.sin(pi * py)], axis=1)
-ex_im = np.stack(
-    [2 * pi * np.sin(2 * pi * px) * np.cos(2 * pi * py), -2 * pi * np.cos(2 * pi * px) * np.sin(2 * pi * py)], axis=1
-)
-rel = float(np.linalg.norm(np.concatenate([E_re - ex_re, E_im - ex_im])) / np.linalg.norm(np.concatenate([ex_re, ex_im])))
-print("\n2D vector Maxwell (curl-curl, complex k^2) via a complex=True FEM field")
-print(f"  4 real DOF/node, {fem.dofs} DOFs total;  L2 rel error vs manufactured E: {rel:.2e}")
+sol = np.asarray(fem.solve()).reshape(-1)  # coupled real fields (Re E, Im E)
+pts, n = np.asarray(fem.field_points[0]), int(fem.offsets[1])
+E_h = sol[:n].reshape(-1, 2) + 1j * sol[n:].reshape(-1, 2)  # E at every node
+E_ex = np.stack(E_re(pts[:, 0], pts[:, 1], np), 1) + 1j * np.stack(E_im(pts[:, 0], pts[:, 1], np), 1)
+rel = np.linalg.norm(E_h - E_ex) / np.linalg.norm(E_ex)
+print(f"Maxwell 2D: {fem.dofs} DOFs (4 real per node), L2 rel error vs manufactured E: {rel:.2e}")
 assert rel < 2e-3, f"manufactured Maxwell not recovered: {rel:.2e}"
 # --8<-- [end:code]
 
-# ---- render the actual computed field (|E| and the Re(E) vectors) -- no invented structure ----
+# ---- data for the figures (tools/tutorial_figures/maxwell_2d_vector.py), only when asked ----
 import os  # noqa: E402
-
-os.environ["MPLBACKEND"] = "Agg"
 from pathlib import Path  # noqa: E402
 
-import matplotlib.pyplot as plt  # noqa: E402
-import matplotlib.tri as mtri  # noqa: E402
-
-tris = np.asarray(fem.domain.built_mesh.cells_dict["triangle"])
-triang = mtri.Triangulation(pts[:, 0], pts[:, 1], tris)
-Emag = np.sqrt((E_re**2 + E_im**2).sum(1))  # |E| = sqrt(|Ex|^2 + |Ey|^2)
-fig, ax = plt.subplots(1, 2, figsize=(11, 4.6))
-tpc = ax[0].tripcolor(triang, Emag, cmap="magma", shading="gouraud")
-fig.colorbar(tpc, ax=ax[0], shrink=0.85)
-ax[0].set_title("|E|  (computed magnitude)", fontsize=10)
-step = max(1, len(pts) // 400)
-ax[1].tripcolor(triang, Emag, cmap="Greys", shading="gouraud", alpha=0.35)
-ax[1].quiver(pts[::step, 0], pts[::step, 1], E_re[::step, 0], E_re[::step, 1], color="C0", scale=60, width=0.004)
-ax[1].set_title("Re(E)  (computed vector field)", fontsize=10)
-for a in ax:
-    a.set_aspect("equal")
-    a.set_xticks([])
-    a.set_yticks([])
-fig.suptitle(f"Time-harmonic 2D Maxwell, in-plane E (k² = {KR:g} + {KI:g}i);  L2 err {rel:.1e}", fontsize=11)
-fig.tight_layout()
-fig.savefig(Path(__file__).resolve().parent / "maxwell_2d_vector.png", dpi=130, bbox_inches="tight")
+if out := os.environ.get("JNO_FIGURE_DATA"):
+    mesh = d.built_mesh
+    np.savez_compressed(
+        Path(out) / "maxwell_2d_vector.npz",
+        points=pts[:, :2],  # the P2 nodes
+        mesh_points=mesh.points[:, :2],  # the P1 vertices of the triangulation
+        triangles=mesh.cells_dict["triangle"],
+        E=E_h.astype(np.complex64),
+    )
