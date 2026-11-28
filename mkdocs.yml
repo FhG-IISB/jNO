@@ -137,7 +137,7 @@ plugins:
         tutorials/08-fem-and-varpinns/navier-stokes-stabilised-2d.md: tutorials/fluids/navier-stokes-stabilised-2d.md
         tutorials/08-fem-and-varpinns/phase-field-fracture-2d.md: tutorials/solids/phase-field-fracture-2d.md
         tutorials/08-fem-and-varpinns/phase-field-fracture-sent.md: tutorials/solids/phase-field-fracture-sent.md
-        tutorials/08-fem-and-varpinns/poisson-2d-fem.md: tutorials/first-steps/poisson-2d-fem.md
+        tutorials/08-fem-and-varpinns/poisson-2d-fem.md: tutorials/first-steps/poisson-2d.md
         tutorials/08-fem-and-varpinns/rayleigh-benard-2d.md: tutorials/fluids/rayleigh-benard-2d.md
         tutorials/08-fem-and-varpinns/soft-enrichment-l-shape.md: tutorials/meshes-solvers/soft-enrichment-l-shape.md
         tutorials/08-fem-and-varpinns/stokes-3d-duct-sphere.md: tutorials/fluids/stokes-3d-duct-sphere.md
@@ -149,7 +149,7 @@ plugins:
         tutorials/09-fdm/heat-2d-fdm.md: tutorials/first-steps/heat-2d-fdm.md
         tutorials/09-fdm/inverse-source-fdm.md: tutorials/inverse-design/inverse-source-fdm.md
         tutorials/09-fdm/mixed-bc-fdm.md: tutorials/first-steps/mixed-bc-fdm.md
-        tutorials/09-fdm/poisson-2d-fdm.md: tutorials/first-steps/poisson-2d-fdm.md
+        tutorials/09-fdm/poisson-2d-fdm.md: tutorials/first-steps/poisson-2d.md
         tutorials/10-bayesian-pinns/bayesian-inverse-coefficient.md: tutorials/learning/bayesian-inverse-coefficient.md
         tutorials/10-bayesian-pinns/index.md: tutorials/learning/bayesian-pinns.md
         tutorials/11-operator-learning/deeponet-poisson-2d.md: tutorials/learning/deeponet-poisson-2d.md
@@ -164,7 +164,7 @@ plugins:
         tutorials/14-fvm/advection-diffusion-fvm.md: tutorials/fluids/advection-diffusion-fvm.md
         tutorials/14-fvm/burgers-shock-fvm.md: tutorials/fluids/burgers-shock-fvm.md
         tutorials/14-fvm/lid-driven-cavity-fvm.md: tutorials/fluids/lid-driven-cavity-fvm.md
-        tutorials/14-fvm/poisson-2d-fvm.md: tutorials/first-steps/poisson-2d-fvm.md
+        tutorials/14-fvm/poisson-2d-fvm.md: tutorials/first-steps/poisson-2d.md
         tutorials/14-fvm/sod-shock-tube-fvm.md: tutorials/fluids/sod-shock-tube-fvm.md
         tutorials/15-coupling/hot-gas-vessel.md: tutorials/multiphysics/hot-gas-vessel.md
         tutorials/15-coupling/rocket-nozzle-wall.md: tutorials/multiphysics/rocket-nozzle-wall.md
@@ -235,9 +235,7 @@ nav:
     - tutorials/index.md
     - First steps:
       - "Laplace 1-D (PINN)": tutorials/first-steps/laplace-1d.md
-      - "Poisson 2-D (FEM)": tutorials/first-steps/poisson-2d-fem.md
-      - "Poisson 2-D (FDM)": tutorials/first-steps/poisson-2d-fdm.md
-      - "Poisson 2-D (FVM)": tutorials/first-steps/poisson-2d-fvm.md
+      - "Poisson 2-D, four ways": tutorials/first-steps/poisson-2d.md
       - "Transient heat (FDM)": tutorials/first-steps/heat-2d-fdm.md
       - "Mixed boundary conditions (FDM)": tutorials/first-steps/mixed-bc-fdm.md
       - "Binary grating (RCWA)": tutorials/first-steps/binary-grating-orders.md

@@ -418,7 +418,7 @@ miss); the coverage is measurable, not guessed (`jno.utils.solver.fem_utils._ELE
 
 ## Worked examples
 
-The [FEM tutorials](../../tutorials/first-steps/poisson-2d-fem.md) cover every pattern in this
+The [FEM tutorials](../../tutorials/first-steps/poisson-2d.md) cover every pattern in this
 guide:
 
 | | |

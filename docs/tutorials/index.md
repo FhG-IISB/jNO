@@ -17,23 +17,11 @@ differences, finite volumes and a PINN, plus one problem each for RCWA and PEEC.
 
     The smallest complete example: a network with a hard boundary ansatz.
 
--   ![](first-steps/poisson_2d_fem_card.png)
+-   ![](first-steps/poisson_2d_card.png)
 
-    **[Poisson 2-D](first-steps/poisson-2d-fem.md)** · FEM
+    **[Poisson 2-D, four ways](first-steps/poisson-2d.md)** · FEM · FDM · FVM · spectral
 
-    The weak form as a list of terms, assembled and solved.
-
--   ![](first-steps/poisson_2d_fdm_card.png)
-
-    **[Poisson 2-D](first-steps/poisson-2d-fdm.md)** · FDM
-
-    The same problem in strong form, collocated at the nodes.
-
--   ![](first-steps/poisson_2d_fvm_card.png)
-
-    **[Poisson 2-D](first-steps/poisson-2d-fvm.md)** · FVM
-
-    The same constraint list, solved by cell- and vertex-centred finite volumes.
+    One problem by finite elements, differences, volumes and a spectral method: second order against geometric.
 
 -   ![](first-steps/heat_2d_fdm_card.png)
 
