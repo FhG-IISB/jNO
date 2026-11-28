@@ -1,5 +1,5 @@
 # --8<-- [start:code]
-"""09 - 2D Helmholtz with a Perfectly Matched Layer (PML), via jno's complex FEM.
+"""2D Helmholtz with a Perfectly Matched Layer (PML), via jno's complex FEM.
 
 A point source radiates outward; a PML frame absorbs the outgoing wave with no reflection, so the
 truncated box behaves like open space. The PML is a *complex coordinate stretch* s = 1 + i sigma/k

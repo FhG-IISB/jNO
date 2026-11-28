@@ -1,5 +1,5 @@
 # --8<-- [start:code]
-"""01 - 2D Poisson equation solved through ``jno.fdm`` (finite differences, strong form).
+"""2D Poisson equation solved through ``jno.fdm`` (finite differences, strong form).
 
     -Delta u = f on the unit square, u = 0 on the boundary.
     Manufactured  u*(x, y) = sin(pi x) sin(pi y),   f = 2 pi^2 sin(pi x) sin(pi y).

@@ -1,5 +1,5 @@
 # --8<-- [start:code]
-"""01 - 2D Poisson equation through ``jno.fvm`` (finite volumes, cell- and vertex-centred).
+"""2D Poisson equation through ``jno.fvm`` (finite volumes, cell- and vertex-centred).
 
     -Delta u = f on the unit square, u = 0 on the boundary,
     u*(x, y) = sin(pi x) sin(pi y),   f = 2 pi^2 sin(pi x) sin(pi y).

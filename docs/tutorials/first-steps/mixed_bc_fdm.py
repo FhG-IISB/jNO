@@ -1,5 +1,5 @@
 # --8<-- [start:code]
-"""02 - Mixed boundary conditions through ``jno.fdm``: Dirichlet + Neumann + Robin at once.
+"""Mixed boundary conditions through ``jno.fdm``: Dirichlet + Neumann + Robin at once.
 
 Steady conduction on the unit square with the manufactured field ``u*(x, y) = y^2`` (so -Delta u = -2):
 

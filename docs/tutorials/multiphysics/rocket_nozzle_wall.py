@@ -1,5 +1,5 @@
 # --8<-- [start:code]
-"""01 - A rocket nozzle's wall heated and pressed by its gas: jno.fvm and jno.fem on their own meshes.
+"""A rocket nozzle's wall heated and pressed by its gas: jno.fvm and jno.fem on their own meshes.
 
 The gas: the axisymmetric Euler equations in the (x, r) meridian of a converging-diverging nozzle, a hot chamber
 feeding a supersonic exit (jno.fvm, explicit, its own CFL substeps). The wall: a shell around it, with transient

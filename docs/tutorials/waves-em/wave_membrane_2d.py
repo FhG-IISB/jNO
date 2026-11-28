@@ -1,5 +1,5 @@
 # --8<-- [start:code]
-"""09 - Vibrating membrane: the 2-D wave equation (second-order in time) via ``jno.fem``.
+"""Vibrating membrane: the 2-D wave equation (second-order in time) via ``jno.fem``.
 
 A square drum head clamped on all four edges, plucked into the fundamental mode and released:
 

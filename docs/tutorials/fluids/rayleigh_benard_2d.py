@@ -1,5 +1,5 @@
 # --8<-- [start:code]
-"""12 - A 2D "pot heated from below": Rayleigh-Benard convection (heat + fluid flow, fully coupled).
+"""A 2D "pot heated from below": Rayleigh-Benard convection (heat + fluid flow, fully coupled).
 
 Heat a layer of fluid from below and it does not just conduct -- above a critical temperature
 difference the hot fluid becomes buoyant, rises, cold fluid sinks, and the layer breaks into rolling

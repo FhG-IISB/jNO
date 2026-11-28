@@ -1,5 +1,5 @@
 # --8<-- [start:code]
-"""02 - A hot gas cooling in a thick-walled vessel: a temperature match, a heat-flux balance and a pressure load.
+"""A hot gas cooling in a thick-walled vessel: a temperature match, a heat-flux balance and a pressure load.
 
 The gas (jno.fvm): the Euler equations with heat conduction, at rest in a long cylinder r < a; its temperature
 T = p/rho (R = 1) is a fifth, algebraic unknown, so it can take a wall temperature. The wall (jno.fem), a < r < b:

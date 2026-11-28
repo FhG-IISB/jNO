@@ -1,5 +1,5 @@
 # --8<-- [start:code]
-"""16 - Thermal barrier coating: two bodies, two mesh resolutions, one solve (``conforming=False``).
+"""Thermal barrier coating: two bodies, two mesh resolutions, one solve (``conforming=False``).
 
 A thin ceramic coating (thickness 0.05, k = 1) on a thick metal substrate (thickness 1.0, k = 20).
 This is the geometry of a thermal barrier coating, and its point is that a layer **20x thinner** made of

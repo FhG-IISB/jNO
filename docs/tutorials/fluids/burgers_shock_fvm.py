@@ -1,5 +1,5 @@
 # --8<-- [start:code]
-"""03 - An inviscid Burgers shock, marched explicitly with ``jno.solve.erk``.
+"""An inviscid Burgers shock, marched explicitly with ``jno.solve.erk``.
 
     u_t + (u^2/2)_x = 0,  u = 1 for x < 0.2, 0 beyond: a shock moving at (1 + 0)/2.
 

@@ -1,5 +1,5 @@
 # --8<-- [start:code]
-"""06 - Linear-elastic cantilever beam under an end load (vector FEM) via ``jno.fem``.
+"""Linear-elastic cantilever beam under an end load (vector FEM) via ``jno.fem``.
 
 Isotropic plane-stress elasticity on a slender beam (length L = 10, height H = 1) clamped at
 the root and loaded by a downward shear traction on the tip. The unknown is the vector

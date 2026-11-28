@@ -1,5 +1,5 @@
 # --8<-- [start:code]
-"""03 - Transient heat equation through ``jno.fdm`` (method of lines).
+"""Transient heat equation through ``jno.fdm`` (method of lines).
 
     u_t = nu * Delta u  on the unit square,  u = 0 on the boundary,
     u0(x, y) = sin(pi x) sin(pi y)   ->   u(x, y, t) = e^{-2 nu pi^2 t} sin(pi x) sin(pi y).

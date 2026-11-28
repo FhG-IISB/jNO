@@ -1,5 +1,5 @@
 # --8<-- [start:code]
-"""11 - Time-harmonic 2D Maxwell (in-plane vector E field) with a genuine complex FEM field.
+"""Time-harmonic 2D Maxwell (in-plane vector E field) with a genuine complex FEM field.
 
 Frequency-domain Maxwell for the in-plane electric field ``E = (Ex, Ey)`` (TE polarisation) is the
 **curl-curl** equation

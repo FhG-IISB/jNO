@@ -1,5 +1,5 @@
 # --8<-- [start:code]
-"""02 - Convection-dominated transport: numerical fluxes and limiters with ``jno.fv``.
+"""Convection-dominated transport: numerical fluxes and limiters with ``jno.fv``.
 
     u' - eps u'' = 0 on (0, 1), u(0) = 0, u(1) = 1,  eps = 0.01: a boundary layer at x = 1.
 

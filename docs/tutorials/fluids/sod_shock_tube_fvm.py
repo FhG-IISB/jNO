@@ -1,5 +1,5 @@
 # --8<-- [start:code]
-"""04 - The Sod shock tube: the Euler equations as the flux of a vector unknown.
+"""The Sod shock tube: the Euler equations as the flux of a vector unknown.
 
     q = (rho, rho u, E),  q_t + F(q)_x = 0,  F = (rho u, rho u^2 + p, u (E + p)),  p = (gamma - 1)(E - rho u^2/2).
 

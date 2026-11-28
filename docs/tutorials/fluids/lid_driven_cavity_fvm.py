@@ -1,5 +1,5 @@
 # --8<-- [start:code]
-"""05 - The lid-driven cavity at Re = 100: incompressible Navier-Stokes as a saddle pair.
+"""The lid-driven cavity at Re = 100: incompressible Navier-Stokes as a saddle pair.
 
 Momentum and continuity are written as for ``jno.fdm``. ``jno.fvm`` finds the constraint by structure (the
 continuity equation has no term in its own unknown p) and gives it the Rhie-Chow mass flux; the classical

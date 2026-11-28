@@ -1,5 +1,5 @@
 # --8<-- [start:code]
-"""04 - Differentiable inverse through ``jno.fdm`` + ``jno.core``: recover an unknown source amplitude.
+"""Differentiable inverse through ``jno.fdm`` + ``jno.core``: recover an unknown source amplitude.
 
 When the constraint list carries a trainable ``jno.np.parameter``, ``jno.fdm([...]).solve()`` returns
 a differentiable **trace node** (not an array) -- exactly as ``fem.solve()`` does -- so it composes

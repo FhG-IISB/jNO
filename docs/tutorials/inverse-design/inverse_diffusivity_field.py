@@ -1,5 +1,5 @@
 # --8<-- [start:code]
-"""09 - Inverse problem: recover a hidden diffusivity field k(x) through a differentiable FEM solve.
+"""Inverse problem: recover a hidden diffusivity field k(x) through a differentiable FEM solve.
 
     Forward:  -div(k(x) grad u) = f,   u = 0 on the boundary,   with unknown k(x) > 0.
 
