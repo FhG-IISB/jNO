@@ -323,11 +323,11 @@ differences, finite volumes and a PINN, plus one problem each for RCWA and PEEC.
 
     How much copper is gone, from the terminal resistance.
 
--   ![](inverse-design/topology_optimisation_cantilever_card.png)
+-   ![](inverse-design/topology_optimisation_bracket_card.png)
 
-    **[Topology optimisation](inverse-design/topology-optimisation-cantilever.md)** · FEM
+    **[Topology optimisation](inverse-design/topology-optimisation-bracket.md)** · FEM
 
-    Densities and mesh nodes as design variables, with MMA.
+    A bolted bracket under a rising load: densities and mesh nodes as design variables, with MMA.
 
 </div>
 

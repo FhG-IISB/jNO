@@ -41,8 +41,8 @@ crux.solve(150)                                          # → a crisp truss, vo
 ```
 
 No sensitivity is derived by hand: `fem.solve()` is a node of the graph, so MMA gets dC/dρ from
-autodiff. The [deformable-mesh tutorial](../tutorials/inverse-design/topology-optimisation-cantilever.md)
-also moves the mesh nodes as design variables.
+autodiff. The [bracket tutorial](../tutorials/inverse-design/topology-optimisation-bracket.md) also moves the mesh
+nodes as design variables.
 
 ## Inverse problem
 

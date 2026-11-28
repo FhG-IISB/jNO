@@ -142,7 +142,7 @@ plugins:
         tutorials/08-fem-and-varpinns/soft-enrichment-l-shape.md: tutorials/meshes-solvers/soft-enrichment-l-shape.md
         tutorials/08-fem-and-varpinns/stokes-3d-duct-sphere.md: tutorials/fluids/stokes-3d-duct-sphere.md
         tutorials/08-fem-and-varpinns/tied-coating-multiscale.md: tutorials/multiphysics/tied-coating-multiscale.md
-        tutorials/08-fem-and-varpinns/topology-optimisation-cantilever.md: tutorials/inverse-design/topology-optimisation-cantilever.md
+        tutorials/08-fem-and-varpinns/topology-optimisation-cantilever.md: tutorials/inverse-design/topology-optimisation-bracket.md
         tutorials/08-fem-and-varpinns/vortex-shedding-dfg-2d2.md: tutorials/fluids/vortex-shedding-dfg-2d2.md
         tutorials/08-fem-and-varpinns/vpinn-poisson-2d.md: tutorials/learning/vpinn-poisson-2d.md
         tutorials/08-fem-and-varpinns/wave-membrane-2d.md: tutorials/waves-em/wave-membrane-2d.md
@@ -286,7 +286,7 @@ nav:
       - "Diffusivity field (FEM)": tutorials/inverse-design/inverse-diffusivity-field.md
       - "Full-waveform inversion": tutorials/inverse-design/inverse-wave-speed-2d.md
       - "Inverse corrosion (PEEC)": tutorials/inverse-design/inverse-corrosion.md
-      - "Topology optimisation": tutorials/inverse-design/topology-optimisation-cantilever.md
+      - "Topology optimisation (bracket)": tutorials/inverse-design/topology-optimisation-bracket.md
     - Machine learning:
       - "Variable-coefficient Poisson (PINN)": tutorials/learning/variable-coefficient-poisson-2d.md
       - "Allen–Cahn (PINN)": tutorials/learning/allen-cahn-2d.md
@@ -320,6 +320,7 @@ nav:
       - Element families: methods/fem/elements.md
       - Geometry: methods/fem/geometry.md
       - Moving meshes: methods/fem/moving-meshes.md
+      - Topology optimisation notes: methods/fem/topology-optimisation.md
       - Regions and materials: methods/fem/regions-and-materials.md
       - Axisymmetric, radiation, nonlocal: methods/fem/axisymmetric-radiation-nonlocal.md
       - Differentiable solve and inverse: methods/fem/inverse.md

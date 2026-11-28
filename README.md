@@ -32,7 +32,7 @@ from a forward solve.
   <tr>
     <td align="center" width="33%"><a href="https://fhg-iisb.github.io/jNO/tutorials/fluids/vortex-shedding-dfg-2d2/"><img src="https://raw.githubusercontent.com/FhG-IISB/jNO/main/docs/tutorials/fluids/vortex_shedding_dfg_2d2.gif" alt="Vortex shedding"/></a><br/><sub>Vortex shedding</sub></td>
     <td align="center" width="33%"><a href="https://fhg-iisb.github.io/jNO/tutorials/waves-em/wave-membrane-2d/"><img src="https://raw.githubusercontent.com/FhG-IISB/jNO/main/docs/tutorials/waves-em/wave_membrane_2d.gif" alt="A struck drum"/></a><br/><sub>A struck drum</sub></td>
-    <td align="center" width="33%"><a href="https://fhg-iisb.github.io/jNO/tutorials/inverse-design/topology-optimisation-cantilever/"><img src="https://raw.githubusercontent.com/FhG-IISB/jNO/main/docs/tutorials/inverse-design/topology_optimisation_cantilever.gif" alt="Topology optimisation"/></a><br/><sub>Topology optimisation</sub></td>
+    <td align="center" width="33%"><a href="https://fhg-iisb.github.io/jNO/tutorials/inverse-design/topology-optimisation-bracket/"><img src="https://raw.githubusercontent.com/FhG-IISB/jNO/main/docs/tutorials/inverse-design/topology_optimisation_bracket.gif" alt="Topology optimisation"/></a><br/><sub>Topology optimisation</sub></td>
   </tr>
   <tr>
     <td align="center" width="33%"><a href="https://fhg-iisb.github.io/jNO/tutorials/fluids/rayleigh-benard-2d/"><img src="https://raw.githubusercontent.com/FhG-IISB/jNO/main/docs/tutorials/fluids/rayleigh_benard_2d.gif" alt="Rayleigh–Bénard convection"/></a><br/><sub>Rayleigh–Bénard convection</sub></td>

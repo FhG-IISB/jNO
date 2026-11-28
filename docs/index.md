@@ -82,9 +82,9 @@ through the solve.
 
     **[A struck drum](tutorials/waves-em/wave-membrane-2d.md)** · FEM
 
--   ![](tutorials/inverse-design/topology_optimisation_cantilever_card.png)
+-   ![](tutorials/inverse-design/topology_optimisation_bracket_card.png)
 
-    **[Topology optimisation](tutorials/inverse-design/topology-optimisation-cantilever.md)** · FEM
+    **[Topology optimisation](tutorials/inverse-design/topology-optimisation-bracket.md)** · FEM
 
 -   ![](tutorials/fluids/rayleigh_benard_2d_card.png)
 
