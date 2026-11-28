@@ -466,7 +466,8 @@ class Gif:
         from PIL import Image
 
         imgs = [Image.fromarray(f) for f in self.frames]
-        sample = Image.fromarray(np.concatenate([self.frames[0], self.frames[len(self.frames) // 2], self.frames[-1]]))
+        step = max(1, len(self.frames) // 12)  # the palette sees up to 12 frames spread over the animation
+        sample = Image.fromarray(np.concatenate(self.frames[::step] + [self.frames[-1]]))
         palette = sample.quantize(colors=colors, method=Image.Quantize.MEDIANCUT)
         q = [im.quantize(palette=palette, dither=Image.Dither.NONE) for im in imgs]
         ms = int(round(1000 / self.fps))

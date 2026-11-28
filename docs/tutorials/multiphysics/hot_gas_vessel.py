@@ -18,7 +18,7 @@ E_W, NU_W, ALPHA_W = 100.0, 0.3, 1e-2  # wall stiffness, Poisson ratio, expansio
 LAM, MU = E_W * NU_W / ((1 + NU_W) * (1 - 2 * NU_W)), E_W / (2 * (1 + NU_W))
 P0, T_CORE, T_WALL = 3.0, 3.0, 1.0  # the gas pressure, core and wall temperature
 T_END, WINDOWS = 1.0, 60  # both problems take one backward Euler step per coupling window
-H = 0.04
+H = 0.02
 stack, ddot = jno.np.stack, lambda a, b: jno.np.inner(a, b, n_contract=2)
 
 # ---- the gas: Euler with heat conduction, at rest in a quarter of the cylinder r < a

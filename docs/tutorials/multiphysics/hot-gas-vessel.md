@@ -7,14 +7,15 @@ wall around it (`jno.fem`: transient conduction and plane-strain thermo-elastici
 through the three kinds of interface condition, each written as for one problem: the temperatures agree, the heat
 that leaves the gas enters the wall, and the gas pressure loads the wall.
 
-![A quarter of the vessel's cross-section: the computed gas temperature (inner disc, flat cells of the finite-volume mesh) cooling from its hot core while the surrounding wall (finite elements, smooth shading) warms slightly at the bore, on one shared colour scale from 1 to 3. Frames run over the whole time interval, 60 coupling windows.](hot_gas_vessel.gif)
+![A quarter of the vessel's cross-section: the computed gas temperature (inner disc, flat cells of the finite-volume mesh) cooling from its hot core while the surrounding wall (finite elements, smooth shading) warms from the bore outward; the gas on magma from 1 to 3, the wall on viridis from 1 to 1.2, each with its own bar. Frames run over the whole time interval, 60 coupling windows.](hot_gas_vessel.gif)
 
-*Computed temperature of the gas and of the wall on one colour scale, one frame per coupling window. The wall warms only to 1.18 on this scale, so it stays dark; the gas cools from 3.*
+*Computed temperature of the gas (magma) and of the wall (viridis), one frame per coupling window. The wall gets its own, narrower scale: it warms by less than a fifth of what the gas loses, which on one shared scale would not show. The white arc is the bore, where the two problems meet.*
 
 ## Result
 
-Over sixty coupling windows the gas gives 0.0964 of heat to the wall; its pressure falls from 3.000 to 2.803, the
-wall warms to 1.182 at the bore (nondimensional) and the bore moves out by $2.74\times10^{-2}$. The heat the wall
+Over sixty coupling windows, on a mesh of size 0.02 for both problems, the gas gives 0.0907 of heat to the wall;
+its pressure falls from 3.000 to 2.815, the wall warms to 1.172 at the bore (nondimensional) and the bore moves out
+by $2.76\times10^{-2}$. The heat the wall
 takes in is the heat the gas gave out, to the printed precision (drift 0.00 %). The temperature and flux conditions
 are a Dirichlet-Neumann pair, iterated six to seven times per window; the pressure is a load. It runs in under five
 minutes on a CPU. With ten windows the same run gives 0.0938, 2.809, 1.178 and $2.77\times10^{-2}$: the figures need

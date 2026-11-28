@@ -1,8 +1,8 @@
-"""Figures of the hot-gas-vessel tutorial: one temperature scale (magma) over both domains, the gas cooling into the wall.
+"""Figures of the hot-gas-vessel tutorial: the gas cooling into the wall, each on its own temperature scale.
 
-A quarter of the section. The gas (finite volumes, radius 0.5) is drawn as flat cells, the wall (finite
-elements, 0.5 < r < 1) as its P1 field; both are the computed temperature and share one colour range, so the
-heat that leaves the gas is seen entering the wall across the bore.
+A quarter of the section. The gas (finite volumes, radius 0.5) is drawn as flat cells on magma, the wall
+(finite elements, 0.5 < r < 1) as its P1 field on viridis with its own, narrower range: the wall warms by
+less than a fifth of what the gas loses in temperature, and on one shared scale it would look unchanged.
 
     python hot_gas_vessel.py DATA.npz OUT_DIR [--gif]
 """
@@ -23,13 +23,18 @@ A, B = data["geometry"]
 gtri, wtri = mtri.Triangulation(gp[:, 0], gp[:, 1], gc), mtri.Triangulation(wp[:, 0], wp[:, 1], wc)
 n_win = len(wT) - 1
 gas_k = np.linspace(0, len(gT) - 1, n_win + 1).round().astype(int)  # the gas frames that end each coupling window
-ticks, VMIN, VMAX = fs.value_range(np.r_[gT.min(), gT.max(), wT.min(), wT.max()], 1.0, 3.0)
-SIZE = (6.4, 5.4)
+SIZE = (6.6, 5.2)
+
+
+GAS_TICKS, GAS_LO, GAS_HI = fs.value_range(gT, 1.0, 3.0)
+WALL_TICKS, WALL_LO, WALL_HI = fs.value_range(wT, 1.0, float(wT.max()))
 
 
 def draw(ax, k, *, bar=True, scale=True):
-    im = ax.tripcolor(gtri, facecolors=gT[gas_k[k]], cmap="magma", vmin=VMIN, vmax=VMAX, rasterized=True)
-    ax.tripcolor(wtri, wT[k], shading="gouraud", cmap="magma", vmin=VMIN, vmax=VMAX, rasterized=True)
+    gas = ax.tripcolor(gtri, facecolors=gT[gas_k[k]], cmap="magma", vmin=GAS_LO, vmax=GAS_HI, rasterized=True)
+    wall = ax.tripcolor(wtri, wT[k], shading="gouraud", cmap="viridis", vmin=WALL_LO, vmax=WALL_HI, rasterized=True)
+    th = np.linspace(0, np.pi / 2, 120)
+    ax.plot(A * np.cos(th), A * np.sin(th), color="white", lw=0.8)  # the bore: the interface
     ax.set_xlim(0, B)
     ax.set_ylim(0, B)
     ax.set_aspect("equal")
@@ -37,7 +42,17 @@ def draw(ax, k, *, bar=True, scale=True):
     if scale:
         fs.scale_L(ax, 0.25)
     if bar:
-        fs.colorbar(ax, im, ticks)
+        cb = fs.colorbar(ax, gas, GAS_TICKS, title="gas")
+        cb.ax.set_position([1.03, 0.0, 0.035, 1.0])
+        cw = ax.inset_axes([1.2, 0.0, 0.035, 1.0])
+        cbw = ax.figure.colorbar(wall, cax=cw)
+        cbw.outline.set_visible(False)
+        cbw.ax.tick_params(length=0, pad=2)
+        cbw.set_ticks(WALL_TICKS)
+        cbw.ax.yaxis.set_major_formatter(fs.mticker.FuncFormatter(lambda v, _: f"{v:g}"))
+        for lab in cbw.ax.get_yticklabels():
+            lab.set_fontstyle("italic")
+        cbw.ax.set_title("wall", fontsize=fs.mpl.rcParams["legend.fontsize"], pad=4)
 
 
 fig, ax = fs.card_axes()
