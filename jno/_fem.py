@@ -4040,6 +4040,17 @@ class FEM:
                     "mechanism exists to remove. Pass `contact=`, or name a single main surface."
                 )
         _marches = bool(getattr(self._op, "history_specs", None) or getattr(self._op, "surface_history_specs", None))
+        if contact is not None and self._mode in ("transient", "complex_transient"):
+            # A time march has no step history, so it would fall into the steady driver below, which
+            # neither finds the pair on the time block nor could use it: re-pairing once around the
+            # whole march applies one configuration's pairing to every step.
+            raise NotImplementedError(
+                "fem.solve(contact=...) on a time-dependent form (u.t / u.tt) is not implemented yet: the "
+                "contact search would have to run again at every time step, and that per-step loop does not "
+                "exist for a time march (only for a `tau=` load march). Without `contact=`, the frozen "
+                "pairing of `u.gap` does act in the march -- built once from the reference configuration, so "
+                "it is valid only while the surfaces move far less than an element size against each other."
+            )
         if contact is not None and not _marches:
             # The contact search owns the sequence of solves the way continuation does: each round is an
             # ordinary solve with the current pairing threaded on ``args``, and the loop re-runs the

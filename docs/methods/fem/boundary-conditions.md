@@ -694,6 +694,9 @@ u = fem.solve(contact=jno.solve.contact())     # the march is triggered by the f
     and `tau=jno.solve.arclength(...)` are refused by name: both replay or root-find under a scan, where
     a host-side search cannot run. Each round is its own solve, so there is no gradient through the
     round loop either, and the search itself is host-side and not differentiable in the mesh coordinates.
+    A **time march** (`u.t`, `u.tt`) is refused by name: the search would have to run again at every
+    time step, and that per-step loop exists only for the `tau=` load march. Without `contact=` the
+    frozen pairing does act in a time march (a block dropped on a disk stops at its 0.05 gap).
 
 !!! warning "Scope — the frozen pairing (without `contact=`)"
     Small sliding — the pairing is frozen at build time, so a configuration that slides must be

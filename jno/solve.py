@@ -2849,6 +2849,9 @@ def contact(*, capture: float | None = None, rounds: int = 12, tol: float = 1e-4
       the load path's reverse-mode differentiability; the scanned march keeps it, at a frozen pairing.
       ``tau=jno.solve.adaptive(...)`` and ``tau=jno.solve.arclength(...)`` are refused by name: both
       replay or root-find under a scan, where a host-side search cannot run.
+    * **A time march (``u.t``, ``u.tt``) is refused by name.** The search would have to run again at every
+      time step, and that per-step loop exists only for the ``tau=`` load march. Without ``contact=`` the
+      frozen pairing does act in a time march, valid while the surfaces slide far less than an element.
     * The pairing is closest-point; there is no smoothing (no NTS-to-mortar blending, no C1 surface),
       so a secondary point crossing a main facet edge moves discontinuously. That is what ``rounds``
       iterates on and what the raise reports when it oscillates.
