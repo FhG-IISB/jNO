@@ -145,7 +145,7 @@ saves guessing which condition is missing.
 
 ### After a solve
 
-Once the form has been solved, two more sections come from [`fem.stats`](../methods/solvers.md#diagnostics-what-the-solver-actually-did):
+Once the form has been solved, two more sections come from [`fem.stats`](../methods/solvers/diagnostics.md#diagnostics-what-the-solver-actually-did):
 `last solve` (wall time, the slots, the nonlinear verdict, and `FAILED` with the error if the solve
 raised) and, for a march, `march`:
 

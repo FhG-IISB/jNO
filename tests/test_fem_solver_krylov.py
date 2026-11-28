@@ -423,7 +423,7 @@ def test_transpose_solve_result_is_checked():
     # is swallowed into a log line on GPU, even behind a `block_until_ready`. What IS guaranteed on
     # every backend is the RECORD, which `fem.solve` and an eager `LinearSolver` call drain and raise.
     # So this pins the thing that actually holds: the transpose solve is judged, and judged as the
-    # adjoint. See docs/methods/solvers.md for where the refusal surfaces on each path.
+    # adjoint. See docs/methods/solvers/diagnostics.md for where the refusal surfaces on each path.
     from jno.utils.solver import solver_api as _sa
 
     _sa.clear_gate_failures()

@@ -444,7 +444,7 @@ fem = jno.fem([momentum, continuity,
     time stays on the linear field to 1e-17 (`tests/test_fem_periodic_transient_vector.py`,
     `tests/test_fem_vector_tie.py`). Refused by name: a tie on a **coupled** `u_tt` form; a **complex**
     transient with a time-varying Dirichlet value (not wired with or without a tie); a Bloch tie on a
-    real transient (see [solvers](../solvers.md)).
+    real transient (see [solvers](../solvers/index.md)).
 
     A tie combined with `u.gap` assembles but solves to a **deferred trace node** rather than an
     array, because the gap marks the form structurally nonlinear and a reduced nonlinear system stays

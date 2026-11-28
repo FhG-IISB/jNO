@@ -244,7 +244,7 @@ PINN. A multi-material shape is a top-level construct — call `.domain()` on it
 compose with boolean operators or transforms.
 
 To read a solution on one region afterwards, `d.mask("inclusion")` is a boolean mask over the mesh nodes
-(see [`domain.mask`](../methods/fem/geometry.md#domainmask-a-fields-values-on-one-region)).
+(see [`domain.mask`](../methods/fem/regions-and-materials.md#domainmask-a-fields-values-on-one-region)).
 
 Region names that are not valid Python identifiers go through the dict form:
 `shape.regions({"Quartz.1": q1, "Quartz.2": q2})`. Dict order is priority order exactly as for

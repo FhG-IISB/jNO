@@ -39,7 +39,7 @@ fine and only the GRADIENT is affected. …
 ```
 
 Every linear solve is residual-checked against its own operator, [including its
-transpose](../methods/solvers.md#a-solve-that-did-not-converge-raises-including-the-adjoint). Read *which side*
+transpose](../methods/solvers/diagnostics.md#a-solve-that-did-not-converge-raises-including-the-adjoint). Read *which side*
 failed: a forward failure means the problem needs a different solver or a preconditioner; an
 **adjoint** failure means the solution is fine and only gradients are wrong, and a Krylov method that
 breaks down on `Aᵀ` while converging on `A` is ordinary, not exotic.
@@ -61,7 +61,7 @@ DISTINCT eigenvalues the probe sees …
 A pinned FEM operator has far fewer distinct eigenvalues than rows — every Dirichlet DOF contributes
 an identity row, so eigenvalue 1.0 carries the pinned count as its multiplicity. Lower `order` below
 that count, or apply the estimator to the free-DOF operator. `applyfun` is immune (its `order` is an
-upper bound); the stochastic three are not. See [Matrix functions](api.md#matrix-functions-what-ax-b-cannot-express).
+upper bound); the stochastic three are not. See [Matrix functions](../methods/solvers/eigenproblems.md#matrix-functions-what-ax-b-cannot-express).
 
 ## "Unknown differentiation scheme family"
 
@@ -104,7 +104,7 @@ pressure has no correct digits while reporting success …
 jNO detects a saddle system **structurally** at build time — a field whose test function never meets
 its own trial function has no diagonal block. It warns rather than refuses, because a 2-D saddle of
 moderate size does solve acceptably that way. Passing `linear=` or `precond=` silences it, since that
-is the deliberate choice it is asking for. See [saddle preconditioning](../methods/solvers.md#preconditioners).
+is the deliberate choice it is asking for. See [saddle preconditioning](../methods/solvers/preconditioners.md#preconditioners).
 
 ## Results are wrong, and nothing raised
 
@@ -124,7 +124,7 @@ Pass `checkpoint=jno.solve.checkpoint(path)` to write frames to disk as they are
 then resumes from its last chunk. It works on a transient (`u.t`) march, a load-path (`tau`) march and an
 adaptive moving mesh, and it cannot be combined with differentiating the march. If memory still grows per rebuild, `JNO_MARCH_MEMDEBUG=1` prints what
 holds it (RSS, live JAX buffers by shape, Python heap, `domain.context`). See
-[a march that survives being killed](../methods/fem/geometry.md#a-march-that-survives-being-killed-checkpoint).
+[a march that survives being killed](../methods/fem/moving-meshes.md#a-march-that-survives-being-killed-checkpoint).
 
 ## Schwarz or GenEO setup is very slow on the CPU
 
@@ -150,4 +150,4 @@ OMP_NUM_THREADS=1 MKL_NUM_THREADS=$(nproc) python my_problem.py
 `fem.stats` reports what the solver actually did — mode, DOFs, the slot reprs, the nonlinear driver's
 final residual against its bound, whether it converged, and how many Krylov iterations each linear solve
 took. `fem.solve(profile=True)` says where the
-time went. Both are on [Diagnostics](../methods/solvers.md#diagnostics-what-the-solver-actually-did).
+time went. Both are on [Diagnostics](../methods/solvers/diagnostics.md#diagnostics-what-the-solver-actually-did).

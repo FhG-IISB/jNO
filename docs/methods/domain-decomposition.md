@@ -9,7 +9,7 @@ jumps.
 !!! note "Looking for domain decomposition as a *preconditioner*?"
     This page couples different methods on different regions. To split one assembled system into
     subdomains to accelerate — and distribute — a Krylov solve, use
-    [`jno.precond.schwarz()`](solvers.md#overlapping-schwarz-jnoprecondschwarz).
+    [`jno.precond.schwarz()`](solvers/coarse-and-schwarz.md#overlapping-schwarz-jnoprecondschwarz).
 
 The coupling is a **fixed point**: each subdomain solves its own problem with the neighbour's data as
 boundary data, and the exchange repeats until the two agree. jNO drives that loop for you, and — the

@@ -2938,7 +2938,7 @@ class FEM:
         """Per-field DOF ``slice``s into the flat solution (``None`` without block structure).
 
         The structural handle block preconditioners build on: ``jno.precond.block_diag`` /
-        ``triangular`` resolve their field arguments to these slices (see ``docs/methods/solvers.md``).
+        ``triangular`` resolve their field arguments to these slices (see ``docs/methods/solvers/preconditioners.md``).
         These always slice the FULL solution. When a periodic tie, slip ``n·u = 0`` or hanging-node
         constraint makes the solve run on the reduced ``P^T A P``, a preconditioner is handed the
         per-field slices of that reduced system instead (``PrecondContext.blocks``)."""
@@ -3836,7 +3836,7 @@ class FEM:
             # caller to raise to. `block_until_ready` first: the callback fires while the compiled
             # program runs, so an un-materialised result may not have recorded yet. Only on a
             # CONCRETE result -- under an outer jit/grad/vmap the solve returns a tracer, nothing has
-            # run, and there is nothing to drain (the limitation is documented in docs/methods/solvers.md).
+            # run, and there is nothing to drain (the limitation is documented in docs/methods/solvers/diagnostics.md).
             if not any(isinstance(v, jax.core.Tracer) for v in jax.tree_util.tree_leaves(result)):
                 try:
                     jax.block_until_ready(result)  # an asynchronous failure surfaces here

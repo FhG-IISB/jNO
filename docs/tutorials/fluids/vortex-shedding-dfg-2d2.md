@@ -63,7 +63,7 @@ Same mesh, same step, only the time scheme changed:
 
 Backward Euler is more damped, so it under-predicts the shedding frequency. This is the L-stable
 first-order scheme losing to the L-stable second-order one on exactly the quantity that a damped
-scheme distorts — the [time-scheme note](../../methods/solvers.md#transient-problems) makes the same argument
+scheme distorts — the [time-scheme note](../../methods/solvers/transient.md#transient-problems) makes the same argument
 on a heat problem, and here it costs 1.5 % of a benchmark number.
 
 ## A quasi-static residual, named as one

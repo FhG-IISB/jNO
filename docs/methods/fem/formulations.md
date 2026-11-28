@@ -423,7 +423,7 @@ Keep `dm` in range with [`dm.bounds(0, 1)`](boundary-conditions.md#inequalities-
 Note that the bound does **not** replace the floor `eta` on the degradation: at `dm = 1` exactly,
 `(1-dm)²` makes the displacement block singular, so the floor is a well-posedness requirement in its own
 right. And a monolithic Newton is not expected to converge on this energy at all — drive it with
-[`jno.solve.staggered([u, dm])`](../solvers.md).
+[`jno.solve.staggered([u, dm])`](../solvers/index.md).
 
 ### Finite strain
 
