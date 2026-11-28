@@ -1,5 +1,5 @@
-"""Figures of the diffusivity-recovery tutorial: the true k(x) next to the recovered nodal field, over the
-Adam iterations (every 5th). One colour scale for both panels.
+"""Figures of the diffusivity-recovery tutorial: the hidden k(x) ("jNO") above the recovered nodal field,
+over the Adam iterations. One colour scale for both panels.
 
     python inverse_diffusivity_field.py DATA.npz OUT_DIR [--gif]
 """
@@ -16,36 +16,35 @@ data, out, make_gif = np.load(sys.argv[1]), Path(sys.argv[2]), "--gif" in sys.ar
 fs.apply()
 pts, cells, true, path = data["points"], data["triangles"], data["true"], data["path"]
 tri = mtri.Triangulation(pts[:, 0], pts[:, 1], cells)
-EVERY = 5  # iterations between saved states
-LOOK = dict(cmap="cividis", vmin=1.0, vmax=1.8, scale=0.5)
-size = fs.field_size(2, 1.0)
+EVERY = 10  # Adam steps between saved states
+LOOK = dict(cmap="cividis", vmin=1.0, vmax=2.5)
+SIZE = (5.0, 5.0)
 
 
-def panels(axes, k):
-    for ax in axes:
-        ax.clear()
-    fs.field(axes[0], tri, true, bar=False, **LOOK)
-    fs.label(axes[0], "true  $k$")
-    fs.field(axes[1], tri, path[k], **LOOK)
-    fs.label(axes[1], f"recovered  $k$,  iteration {k * EVERY}")
+def panels(fig, k):
+    fig.clf()
+    top, bottom = fig.add_axes([0.06, 0.53, 0.8, 0.4]), fig.add_axes([0.06, 0.07, 0.8, 0.4])  # same size
+    fs.field(top, tri, true, bar=False, scale=False, **LOOK)
+    fs.label(top, "hidden  $k$")
+    fs.field(bottom, tri, path[k], scale=0.5, **LOOK)
+    fs.label(bottom, f"recovered  $k$,  step {k * EVERY}")
 
 
-fig, axes = plt.subplots(1, 2, figsize=size)
-panels(axes, len(path) - 1)
+fig = plt.figure(figsize=SIZE, layout=None)
+panels(fig, len(path) - 1)
 fs.save(fig, out / "inverse_diffusivity_field.png")
 
 fig, ax = fs.card_axes()
-fs.field(ax, tri, path[-1], bar=False, **{**LOOK, "scale": False})
-ax.set_ylim(0.5 - 9 / 32, 0.5 + 9 / 32)
+fs.field(ax, tri, path[-1], bar=False, scale=False, **LOOK)
+ax.set_xlim(1.0 - 8 / 9, 1.0 + 8 / 9)  # full height, a 16:9 crop of the width
 ax.set_aspect("auto")
 fs.save_card(fig, out / "inverse_diffusivity_field_card.png")
 
-if make_gif:
-    gif = fs.Gif(fps=20, dpi=100)
-    fig, axes = plt.subplots(1, 2, figsize=size)
-    for k in range(len(path)):
-        panels(axes, k)
-        for a in fig.axes[2:]:
-            a.remove()
+if make_gif:  # the early steps change most, so they are all kept; later ones are thinned
+    keep = sorted(set(np.round(np.geomspace(1, len(path), 90)).astype(int) - 1) | {0})
+    gif = fs.Gif(fps=15, dpi=100)
+    fig = plt.figure(figsize=SIZE, layout=None)
+    for k in keep:
+        panels(fig, k)
         gif.add(fig)
-    gif.save(out / "inverse_diffusivity_field.gif", hold_last=1.5, colors=255)
+    gif.save(out / "inverse_diffusivity_field.gif", hold_last=2.0, colors=255)

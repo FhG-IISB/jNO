@@ -2,62 +2,68 @@
 
 <span class="tutorial-tag">FEM</span> [:material-download: `inverse_diffusivity_field.py`](inverse_diffusivity_field.py){ .tutorial-download download="inverse_diffusivity_field.py" }
 
-An inverse problem: recover the entire spatially-varying diffusivity field $k(x)$ in
-$-\nabla\!\cdot(k\nabla u)=f$ — a hidden high-conductivity inclusion — from the measured
-response $u$, by **differentiating the FEM solve end to end**. This is the FEM flavour of
-parameter-field identification / diffuse tomography.
+A plate conducts heat with diffusivity $k(x)$ in $-\nabla\!\cdot(k\nabla u)=f$, and somewhere inside it a
+more conductive material is hidden: here it spells "jNO". Only the temperature $u$ can be measured. The
+whole field $k(x)$, one value per mesh node, is recovered from those measurements by **differentiating
+the finite-element solve end to end**: the FEM flavour of parameter-field identification, the problem
+behind thermal and electrical impedance tomography.
 
-![An animation over 500 Adam iterations. Left: the true diffusivity, a smooth Gaussian inclusion peaking at 1.8 on a background of 1 (cividis). Right: the recovered nodal field on the same colour scale, starting uniform and growing into a slightly lower, broader inclusion.](inverse_diffusivity_field.gif)
+![An animation over 1500 Adam steps. Top: the hidden diffusivity, the letters jNO at 2.5 on a plate at 1 (cividis). Bottom: the recovered nodal field on the same colour scale, starting uniform at 1; the letters appear within the first two hundred steps and sharpen until their strokes and the hole of the O are clear.](inverse_diffusivity_field.gif)
 
-## A nodal field parameter + smoothness prior
+## Three experiments, one unknown field
 
-The forward problem is written once as a function of the coefficient. `jno.np.parameter(v)` is a
-trainable P1 field (one DOF per node) on the test space; `forward(k)` is the differentiable solve; field
-inversion is ill-posed, so an H1-seminorm prior `k.regularize("h1seminorm")` keeps it stable. The data is
-the same solve at the true field, frozen:
+One measurement does not see the whole plate: where the temperature gradient vanishes, $k$ has no
+effect on $u$ and cannot be recovered. So the plate is measured three times, with a heat source inside it
+and with a temperature difference imposed left to right and bottom to top. The forward problem is
+written once, as a function of the coefficient and of the experiment:
 
 ```python
-u = d.unknown()
-v = u.test()
-grad = lambda w: jno.np.jacobian(w, [x, y])
-f = 30 * (x * (1 - x) + y * (1 - y))  # a strong source, so u is sensitive to k
-
-
-def forward(k):
-    return jno.fem([k * jno.np.inner(grad(u), grad(v)) - f * v, u(xb, yb) - 0.0], quad_degree=3).solve()
-
-
-k_true = lambda x, y: 1 + 0.8 * jnp.exp(-((x - 0.5) ** 2 + (y - 0.5) ** 2) / (2 * 0.12**2))
-u_obs = jnp.asarray(forward(jno.np.parameter(v).initialize(k_true).freeze()))  # the data
+def forward(k, f, g):
+    return jno.fem([k * dot(grad(u), grad(v)) - f * v, u(*b) - g], quad_degree=3).solve(linear=jno.solve.lu())
 ```
 
-`crux` then fits the data plus the prior. Running 5 iterations at a time between reads of the field gives
-the animation; `crux.solve` continues from the optimizer state of the previous call:
+The data are the same three solves at the hidden field, frozen. The hidden field is written with signed
+distances to the strokes of the letters, smoothed over a width of $0.01$:
+
+```python
+experiments = [(10.0, 0.0), (0.0, xb / 2), (0.0, yb)]  # (source f, boundary value g)
+k_true = jno.np.parameter(v).initialize(letters).freeze()
+data = [(f, g, jnp.asarray(forward(k_true, f, g))) for f, g in experiments]  # the measurements
+```
+
+## A field parameter and a total-variation prior
+
+`jno.np.parameter(v)` is a trainable P1 field, one value per node. The loss is the misfit of all three
+experiments, each scaled by its own spread, plus a total-variation prior: it penalises $\int|\nabla k|$, so
+it keeps sharp edges where an $H^1$ prior would blur them. Running 10 steps at a time between reads of the
+field gives the animation; `crux.solve` continues from the optimiser state of the previous call:
 
 ```python
 k = jno.np.parameter(v, name="k").initialize(jax.nn.initializers.constant(1.0)).optimizer(optax.adam(2e-2))
-crux = jno.core([(forward(k) - u_obs).mse, 1e-3 * k.regularize("h1seminorm").mean])
+misfit = sum(((forward(k, f, g) - u_obs) / jnp.std(u_obs)).mse for f, g, u_obs in data)
+crux = jno.core([misfit, 2e-4 * k.regularize("tv", eps=1e-3).mean])
 path = [np.ravel(crux.eval([k]))]
-for _ in range(100):
-    crux.solve(5, log=False)
+for _ in range(150):  # 1500 Adam steps, with a snapshot every 10 for the animation
+    crux.solve(10, log=False)
     path.append(np.ravel(crux.eval([k])))
 ```
 
 ## What to notice
 
-- `jno.np.parameter(v)` makes the unknown a full nodal field, not a scalar.
-- `fem.solve()` is differentiable, so the gradient reaches every node of `k`.
-- `k.regularize(...)` (`h1seminorm`/`l2`/`tv`/`nonneg`/`bounded`) is the FE-exact prior; it is also why
-  the inclusion comes back a little lower and broader than the truth.
+- `fem.solve()` is a node of the graph, so the gradient of the misfit reaches every node of $k$ through
+  all three solves; nothing is derived by hand.
+- Three experiments, one parameter: each `forward(k, ...)` builds its own solve on the same unknown field.
+- `k.regularize(...)` takes `h1seminorm`, `tv`, `nonneg` or `bounded`. An $H^1$ prior penalises gradients
+  quadratically and so smooths jumps away; total variation penalises them linearly and lets a sharp edge
+  stand, which is what letters need.
 
 ## Result
 
-On a mesh of size $0.025$ (1931 nodes; about 20 s on a CPU for 500 iterations) the hidden inclusion is
-recovered from the measured response to rel-$L^2 = 3.1\times10^{-2}$, with a peak of $1.51$ against the
-true $1.80$. The animation shows the optimiser
-growing the inclusion out of the uniform start; the field is close to its final shape after about 200
-iterations. With the identical code the mesh the page used before (size $0.1$, 144 nodes) gave
-rel-$L^2 = 5.9\times10^{-2}$ and a peak of $1.35$.
+On a mesh of size $0.0125$ (15,001 nodes) the hidden field is recovered to relative $L^2$ error
+$4.7\times10^{-2}$, with values from 0.90 to 2.50 against the true 1 to 2.5; the run takes about 45 minutes on the
+GPU. The letters are legible after about 200 steps; the rest of the run sharpens the strokes and
+opens the hole of the O. The faint lines in the background are the prior and the data balancing where
+the measurements say least, near the corners.
 
 ## Full script
 
