@@ -1,7 +1,9 @@
-"""Figures of the membrane tutorial: the computed displacement as a 3-D surface over one period.
+"""Figures of the struck-drum tutorial: the computed displacement as a 3-D surface over the disk.
 
-Every frame draws the computed P1 displacement of one time step, as a surface over the drum head, with
-one symmetric colour range and one height range for all frames.
+Each frame is the computed P1 displacement of one time step, interpolated linearly (exactly its
+piecewise-linear shape) onto a polar grid so the rim is round, and drawn as a lit surface. One symmetric
+colour range (clipped at the 99.5 % quantile, so the strike itself saturates and the ripples show) and one
+height range (the full amplitude) serve every frame. The thin circle is the clamped rim, u = 0.
 
     python wave_membrane_2d.py DATA.npz OUT_DIR [--gif]
 """
@@ -14,42 +16,43 @@ import matplotlib.tri as mtri
 import numpy as np
 import style as fs
 from matplotlib import cm
-from matplotlib.colors import LightSource, Normalize
+from matplotlib.colors import Normalize
 
 data, out, make_gif = np.load(sys.argv[1]), Path(sys.argv[2]), "--gif" in sys.argv
 fs.apply()
 pts, tris, U, t = data["points"], data["triangles"], data["u"], data["t"]
 tri = mtri.Triangulation(pts[:, 0], pts[:, 1], tris)
-A = fs.value_range(U)[2]  # the colour bar rounds the amplitude
-ticks = fs.value_range(U)[0]
-norm = Normalize(-A, A)
+Z_MAX = float(np.abs(U).max())
+ticks, _, C_MAX = fs.value_range(np.array([-1, 1]) * np.quantile(np.abs(U), 0.995))
+norm = Normalize(-C_MAX, C_MAX)
 CMAP = "PuOr"
+BOX = (1.0, 1.0, 0.8)
 
-
-# the computed P1 field interpolated linearly onto a fine regular grid (exactly its piecewise-linear shape)
-GX, GY = np.meshgrid(np.linspace(pts[:, 0].min(), pts[:, 0].max(), 121), np.linspace(pts[:, 1].min(), pts[:, 1].max(), 121))
-light = LightSource(azdeg=300, altdeg=50)
-BOX = (1.0, 1.0, 0.45)
+RG, TG = np.meshgrid(np.linspace(0, 1, 110), np.linspace(0, 2 * np.pi, 220))
+GX, GY = RG * np.cos(TG), RG * np.sin(TG)
+LIGHT = np.array([-0.5, -0.6, 0.8]) / np.linalg.norm([-0.5, -0.6, 0.8])
+rim = np.linspace(0, 2 * np.pi, 400)
 
 
 def surface(ax, k):
-    """The displacement as a lit surface over the drum head."""
     Z = np.ma.filled(mtri.LinearTriInterpolator(tri, U[k])(GX, GY), 0.0)
-    shade = light.hillshade(Z, vert_exag=0.5, dx=1 / 120, dy=1 / 120)  # 0 to 1
-    rgba = plt.get_cmap(CMAP)(norm(Z))
-    rgba[..., :3] *= (0.72 + 0.28 * shade)[..., None]
-    # near rest the membrane fades into the white ground, at full swing it has its full colour: a flat sheet
-    # does not read as a block (blending to white rather than alpha avoids seams between the facets)
-    w = (0.06 + 0.94 * np.clip(np.abs(Z) / (0.6 * A), 0.0, 1.0))[..., None]
-    rgba[..., :3] = w * rgba[..., :3] + (1.0 - w)
+    P = np.stack([GX, GY, Z], -1)  # (theta, r, 3): normals from the two grid tangents
+    n = np.cross(np.gradient(P, axis=1), np.gradient(P, axis=0))
+    n /= np.linalg.norm(n, axis=-1, keepdims=True) + 1e-12
+    n *= np.where(n[..., 2:3] < 0, -1, 1)
+    shade = np.clip(n @ LIGHT, 0, 1)
+    shade[:, 0] = shade[:, 1]  # the pole of the polar grid has no tangent
+    lit = np.clip(1 + 0.7 * (shade - LIGHT[2]), 0.5, 1.0)  # a flat patch (rest) stays white
+    rgb = plt.get_cmap(CMAP)(norm(Z))[..., :3] * lit[..., None]
     ax.plot_surface(
-        GX, GY, Z, facecolors=rgba, rstride=1, cstride=1, linewidth=0, antialiased=False, shade=False, rasterized=True
+        GX, GY, Z, facecolors=rgb, rstride=1, cstride=1, linewidth=0, antialiased=False, shade=False, rasterized=True
     )
-    x0, x1, y0, y1 = GX.min(), GX.max(), GY.min(), GY.max()
-    ax.plot([x0, x1, x1, x0, x0], [y0, y0, y1, y1, y0], 0.0, color=fs.INK, lw=0.6)  # the clamped rim
-    ax.set_zlim(-A, A)
-    ax.set_box_aspect(BOX, zoom=1.0)
-    ax.view_init(elev=30, azim=-58)
+    ax.plot(np.cos(rim), np.sin(rim), 0 * rim, color=fs.INK, lw=0.7, zorder=10)
+    ax.set_xlim(-1, 1)
+    ax.set_ylim(-1, 1)
+    ax.set_zlim(-Z_MAX, Z_MAX)
+    ax.set_box_aspect(BOX, zoom=1.3)
+    ax.view_init(elev=27, azim=-62)
     ax.set_axis_off()
 
 
@@ -69,31 +72,28 @@ def thin_bar(fig, rect):
     cb.ax.get_yticklabels()[-1].set_verticalalignment("top")
 
 
-def frame(k, size=(6.4, 3.3)):
+def frame(k, size=(6.4, 3.6)):
     fig = plt.figure(figsize=size, layout=None)
     ax = fig.add_axes([0.0, -0.05, 0.9, 1.1], projection="3d")
     surface(ax, k)
     thin_bar(fig, [0.9, 0.2, 0.014, 0.6])
-    fig.text(0.02, 0.93, f"displacement $u$,  t / T = {t[k] / t[-1]:.2f}", fontsize=fs.mpl.rcParams["legend.fontsize"])
+    fig.text(0.02, 0.93, f"displacement $u$,  t = {t[k]:.2f}", fontsize=fs.mpl.rcParams["legend.fontsize"])
     return fig
 
 
-# still: the plucked shape at t = 0, the largest swing
-k0 = 0
-fs.save(frame(k0), out / "wave_membrane_2d.png")
-if "--check" in sys.argv:
-    fs.save(frame(len(t) // 2), out / "wave_membrane_2d_half.png")
+KSTILL = int(np.argmin(np.abs(t - 0.9)))  # after the first reflection starts: the rings have a rich structure
+fs.save(frame(KSTILL), out / "wave_membrane_2d.png", dpi=150)
 
 fig = plt.figure(figsize=fs.SIZE["card"], layout=None)
 ax = fig.add_axes([0, 0, 1, 1], projection="3d")
-surface(ax, 0)
-ax.set_box_aspect(BOX, zoom=1.15)
+surface(ax, KSTILL)
+ax.set_box_aspect(BOX, zoom=1.45)
 fs.save_card(fig, out / "wave_membrane_2d_card.png")
 
-if make_gif:  # one period, looping: the last step equals the first, so it is left out
-    gif = fs.Gif(fps=24, dpi=100)
-    for k in range(len(t) - 1):
+if make_gif:
+    gif = fs.Gif(fps=24, dpi=92)
+    for k in range(len(t)):
         fig = frame(k)
         gif.add(fig)
         plt.close(fig)
-    gif.save(out / "wave_membrane_2d.gif", hold_last=1 / 24, colors=255)
+    gif.save(out / "wave_membrane_2d.gif", hold_last=1.0, colors=255)

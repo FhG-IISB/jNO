@@ -1,17 +1,19 @@
-# A vibrating membrane: the wave equation
+# A struck drum: the wave equation on a disk
 
 <span class="tutorial-tag">FEM</span> [:material-download: `wave_membrane_2d.py`](wave_membrane_2d.py){ .tutorial-download download="wave_membrane_2d.py" }
 
-A square drum head, clamped on all four edges, plucked into its fundamental mode and released:
-$u_{tt}=c^2\Delta u$ with $u=0$ on the boundary. This is the first **second-order-in-time** FEM
-problem: the unknown carries a *second* time derivative `ub.tt`, which `jno.fem` reduces to a
-first-order system in $y=[u,\,v{=}u_t]$.
+A round drum head, clamped on its rim, struck off-centre with a narrow smooth bump and released from rest:
+$u_{tt}=c^2\Delta u$ with $u=0$ on the rim. A bump excites many modes at once, so the ripples travel, reflect off
+the rim and interfere. This is the first **second-order-in-time** FEM problem: the unknown carries a *second*
+time derivative `ub.tt`, which `jno.fem` reduces to a first-order system in $y=[u,\,v{=}u_t]$.
 
-![Animation of the membrane displacement as a 3-D surface over one period: the plucked hump sinks, passes through flat, swings to the opposite side and returns, on one fixed colour and height range.](wave_membrane_2d.gif)
+![Animation of a struck circular drum as a 3-D surface: the bump splits into two ring waves that run to the rim, reflect, cross and interfere, on one fixed colour and height range.](wave_membrane_2d.gif)
 
-The animation is the computed displacement at each of the 120 time steps of the period, drawn as a surface
-over the drum head (each triangle coloured by its mean value). The colour range and the height range are
-fixed and symmetric, so the swing between the two signs is the whole motion.
+The animation is the computed displacement at every 4th of the 476 time steps (120 frames), drawn as a surface over the disk
+(the thin circle is the clamped rim). The colour range is symmetric and clipped at the 99.5 % quantile of $|u|$, so
+the strike itself saturates and the ripples show; the height range is the full amplitude. Both are fixed for
+every frame. The displacement is interpolated linearly onto a polar grid so the rim is round; that is the
+exact shape of the P1 field.
 
 ## A second time derivative and two initial conditions
 
@@ -24,7 +26,7 @@ fem = jno.fem(
     [
         ub.tt * vb + C**2 * jno.np.inner(grad(u), grad(v)),  # int u_tt phi + c^2 grad u . grad phi = 0
         u(*b) - 0.0,
-        u(*ci) - jno.np.sin(np.pi * ci[0]) * jno.np.sin(np.pi * ci[1]),  # plucked
+        u(*ci) - jno.np.exp(-((ci[0] - R0) ** 2 + ci[1] ** 2) / (2 * S**2)),  # the strike
         u.bind(x=ci[0], y=ci[1], t=ci[2]).t - 0.0,  # released from rest
     ]
 )
@@ -36,28 +38,37 @@ The augmented block has state $y=[u;v]$ of size $2N$, split with `fem.offsets`. 
 itself with the energy-conserving **trapezoidal rule** ($\theta=\tfrac12$), not plain backward Euler, which
 (unlike the parabolic first-order case) would spuriously damp an undamped membrane. For a transient solve
 the result is a differentiable *trace node*, so the trajectory (one $y$ per step) is read through a minimal
-crux and split into displacement and velocity:
+crux:
 
 ```python
 N = fem.offsets[1]  # the state is [u; u_t]: displacement first
 sol = fem.solve()
-state = np.asarray(jno.core([sol.mse]).eval([sol]))  # (steps + 1, 2N)
-U, V = state[:, :N], state[:, N:]
+U = np.asarray(jno.core([sol.mse]).eval([sol]))[:, :N]  # (steps + 1, N)
 ```
 
-The energy check $E=\tfrac12 v^\top M v+\tfrac12 u^\top K u$ takes the mass and stiffness blocks straight
-from `fem.M` and `fem.operator.A`. The run uses double precision: with `float32`, `jno.fem` warns that the
-frequencies of a second-order problem can be several percent wrong.
+The run uses double precision: with `float32`, `jno.fem` warns that the frequencies of a second-order problem
+can be several percent wrong.
+
+## The exact solution: a Bessel series
+
+On the unit disk the modes are $J_m(k_{mn}r)\cos m\theta$ and $J_m(k_{mn}r)\sin m\theta$ with
+$J_m(k_{mn})=0$, and with zero initial velocity
+
+$$u(r,\theta,t)=\sum_{m,n}J_m(k_{mn}r)\,\bigl(a_{mn}\cos m\theta+b_{mn}\sin m\theta\bigr)\cos(c\,k_{mn}t).$$
+
+The zeros come from `scipy.special.jn_zeros`; the coefficients are the projection of the strike onto the modes
+by numerical quadrature (the strike lies on the axis $\theta=0$, so every $b_{mn}$ vanishes). The series is cut at
+$k<80$, far past the bump's spectrum $e^{-k^2s^2/2}$: it reproduces the strike itself to $1\times10^{-7}$, far below the
+FEM error, so what is left is the discretisation.
 
 ## What to notice
 
+- On a mesh of size 0.015 (32 868 DOFs) with 476 steps over $t\in[0,2]$ (two diameters of travel), the FEM
+  solution follows the series with a relative $L^2$ error of $8\times10^{-3}$, $1.4\times10^{-2}$ and $3.5\times10^{-2}$ at $t=0.5$, $1$ and $2$ (the error grows
+  with time, as the phase error of the P1 space and of the trapezoidal rule accumulates).
 - `ub.tt` triggers the second-order route; `.t` on the initial slice is the velocity. The state is
   `y = [u; v]`.
-- On a mesh of size 0.02 (6032 DOFs, 120 steps per period) the centre node follows the analytic standing
-  wave $\sin(\pi x)\sin(\pi y)\cos(\omega t)$, $\omega=c\pi\sqrt2$, to a relative $L^2$ error of
-  $4.5\times10^{-5}$ over a full period.
-- The amplitude after one period is conserved ($\|u(T)\|/\|u(0)\|=1.00000$): the trapezoidal rule does not bleed energy from an
-  undamped wave (Newmark average acceleration; Newmark 1959).
+- The trapezoidal rule does not bleed energy from an undamped wave (Newmark average acceleration; Newmark 1959).
 
 ## Full script
 
