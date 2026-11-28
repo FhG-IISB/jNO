@@ -7,12 +7,20 @@ pushes all its flux into the bore: inside there is a strong, almost uniform dipo
 tutorial solves the 2-D magnetostatics of 16 such segments with a **vector potential** $A_z$ and checks the bore field
 against the closed form for an ideal Halbach cylinder.
 
-![The field of a 16-segment Halbach ring. The magnitude |B| is drawn on a white-to-purple scale, strongest inside the magnets and in the bore and almost white outside; thin ink lines are the field lines, running through the bore from one side to the other and closing inside the magnet ring; each of the sixteen segments is outlined with an arrow along its magnetisation, which turns twice around the ring.](halbach_magnets.png)
+![The field of a 16-segment Halbach ring on a dark-to-bright magma scale: the ring and the bore glow, the air outside is almost black. Thin white lines are the field lines, straight and parallel across the bore and closing inside the magnet ring; each of the sixteen outlined segments carries a white arrow along its magnetisation, which turns twice around the ring.](halbach_magnets.png)
 
-The colour is $|B|$ (tesla). The ink lines are contours of $A_z$, spaced equally in $A_z$: in two dimensions these are exactly
-the lines of $\mathbf B=\nabla\times(A_z\mathbf e_z)$, and equal spacing in $A_z$ means equal flux between neighbours, so lines
-crowd where the field is strong. $\mathbf B$ itself is the nodal average of $(\partial_yA_z,-\partial_xA_z)$ (a lumped $L^2$
-projection of the P1 solution), the one derived quantity in the figure. The arrows show the magnetisation of each segment.
+The colour is $|B|$ (tesla). The white lines are contours of $A_z$, spaced equally in $A_z$: in two dimensions these are
+exactly the lines of $\mathbf B=\nabla\times(A_z\mathbf e_z)$, and equal spacing in $A_z$ means equal flux between
+neighbours, so lines crowd where the field is strong. $\mathbf B$ itself is the nodal average of
+$(\partial_yA_z,-\partial_xA_z)$ (a lumped $L^2$ projection of the P1 solution), the one derived quantity in the figure.
+The arrows show the magnetisation of each segment.
+
+![The same ring while every magnet's magnetisation turns by the same angle, one full turn: the uniform field in the bore turns with it, its parallel field lines sweeping round, while the air outside the ring stays dark.](halbach_magnets.gif)
+
+Turn every magnetisation by the same angle and the uniform bore field turns with it, while the outside stays almost
+field-free. The problem is linear in the magnetisation, so the field for any common turn is
+$\cos(\text{turn})$ times the solved field plus $\sin(\text{turn})$ times a second solve with every magnet turned by
+$90^\circ$ (`solve(16, turn=np.pi / 2)`): two solves give every frame exactly.
 
 ## The formulation
 
@@ -51,8 +59,9 @@ The Laplacian term is written once per region, and the source only on the magnet
 $\varphi_M=2\theta_j$:
 
 ```python
-def solve(n):
-    """A_z of the n-segment ring, and B = (A_y, -A_x) as nodal averages (L2 projection, lumped mass)."""
+def solve(n, turn=0.0):
+    """A_z of the n-segment ring, and B = (A_y, -A_x) as nodal averages (L2 projection, lumped mass).
+    `turn` rotates every magnetisation by the same angle."""
     d, phi = halbach(n)
     A = d.unknown()
     v = A.test()
@@ -61,10 +70,10 @@ def solve(n):
         x, y, _ = d.variable(tag, split=True)
         a, w = A.bind(x=x, y=y), v.bind(x=x, y=y)
         terms.append(a.x * w.x + a.y * w.y)  # curl H = 0 in every region
-    for j, p in enumerate(phi):  # the magnets' source: remanence BR along 2 phi_j
+    for j, p in enumerate(phi):  # the magnets' source: remanence BR along 2 phi_j + turn
         x, y, _ = d.variable(f"m{j}", split=True)
         w = v.bind(x=x, y=y)
-        terms.append(-BR * (np.cos(2 * p) * w.y - np.sin(2 * p) * w.x))
+        terms.append(-BR * (np.cos(2 * p + turn) * w.y - np.sin(2 * p + turn) * w.x))
     fem = jno.fem([*terms, A(*d.variable("boundary", split=True)) - 0.0])
     A_h = fem.solve(linear=jno.solve.cg(), precond=jno.precond.jacobi())
     x, y, _ = d.variable("interior", split=True)

@@ -38,8 +38,9 @@ def halbach(n):
     return jno.shape.regions({**segments, **air}).domain(), phi
 
 
-def solve(n):
-    """A_z of the n-segment ring, and B = (A_y, -A_x) as nodal averages (L2 projection, lumped mass)."""
+def solve(n, turn=0.0):
+    """A_z of the n-segment ring, and B = (A_y, -A_x) as nodal averages (L2 projection, lumped mass).
+    `turn` rotates every magnetisation by the same angle."""
     d, phi = halbach(n)
     A = d.unknown()
     v = A.test()
@@ -48,10 +49,10 @@ def solve(n):
         x, y, _ = d.variable(tag, split=True)
         a, w = A.bind(x=x, y=y), v.bind(x=x, y=y)
         terms.append(a.x * w.x + a.y * w.y)  # curl H = 0 in every region
-    for j, p in enumerate(phi):  # the magnets' source: remanence BR along 2 phi_j
+    for j, p in enumerate(phi):  # the magnets' source: remanence BR along 2 phi_j + turn
         x, y, _ = d.variable(f"m{j}", split=True)
         w = v.bind(x=x, y=y)
-        terms.append(-BR * (np.cos(2 * p) * w.y - np.sin(2 * p) * w.x))
+        terms.append(-BR * (np.cos(2 * p + turn) * w.y - np.sin(2 * p + turn) * w.x))
     fem = jno.fem([*terms, A(*d.variable("boundary", split=True)) - 0.0])
     A_h = fem.solve(linear=jno.solve.cg(), precond=jno.precond.jacobi())
     x, y, _ = d.variable("interior", split=True)
@@ -77,6 +78,8 @@ for n, (d, fem, A_h, Bx, By) in solved.items():
 
 if out := os.environ.get("JNO_FIGURE_DATA"):
     d, fem, A_h, Bx, By = solved[16]
+    _, _, A_q, Bx_q, By_q = solve(16, turn=np.pi / 2)  # every magnet turned by 90 degrees: with the first
+    # solve it gives the field for any common turn, cos(turn) * first + sin(turn) * second (the problem is linear)
     np.savez_compressed(
         Path(out) / "halbach_magnets.npz",
         points=np.asarray(fem.points),
@@ -84,6 +87,9 @@ if out := os.environ.get("JNO_FIGURE_DATA"):
         A=np.asarray(A_h).ravel(),
         Bx=np.asarray(Bx),
         By=np.asarray(By),
+        A_quarter=np.asarray(A_q).ravel(),
+        Bx_quarter=np.asarray(Bx_q),
+        By_quarter=np.asarray(By_q),
         phi=halbach(16)[1],
         geometry=[BR, RI, RO, RFAR],
         ideal=ideal,
