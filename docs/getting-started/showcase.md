@@ -12,7 +12,6 @@ A SIMP cantilever, with gradients through the FEM solve.
 import jax
 jax.config.update("jax_enable_x64", True)
 import jax.numpy as jnp
-import numpy as np
 import jno
 
 L, H, VF, LAM, MU = 60.0, 30.0, 0.4, 0.33, 0.38          # plane-stress Lamé constants, E = 1
@@ -37,8 +36,7 @@ fem = jno.fem([E * a(eps(u), eps(v)),                    # ∫ E(ρ) σ(u):ε(v)
 
 compliance = (E * a(eps(u), eps(u))).integrate(fem)      # the objective, through the solve
 volume = (rho.reshape(-1) * d.cell_volume()).sum / (VF * L * H)
-crux = jno.core([compliance, jno.le(volume, 1.0)],       # minimise C subject to V ≤ 40 %
-                domain=jno.domain.from_array({"_": np.zeros((1, 1))}))
+crux = jno.core([compliance, jno.le(volume, 1.0)])       # minimise C subject to V ≤ 40 %
 crux.solve(150)                                          # → a crisp truss, volume exactly at the bound
 ```
 

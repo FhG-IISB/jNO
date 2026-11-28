@@ -121,7 +121,7 @@ callbacks = [
 
 terms = [compliance, (beta[0] * perim.log_barrier(PSTAR)).name("R")]
 terms += [jno.le(volume, 1.0), jno.le(g_ang, 1.0), jno.le(g_vmx, 1.0), jno.le(g_vmn, 1.0)]
-crux = jno.core(terms, domain=jno.domain.from_array({"_": np.zeros((1, 1))}))
+crux = jno.core(terms)
 crux.solve(ITERS, callbacks=callbacks)
 
 rho_f = np.ravel(crux.eval([rho]))  # the physical density

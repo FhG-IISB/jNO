@@ -29,7 +29,7 @@ number. So the objective is written the way every other jNO objective is written
 threads the values. Two iterations per call, read after each, make the animation:
 
 ```python
-crux = jno.core([residual], domain=jno.domain.from_array({"_": np.zeros((1, 1))}))
+crux = jno.core([residual])
 objective, path = [float(np.ravel(crux.eval([residual]))[0])], [0.2]
 for _ in range(125):
     crux.solve(2, log=False)
@@ -75,7 +75,7 @@ theta = jno.np.parameter((int(corroded.size),), name="theta").initialize(jax.nn.
 theta.optimizer(optax.adam(0.2))
 rho = 0.5 * (1.0 + jno.np.tanh(theta))  # in (0, 1): minimising R cannot beat solid copper
 design = (busbar(CU * rho**3).solve().R * 1e6).name("R")
-crux = jno.core([design], domain=jno.domain.from_array({"_": np.zeros((1, 1))}))
+crux = jno.core([design])
 ```
 
 R falls from 1000 µΩ to 129.1 µΩ in 40 iterations, approaching the 125 µΩ of solid copper.

@@ -1298,8 +1298,7 @@ u_obs = jnp.linalg.solve(A, jnp.asarray(b).reshape(-1))
 k.dtype(jnp.float64)
 k.initialize(jax.nn.initializers.constant(1.0))                # start from a uniform field
 k.optimizer(optax.adam(2e-2))
-crux = jno.core([(fem.solve() - u_obs).mse, 1e-3 * k.regularize("h1seminorm").mean],
-                domain=jno.domain.from_array({"_": np.zeros((1, 1))}))   # no spatial domain needed
+crux = jno.core([(fem.solve() - u_obs).mse, 1e-3 * k.regularize("h1seminorm").mean])
 crux.solve(500).plot(f"{run}/training.png")
 
 rec = np.asarray(crux.eval([k])).reshape(-1)                   # the recovered field (do NOT index [0])

@@ -10,8 +10,6 @@ Because every solve is differentiable, things that are usually separate tools ar
 an inverse problem, a PDE-constrained optimisation and a neural-network coefficient are each one
 composition away from a forward solve.
 
-![The jNO workflow, and the modules of the two pillars](assets/overview-light.svg#only-light)
-![The jNO workflow, and the modules of the two pillars](assets/overview-dark.svg#only-dark)
 
 ## Get started
 

@@ -47,7 +47,7 @@ print(
 # the unknown: a parameter in the conductivity, so the solve's R is a trace node
 loss = jno.np.parameter((1,), name="loss").initialize(jax.nn.initializers.constant(0.2)).optimizer(optax.adam(0.03))
 residual = ((busbar(CU * (1.0 - loss * corroded)).solve().R - R_measured) / R_measured) ** 2
-crux = jno.core([residual], domain=jno.domain.from_array({"_": np.zeros((1, 1))}))
+crux = jno.core([residual])
 objective, path = [float(np.ravel(crux.eval([residual]))[0])], [0.2]
 for _ in range(125):
     crux.solve(2, log=False)
@@ -64,7 +64,7 @@ theta = jno.np.parameter((int(corroded.size),), name="theta").initialize(jax.nn.
 theta.optimizer(optax.adam(0.2))
 rho = 0.5 * (1.0 + jno.np.tanh(theta))  # in (0, 1): minimising R cannot beat solid copper
 design = (busbar(CU * rho**3).solve().R * 1e6).name("R")
-crux = jno.core([design], domain=jno.domain.from_array({"_": np.zeros((1, 1))}))
+crux = jno.core([design])
 R_start = float(np.ravel(crux.eval([design]))[0])
 crux.solve(40, log=False)
 R_end = float(np.ravel(crux.eval([design]))[0])
