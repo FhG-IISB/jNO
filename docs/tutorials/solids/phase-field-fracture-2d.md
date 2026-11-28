@@ -12,56 +12,78 @@ $$
 d(x) = \left(1 + \tfrac{|x|}{\ell}\right) e^{-|x|/\ell}.
 $$
 
-A 4th-order weak form needs a **special biharmonic element** — plain $C^0$ Lagrange is non-convergent. Two
+A 4th-order weak form needs a **special biharmonic element**: plain $C^0$ Lagrange is non-convergent. Two
 work: the conforming $C^1$ **Argyris** (21 DOF, accurate) and the **non-conforming Morley** triangle (6 DOF:
 value at the 3 vertices + normal derivative at the 3 edge midpoints). This tutorial uses **Morley**: at ~3.5×
 fewer DOF it clears the Argyris construction memory ceiling and scales to the **fine mesh a sharp crack
 needs**. Because Morley is non-conforming, the biharmonic form is the **full-Hessian inner product**
-`inner(hessian(d), hessian(φ))` — the Laplacian form `∫Δd·Δφ` is *singular* for Morley.
+`ddot(hess(di), hess(qi))`; the Laplacian form $\int\Delta d\,\Delta\varphi$ is *singular* for Morley.
 
-![Left: the computed Morley damage profile lies on the 4th-order (1+r/ℓ)e^(−r/ℓ) curve and off the kinked 2nd-order one. Middle: a sharp crack spanning the notched specimen on a fine mesh (nv≈790). Right: brittle rise-to-peak-then-soften force–displacement response.](phase_field_fracture_2d.png)
+![The damage field of a square specimen pulled in tension, in greys from white (intact) to black (broken): a dark band grows from the notch on the left edge towards the right edge. It is shown for the load step at which the d = 0.5 contour first spans the specimen; the animation steps through all 60 load steps.](phase_field_fracture_2d.gif)
 
-## Alternate minimization — two linear solves, coupled by two scalar fields
+Each frame is the damage solved at one of 60 load steps, drawn on the mesh itself: the vertex values of the
+Morley damage field (clipped to $[0,1]$ as in the solve), refined along the crack path $y=0.5$.
+
+## Alternate minimization: two linear solves, coupled by two scalar fields
 
 We use the *canonical* **alternate minimization** (Bourdin–Francfort–Marigo). With the AT2 degradation
-$g(d)=(1-d)^2+\eta$ each sub-problem is **linear** given the other field:
+$g(d)=(1-d)^2+\eta$ each sub-problem is **linear** given the other field. The elasticity problem is
+degraded by $g(d)$ and loaded by a unit top displacement (by linearity $u=\delta\,\hat u$); the damage
+problem is driven by the tensile strain-energy history $H=\max_t\psi^+(\varepsilon(u))$ (irreversible: no
+crack healing):
 
 ```python
-# elasticity (P1 vector, native): ∫ g(d) σ(u):ε(v) = 0,  displacement-controlled tension
-fem_e = jno.fem([gd * (lam*trace(eu)*trace(ep) + 2*mu*inner(eu, ep, n_contract=2)),
-                 u(xb, yb)[0] - 0.0, u(xb, yb)[1] - 0.0, u(xt, yt)[0] - 0.0, u(xt, yt)[1] - 1.0])
+u, dd, g = d.unknown.vector(2), d.unknown.scalar(space="Morley"), d.unknown.scalar(name="g")
+v, q = u.test(), dd.test()
+H = jno.np.parameter(g.test(), name="H")  # tensile-energy history, drives damage
+gd = jno.np.parameter(g.test(), name="gd")  # stiffness degradation g(d)
 
-# damage (Morley): full-Hessian biharmonic term (∫D²d:D²φ), coercive ⇒ crack seeded through H
-dd, dphi = d.fem_symbols(space="Morley")
-fem_d = jno.fem([(2*Hpar + Gc/ell)*(di*vi) + 2*Gc*ell*(di.x*vi.x + di.y*vi.y)
-                 + Gc*ell**3*inner(hessian(di,[xi,yi]), hessian(vi,[xi,yi]), n_contract=2) - 2*Hpar*vi])
+eps = lambda w: jno.np.symgrad(w, [x, y])
+ddot, tr = lambda a, b: jno.np.inner(a, b, n_contract=2), jno.np.trace
+hess = lambda w: jno.np.hessian(w, [x, y])
+di, qi = dd.bind(x=x, y=y), q.bind(x=x, y=y)
+# Morley is non-conforming: the biharmonic term is the full Hessian product, not the Laplacian one
+regularization = 2 * Gc * ell * (di.x * qi.x + di.y * qi.y) + Gc * ell**3 * ddot(hess(di), hess(qi))
+
+damage = jno.fem([(2 * H + Gc / ell) * di * qi + regularization - 2 * H * qi])
+elasticity = jno.fem(  # unit top displacement; by linearity u = delta * u_hat
+    [gd * (lam * tr(eps(u)) * tr(eps(v)) + 2 * mu * ddot(eps(u), eps(v))), u(*cb) - (0.0, 0.0), u(*ct) - (0.0, 1.0)]
+)
 ```
 
-The fields couple through two scalars: $g(d)$ degrades the stiffness, and the tensile strain-energy history
-$H=\max_t \psi^+(\varepsilon(u))$ (irreversible — no crack healing) drives damage. Both flow through the
-existing `jno.np.parameter` field-coefficient path. Each Morley assemble+solve is wrapped in `jax.jit` so it
-compiles **once** (eager re-assembly in a Python loop is ~100× slower).
+The fields couple through two scalars, $g(d)$ and $H$, both passed to `fem.solve` by name through
+`jno.np.parameter` (the field-coefficient path). Each Morley assemble and solve is wrapped in `jax.jit`, so it
+compiles **once** (eager re-assembly in a Python loop is ~100× slower); the sparse-direct `lu` slot solves them.
+
+!!! note "A hand-written loop"
+    The second-order [SENT tutorial](phase-field-fracture-sent.md) is a single term list (history, bound and
+    alternating solver are terms and slots). That load-path march does not yet carry a Morley or Argyris
+    block, so this tutorial keeps its own Python loop over the load steps and the tensile energy as a few
+    lines of numpy. The gap is filed as a git-bug issue.
 
 ## Result
 
-A single-edge-notched specimen is pulled in tension; the crack initiates at the notch and propagates across.
+A square specimen with a seeded notch is pulled in tension; the crack initiates at the notch and propagates
+across. The mesh has 2925 vertices and 5714 triangles (11 563 damage DOFs), graded from $h=0.008$ on the crack
+path ($h/\ell=0.10$) to $0.04$ far from it; the 60 load steps take about 5 minutes.
 
 ```
-4th-order phase-field fracture (Morley, non-conforming):
-  mesh nv=790 nc=1478  damage-dofs=3057  ℓ=0.08  h/ℓ=0.50   (Argyris OOMs at this mesh)
-  Part 1  crack profile: RMS vs 4th-order=0.010  vs 2nd-order=0.130  (13.6× better)
-  Part 2  crack front x: 0.40 → 1.00  (307/790 damaged)
-          peak reaction 2.805e-02 at δ=0.071;  final 2.605e-03 (softening)
+phase-field fracture, Morley: nv=2925 nc=5714 damage dofs=11563  ell=0.08  h_min/ell=0.10
+  profile RMS vs 4th-order 0.004, vs 2nd-order 0.136  (33.2x better)
+  crack front x: 0.41 -> 1.00  (2153/2925 damaged)
+  peak reaction 2.950e-02 at delta=0.073; final 2.576e-03 (softening)
 ```
 
-The controlled profile check (left) confirms that the non-conforming Morley element **captures the smooth
-4th-order profile** to $\text{RMS}\approx10^{-2}$ — an order of magnitude closer than the 2nd-order shape.
-Because Morley is cheap (6 DOF vs Argyris's 21), the coupled solve (middle) runs on a **fine mesh
-$nv\approx790$ that the conforming $C^1$ element cannot reach** (its construction OOMs there), giving a
-markedly **sharper crack** than a coarse conforming solve — the crack band is set by $\ell$, and Morley lets
-you afford the mesh that resolves a small $\ell$. The reaction force (right) shows the textbook brittle
-response: a peak as the crack advances, then softening (the reaction is an energy-based proxy
-$\propto \sum g(d)\,\psi^+\,\mathrm{area}$, so its *shape* is meaningful rather than its calibrated magnitude).
+A controlled profile check confirms that the non-conforming Morley element **captures the smooth 4th-order
+profile**: with $d=1$ and $\partial_n d=0$ pinned on one edge and no source, the computed damage lies on
+$(1+r/\ell)e^{-r/\ell}$ to $\text{RMS}\approx4\times10^{-3}$, more than 30 times closer than the kinked
+2nd-order shape. Because Morley is cheap (6 DOF vs Argyris's 21), the coupled solve runs on a fine mesh that the
+conforming $C^1$ element cannot reach (its construction runs out of memory there), and the crack band is set
+by $\ell$ rather than by the mesh. The reaction force shows the textbook brittle response: a peak at
+$\delta=0.073$ as the crack advances, then softening (the reaction is an energy-based proxy
+$\propto \sum g(d)\,\psi^+\,\mathrm{area}$, so its *shape* is meaningful rather than its calibrated
+magnitude). The "damaged" count in the log is the number of vertices with $d>0.5$ at the last load step, after
+the crack has spanned the specimen.
 
 !!! note "References"
     L.S.D. Morley, *The triangular equilibrium element in the solution of plate bending problems*, Aeronautical
