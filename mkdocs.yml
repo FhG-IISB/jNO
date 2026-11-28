@@ -123,13 +123,13 @@ plugins:
         tutorials/08-fem-and-varpinns/deep-ritz-poisson-2d.md: tutorials/learning/deep-ritz-poisson-2d.md
         tutorials/08-fem-and-varpinns/droplet-coalescence-ale-2d.md: tutorials/multiphysics/droplet-coalescence-ale-2d.md
         tutorials/08-fem-and-varpinns/droplet-merge-chns-2d.md: tutorials/multiphysics/droplet-merge-chns-2d.md
-        tutorials/08-fem-and-varpinns/elastodynamics-cantilever-2d.md: tutorials/solids/elastodynamics-cantilever-2d.md
+        tutorials/08-fem-and-varpinns/elastodynamics-cantilever-2d.md: tutorials/solids/ringing-bridge.md
         tutorials/08-fem-and-varpinns/h-minus-1-residual-loss.md: tutorials/learning/h-minus-1-residual-loss.md
         tutorials/08-fem-and-varpinns/helmholtz-pml-2d.md: tutorials/waves-em/helmholtz-pml-2d.md
         tutorials/08-fem-and-varpinns/inverse-diffusivity-field.md: tutorials/inverse-design/inverse-diffusivity-field.md
         tutorials/08-fem-and-varpinns/inverse-wave-speed-2d.md: tutorials/inverse-design/inverse-wave-speed-2d.md
         tutorials/08-fem-and-varpinns/les-subgrid-3d.md: tutorials/fluids/les-subgrid-3d.md
-        tutorials/08-fem-and-varpinns/linear-elasticity-cantilever.md: tutorials/solids/linear-elasticity-cantilever.md
+        tutorials/08-fem-and-varpinns/linear-elasticity-cantilever.md: tutorials/solids/crane-hook-3d.md
         tutorials/08-fem-and-varpinns/maxwell-2d-vector.md: tutorials/waves-em/maxwell-2d-vector.md
         tutorials/08-fem-and-varpinns/melt-pool-laser.md: tutorials/multiphysics/melt-pool-laser.md
         tutorials/08-fem-and-varpinns/navier-stokes-cavity-2d.md: tutorials/fluids/navier-stokes-cavity-2d.md
@@ -156,7 +156,7 @@ plugins:
         tutorials/11-operator-learning/fno-poisson-2d.md: tutorials/learning/fno-poisson-2d.md
         tutorials/11-operator-learning/index.md: tutorials/learning/operator-learning.md
         tutorials/12-rcwa/binary-grating-orders.md: tutorials/first-steps/binary-grating-orders.md
-        tutorials/13-generative/flow-matching-ring.md: tutorials/learning/flow-matching-ring.md
+        tutorials/13-generative/flow-matching-ring.md: tutorials/learning/flow-matching-galaxy.md
         tutorials/13-peec/busbar-frequency.md: tutorials/waves-em/busbar-frequency.md
         tutorials/13-peec/cored-transformer.md: tutorials/waves-em/cored-transformer.md
         tutorials/13-peec/inverse-corrosion.md: tutorials/inverse-design/inverse-corrosion.md
@@ -258,8 +258,8 @@ nav:
       - "Sod shock tube (FVM)": tutorials/fluids/sod-shock-tube-fvm.md
       - "Lid-driven cavity (FVM)": tutorials/fluids/lid-driven-cavity-fvm.md
     - Solids and fracture:
-      - "Elastic cantilever": tutorials/solids/linear-elasticity-cantilever.md
-      - "Ringing cantilever (elastodynamics)": tutorials/solids/elastodynamics-cantilever-2d.md
+      - "Crane hook (3-D)": tutorials/solids/crane-hook-3d.md
+      - "Ringing bridge (imported mesh)": tutorials/solids/ringing-bridge.md
       - "Brittle fracture (4th-order phase field)": tutorials/solids/phase-field-fracture-2d.md
       - "Phase-field fracture, SENT": tutorials/solids/phase-field-fracture-sent.md
     - Waves and electromagnetics:
@@ -268,6 +268,8 @@ nav:
       - "Time-harmonic Maxwell": tutorials/waves-em/maxwell-2d-vector.md
       - "Busbar pair at frequency (PEEC)": tutorials/waves-em/busbar-frequency.md
       - "Cored transformer (PEEC)": tutorials/waves-em/cored-transformer.md
+      - "Halbach magnets (vector potential)": tutorials/waves-em/halbach-magnets.md
+      - "Schrödinger double slit (spectral)": tutorials/waves-em/schrodinger-double-slit.md
     - Multiphysics and coupling:
       - "Thermal barrier coating": tutorials/multiphysics/tied-coating-multiscale.md
       - "Droplets merging (Cahn–Hilliard)": tutorials/multiphysics/droplet-merge-chns-2d.md
@@ -297,7 +299,7 @@ nav:
       - "FNO": tutorials/learning/fno-poisson-2d.md
       - "Bayesian PINNs": tutorials/learning/bayesian-pinns.md
       - "Bayesian inverse coefficient": tutorials/learning/bayesian-inverse-coefficient.md
-      - "Flow matching": tutorials/learning/flow-matching-ring.md
+      - "Flow matching": tutorials/learning/flow-matching-galaxy.md
     - Meshes and solvers:
       - "Adaptivity: h, r and p": tutorials/meshes-solvers/adaptive-l-shape.md
       - "Soft p-enrichment": tutorials/meshes-solvers/soft-enrichment-l-shape.md

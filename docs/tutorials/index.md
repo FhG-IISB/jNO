@@ -155,29 +155,29 @@ differences, finite volumes and a PINN, plus one problem each for RCWA and PEEC.
 
 <div class="grid cards tutorial-cards" markdown>
 
--   ![](solids/linear_elasticity_cantilever_card.png)
+-   ![](solids/crane_hook_3d_card.png)
 
-    **[Elastic cantilever](solids/linear-elasticity-cantilever.md)** · FEM
+    **[Crane hook](solids/crane-hook-3d.md)** · FEM
 
-    A vector field, a traction and a clamped root.
+    A 3-D hook loaded in its bend: von Mises stress against curved-beam theory.
 
--   ![](solids/elastodynamics_cantilever_2d_card.png)
+-   ![](solids/ringing_bridge_card.png)
 
-    **[Ringing cantilever](solids/elastodynamics-cantilever-2d.md)** · FEM
+    **[Ringing bridge](solids/ringing-bridge.md)** · FEM
 
-    Elastodynamics, second order in time, checked against the modal frequency.
+    An arch bridge meshed in gmsh and imported: its modes, and its ringing after a release.
 
 -   ![](solids/phase_field_fracture_2d_card.png)
 
     **[Brittle fracture](solids/phase-field-fracture-2d.md)** · FEM
 
-    A fourth-order phase field on the Morley element.
+    A notched plate with holes, pulled until the crack crosses it (fourth-order phase field).
 
 -   ![](solids/phase_field_fracture_sent_card.png)
 
     **[Phase-field fracture, SENT](solids/phase-field-fracture-sent.md)** · FEM
 
-    A notched specimen pulled to failure; the whole study as a term list.
+    A notched specimen pulled until the crack has crossed it; the whole study as a term list.
 
 </div>
 
@@ -214,6 +214,18 @@ differences, finite volumes and a PINN, plus one problem each for RCWA and PEEC.
     **[Cored transformer](waves-em/cored-transformer.md)** · PEEC
 
     An open secondary and a lossy magnetic core.
+
+-   ![](waves-em/halbach_magnets_card.png)
+
+    **[Halbach magnets](waves-em/halbach-magnets.md)** · FEM
+
+    A ring of permanent magnets: its field lines, and the bore field against the ideal Halbach cylinder.
+
+-   ![](waves-em/schrodinger_double_slit_card.png)
+
+    **[Schrödinger double slit](waves-em/schrodinger-double-slit.md)** · spectral
+
+    A wave packet through two slits: phase as hue, fringes spaced by λL/d.
 
 </div>
 
@@ -385,11 +397,11 @@ differences, finite volumes and a PINN, plus one problem each for RCWA and PEEC.
 
     A coefficient with its uncertainty.
 
--   ![](learning/flow_matching_ring_card.png)
+-   ![](learning/flow_matching_galaxy_card.png)
 
-    **[Flow matching](learning/flow-matching-ring.md)** · generative
+    **[Flow matching](learning/flow-matching-galaxy.md)** · generative
 
-    A generative model trained as one term and sampled as an ODE.
+    Gaussian noise flows into a two-arm spiral galaxy along a learned velocity field.
 
 </div>
 

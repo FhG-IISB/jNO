@@ -37,7 +37,7 @@ from a forward solve.
   <tr>
     <td align="center" width="33%"><a href="https://fhg-iisb.github.io/jNO/tutorials/fluids/rayleigh-benard-2d/"><img src="https://raw.githubusercontent.com/FhG-IISB/jNO/main/docs/tutorials/fluids/rayleigh_benard_2d.gif" alt="Rayleigh–Bénard convection"/></a><br/><sub>Rayleigh–Bénard convection</sub></td>
     <td align="center" width="33%"><a href="https://fhg-iisb.github.io/jNO/tutorials/multiphysics/droplet-coalescence-ale-2d/"><img src="https://raw.githubusercontent.com/FhG-IISB/jNO/main/docs/tutorials/multiphysics/droplet_coalescence_ale_2d.gif" alt="Droplets coalescing"/></a><br/><sub>Droplets coalescing</sub></td>
-    <td align="center" width="33%"><a href="https://fhg-iisb.github.io/jNO/tutorials/learning/flow-matching-ring/"><img src="https://raw.githubusercontent.com/FhG-IISB/jNO/main/docs/tutorials/learning/flow_matching_ring.gif" alt="Flow matching"/></a><br/><sub>Flow matching</sub></td>
+    <td align="center" width="33%"><a href="https://fhg-iisb.github.io/jNO/tutorials/learning/flow-matching-galaxy/"><img src="https://raw.githubusercontent.com/FhG-IISB/jNO/main/docs/tutorials/learning/flow_matching_galaxy.gif" alt="Flow matching"/></a><br/><sub>Flow matching</sub></td>
   </tr>
 </table>
 

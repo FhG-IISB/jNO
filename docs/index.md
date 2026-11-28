@@ -94,9 +94,9 @@ through the solve.
 
     **[Droplets coalescing](tutorials/multiphysics/droplet-coalescence-ale-2d.md)** · FEM
 
--   ![](tutorials/learning/flow_matching_ring_card.png)
+-   ![](tutorials/learning/flow_matching_galaxy_card.png)
 
-    **[Flow matching](tutorials/learning/flow-matching-ring.md)** · generative
+    **[Flow matching](tutorials/learning/flow-matching-galaxy.md)** · generative
 
 </div>
 
@@ -134,7 +134,7 @@ Maturity is stated per capability; each link goes to the page that documents it.
     | Operator learning (DeepONet, FNO, U-Net, PROSE via [foundax](https://github.com/FhG-IISB/foundax)) | [stable](tutorials/learning/operator-learning.md) | PDE-residual or data-driven |
     | Adaptive resampling (RAD, RARD, CR3, R3, pinnfluence) | [stable](ml/resampling.md) | |
     | Stochastic PDEs & noise nodes (gaussian / uniform / laplace) | [stable](tutorials/learning/fokker-planck-2d.md) | Fokker–Planck, stochastic forcing |
-    | Generative modelling (flow matching) | [beta](tutorials/learning/flow-matching-ring.md) | `Model.flow` marches a network as an ODE velocity; the training objective is one term. Heun fixed-step, no log-density |
+    | Generative modelling (flow matching) | [beta](tutorials/learning/flow-matching-galaxy.md) | `Model.flow` marches a network as an ODE velocity; the training objective is one term. Heun fixed-step, no log-density |
     | Bayesian PINNs (NUTS, HMC, MALA, SGLD, SGHMC, VI) | [stable](ml/bayesian.md) | `model.bayesian(kernel_factory)` mirrors `.optimizer()` — per-parameter, mixed freely |
     | Parameter-efficient fine-tuning (LoRA, DoRA, rsLoRA, PiSSA, VeRA, LoKr, OFT, IA3) | [stable](ml/lora.md) | Chain `.lora(...)` on any wrapped model |
     | Training explainability (gradient conflict, NTK, Hessian, loss landscape, input sensitivity) | [stable](ml/explainability.md) | |
