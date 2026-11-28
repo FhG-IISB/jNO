@@ -9,7 +9,9 @@ onto it* rather than by refining until the staircase stops mattering. This is th
 K. Jung and D.-N. Kim, *Density-based topology optimization using a deformable mesh*,
 Computers & Structures (2025), [doi:10.1016/j.compstruc.2025.107879](https://doi.org/10.1016/j.compstruc.2025.107879).
 
-![Top: the optimised physical density on the deformed mesh, a cantilever truss with thick well-defined members. Middle: the optimised mesh with interior nodes coloured by how far they moved, showing movement concentrated along the structural members. Bottom left: bar chart of compliance on its own mesh, the value expected on a clean mesh after correcting for discretisation, and the value actually measured. Bottom right: histogram of element densities, strongly bimodal at 0 and 1.](topology_optimisation_cantilever.png)
+![An animation over 400 iterations of the design forming: the physical density, black material on white, on the deforming mesh of a 60 by 30 cantilever clamped on the left with a downward load at the lower right. A uniform grey slab separates into a truss of thick members within about forty iterations and the members then sharpen.](topology_optimisation_cantilever.gif)
+
+The animation draws the **physical density** $\bar\rho$ (after the patch filter, below), one value per triangle, flat, on the triangles' current positions; black is material. The still frame at the end of the run (final design above, and a window on the root with the mesh the optimiser moved below) is [topology_optimisation_cantilever.png](topology_optimisation_cantilever.png).
 
 ## Three design variables, one optimiser
 
@@ -20,10 +22,11 @@ together by `jno.core`:
 
 ```python
 xm, ym, _ = d.variable("mv", where=interior, split=True)
-xm.trainable(name="mesh_x"), ym.trainable(name="mesh_y")
-_r, s = d.fem_symbols(space="P0", names=("r", "s"))
-rho = jno.np.parameter(s, name="rho")
-rho.optimizer(jno.optimizers.mma(move=0.15, lower=1e-3, upper=1.0))
+mesh_x, mesh_y = xm.trainable(name="mesh_x"), ym.trainable(name="mesh_y")  # before jno.fem(...)
+...
+rho = jno.np.parameter(d.unknown.scalar(space="P0", name="r").test(), name="rho").initialize(density)
+...
+rho.optimizer(jno.optimizers.mma(move=0.15, lower=1e-3, upper=1.0, move_gamma=0.9985, move_min=0.0075))
 ```
 
 `jno.optimizers.mma` is the Method of Moving Asymptotes (Svanberg 1987) — a *sentinel* optimiser,
@@ -46,8 +49,10 @@ nodal coordinates, which is exactly what makes them usable as constraints — an
 are written as the arithmetic they are:
 
 ```python
-g_ang = ((2*jnp.pi - d.cell_angles()) / (2*jnp.pi - THETA_MIN)).reshape(-1).pnorm(50.0, normalize=True)
-crux = jno.core([compliance, jno.le(volume, 1.0), jno.le(g_ang, 1.0), ...], domain=...)
+cellv, angles, rho_e = d.cell_volume(), d.cell_angles(), rho.reshape(-1)
+g_ang = ((2 * jnp.pi - angles) / (2 * jnp.pi - THETA_MIN)).reshape(-1).pnorm(PNORM, normalize=True)
+...
+terms += [jno.le(volume, 1.0), jno.le(g_ang, 1.0), jno.le(g_vmx, 1.0), jno.le(g_vmn, 1.0)]
 ```
 
 `jno.le` marks a constraint the optimiser **handles but does not add to the loss**. Without it every
@@ -66,9 +71,14 @@ dense element — and leaves everything else alone. It is **non-local**, so it c
 weak form, where the kernel sees one element at a time. It goes in as a reparameterisation:
 
 ```python
-patch = d.patch_filter()
-rho.constrain(lambda r: jnp.where(pmask, 1.0, patch(r)))   # physics sees the PHYSICAL density
+patch = d.patch_filter()  # eq. (17)-(19): no one-node connections, no lone dense elements
+physical = lambda r: jnp.where(loaded, 1.0, patch(r))
+...
+rho.constrain(physical)  # the physics sees the physical density
 ```
+
+(`loaded` marks the elements under the load, which stay solid: without them the optimiser empties the
+loaded elements and the compliance then measures that artefact rather than the structure.)
 
 **Perimeter control** is the feature-scale knob. $P$ sums the smoothed density jump across every
 interior edge (Haber, Jog & Bendsøe 1996); holding it under a target $P^\*$ forbids the optimiser
@@ -76,9 +86,12 @@ from buying stiffness with ever-finer members. It enters as an **interior penalt
 $R=-\beta\log(P^\*-P)$, not as a `jno.le` constraint:
 
 ```python
-terms.append(jno.fn(lambda rr, bb: bb[0] * rr, [rho.perimeter(zeta=0.1).log_barrier(PSTAR), beta_p]))
-callbacks.append(jno.optimizers.geometric_decay(beta_p, 0.997, start=BETA, minimum=BETA_MIN))
+perim = rho.perimeter(zeta=0.1)
+...
+terms = [compliance, (beta[0] * perim.log_barrier(PSTAR)).name("R")]
 ```
+
+with the weight `beta` decaying geometrically through a callback, `jno.optimizers.geometric_decay(beta, GAMMA, start=BETA, minimum=BETA_MIN)`.
 
 `log_barrier` extends the logarithm quadratically once $P$ comes within $\tau$ of the bound. This is
 not a detail: a plain `log(max(P* - P, eps))` is **constant** above the bound, so its gradient there
@@ -112,6 +125,8 @@ to trade against, and that trade is where the volume collapses:
 S = rho.curvature(zeta=0.1)
 terms.append(WEIGHT * S)          # weight in compliance units; see the scale note below
 ```
+
+(This one is a sketch, not part of the script: the script uses perimeter control only.)
 
 A weight needs a scale and the *design* cannot supply one, because at iteration 0 the density is
 uniform and the bending is exactly zero. Take it from the **mesh** instead — what a single flat cut
@@ -175,15 +190,25 @@ Compliance is the strain energy `C = a(u,u) = ∫ σ(u):ε(u) dΩ`, and it is wr
 the same bilinear form the weak statement is built from, integrated at the solution:
 
 ```python
-eps = lambda w: symgrad(w, [xi, yi])
-a   = lambda p, q: LAM*trace(p)*trace(q) + 2*MU*inner(p, q, n_contract=2)
-E   = lambda r: EMIN + r**penal_p * (E0 - EMIN)
+eps = lambda w: jno.np.symgrad(w, [x, y])
+a = lambda p, q: LAM * jno.np.trace(p) * jno.np.trace(q) + 2 * MU * jno.np.inner(p, q, n_contract=2)
+E = EMIN + rho**penal * (E0 - EMIN)  # SIMP
 
-fem        = jno.fem([E(rho) * a(eps(u), eps(phi)), ...])
-compliance = (E(rho) * a(eps(u), eps(u))).integrate(fem)
-rho_e      = rho.reshape(-1)                                 # (n_cells, 1) -> (n_cells,); see below
-volume     = (rho_e * cellv).sum / (VOLFRAC * cellv.sum)     # NOT an .integrate(fem) — see below
+fem = jno.fem(
+    [
+        E * a(eps(u), eps(v)),
+        u(xl, yl) - (0.0, 0.0),
+        jno.np.inner(jnp.array([0.0, 1.0 / SPAN]), v.bind(x=xt, y=yt)),
+    ],
+    quad_degree=2,
+)
+return rho, (E * a(eps(u), eps(u))).integrate(fem).name("C"), fem
 ```
+
+and, in the script's main body, `rho_e = rho.reshape(-1)` (`(n_cells, 1)` to `(n_cells,)`; see below) and
+`volume = (rho_e * cellv).sum / (VOLFRAC * cellv.sum)`, which is not an `.integrate(fem)` — see below. The
+problem is a function, `cantilever(d, density, penal, physical)`, so the optimisation and the reanalysis
+below solve literally the same weak form on different meshes.
 
 !!! warning "`reshape(-1)` is load-bearing, and omitting it fails silently"
     A P0 parameter evaluates to `(n_cells, 1)` while `cell_volume()` is `(n_cells,)`, so
@@ -223,7 +248,7 @@ connectivity — so a backend that caches its symbolic analysis pays only the nu
 re-factorisation:
 
 ```python
-C = (E(rho) * a(eps(u), eps(u))).integrate(fem, solver=jno.solve.lu(backend="pardiso"))
+C = (E * a(eps(u), eps(u))).integrate(fem, solver=jno.solve.lu(backend="pardiso"))
 ```
 
 Measured on the 3-D cantilever, per design iteration, against the default:
@@ -274,27 +299,34 @@ elements until they under-integrate strain energy, and **it cannot tell those ap
 The check is to transfer the converged density to a clean, undistorted mesh and re-solve:
 
 ```python
-rho_ref = d.transfer_cell_field(rho_f, d_ref, points=pts_f, outside=1e-3)   # points= -> deformed source
+d_ref = jno.shape.rect(0, 0, L, H, size=h / 2).domain()
+rho_ref = d.transfer_cell_field(rho_f, d_ref, points=pts_f, outside=1e-3)  # points= -> deformed source
 ```
 
-A raw gap is not by itself a distortion measurement — the reference mesh is finer, and a coarse mesh
+The clean problem is `cantilever(d_ref, ...)`, whose compliance is the strain-energy integral on the fine
+mesh. A raw gap is not by itself a distortion measurement — the reference mesh is finer, and a coarse mesh
 is over-stiff on its own. The script therefore also runs a **control** carrying no design and no
-distortion at all (uniform density on both meshes). Here that control shows only $+0.8\%$, so the
-reference mesh is genuinely converged and the excess is attributable to the moved nodes. Skipping this
-control is how a load-application bug or a plain refinement effect gets reported as a method result.
+distortion at all (the uniform density $0.4$ on the undeformed mesh and on the clean one). Here that
+control shows only $+0.3\%$, so the reference mesh is genuinely converged and the excess is attributable
+to the moved nodes. Skipping this control is how a load-application bug or a plain refinement effect gets
+reported as a method result.
 
-??? note "The reanalysis script that produces the numbers below"
-    Kept separate from the optimisation run because it is a *check on* the result, not part of
-    producing it. It is a **CLI tool**, not a runnable example — it takes the converged design and
+??? note "The standalone reanalysis script"
+    The optimisation script already ends with this check. The separate script below does it again on a
+    *saved* design, and adds one thing: the same comparison with the density thresholded at 0.5 into a
+    binary layout. It is a **CLI tool**, not a runnable example — it takes the converged design and
     re-solves it on a clean mesh:
 
     ```bash
-    python reanalysis.py --design <design>.npz [--h-fine 0.5] [--threshold 0.5]
+    python topology_optimisation_reanalysis.py --design <design>.npz [--h-design 0.5] [--h-fine 0.25] [--threshold 0.5]
     ```
 
-    !!! warning "The optimisation script above does not currently write that `.npz`"
-        So the two do not connect out of the box: you have to save `rho_f` yourself at the end of the
-        run before this script can consume it. The numbers in the table below were produced that way.
+    The optimisation script writes that `.npz` (`pts`, `cells`, `rho_e`: the final node positions, the
+    triangles and the physical density) next to its figure data when it is run with the environment
+    variable `JNO_FIGURE_DATA` set to a folder. On the design of the result below it gives, from the same
+    weak form as the run (clamped root, unit load over the tip): $C=79.5897$ on the design's own mesh,
+    $81.5348$ on the clean mesh of 66,626 elements ($+2.44\%$), and for the binary layout $76.91$ against
+    $79.21$ ($+2.98\%$). The first two are the numbers of the table below.
 
     ```python
     --8<-- "tutorials/inverse-design/topology_optimisation_reanalysis.py:code"
@@ -302,23 +334,32 @@ control is how a load-application bug or a plain refinement effect gets reported
 
 ## Result
 
-4,226 elements, 4,408 dofs, 400 iterations, ~3 min on CPU:
+16,828 elements, 17,190 dofs (mesh size $0.5$), 400 iterations, about 3.5 minutes on a CPU:
 
 | quantity | value |
 |---|---|
-| compliance, own deformed mesh | $78.41$ |
-| compliance, clean mesh (16,828 elements) | $82.43$ &nbsp; (raw gap $+5.1\%$) |
-| control, uniform density, no distortion | $661.28 \to 666.87$ &nbsp; ($+0.8\%$ discretisation) |
-| over-report attributable to the moved nodes | $+4.2\%$ &nbsp; (**but see below**) |
-| perimeter $P$ | $445.9$ against target $P^\*=650$ |
-| volume fraction / $M_{nd}$ / inverted elements | $0.4000$ / $0.062$ / $0$ |
+| compliance, own deformed mesh | $79.59$ |
+| compliance, clean mesh (66,626 elements) | $81.53$ &nbsp; (raw gap $+2.4\%$) |
+| control, uniform density, no distortion | $666.87 \to 668.70$ &nbsp; ($+0.3\%$ discretisation) |
+| over-report attributable to the moved nodes | $+2.2\%$ &nbsp; (**but see below**) |
+| perimeter $P$ | $531.0$ against target $P^\*=650$ |
+| volume fraction / $M_{nd}$ / inverted elements | $0.3998$ / $0.034$ / $0$ |
+
+The page used mesh size $1$ (4,226 elements) before. On this machine the rewritten script at that size
+reproduces the earlier script's numbers to every printed digit (compliance $77.8387$, clean mesh $81.8457$,
+control $661.2830\to666.8664$, over-report $+4.3\%$, $P=390.695$, $M_{nd}=0.0553$), so the new
+numbers are a finer mesh and not a different code path. The load patch keeps its height of 2 at the
+finer mesh; the other constants scale with the edge length as in the paper (node move bound $2h$,
+element-volume bounds in $h^2$).
 
 ### Which of these numbers are reproducible
 
 Not all of them, and the difference matters more than any single value. Four runs of this script —
 one before the objective was rewritten as an integral, two after, differing only in the Python
-and JAX build they ran on, and run D on a later jNO (parameters float64 since #123), which is the one
-in the table and the figure above:
+and JAX build they ran on, and run D on a later jNO (parameters float64 since #123). All four are at mesh
+size $1$ (4,226 elements), the mesh of the earlier version of this page; the run in the table above is at
+size $0.5$ and is a fifth sample of the same kind (compliance $79.59$ with a $0.5$ mesh, $P=531$,
+over-report $+2.2\%$):
 
 | | run A | run B | run C | run D |
 |---|---|---|---|---|
@@ -337,8 +378,8 @@ pushed out — so a change in the last bit of a floating-point operation flips t
 variable, and the trajectories separate from there into different local optima.
 
 (It is **not** the SIMP continuation, which would be the obvious suspect. Measured on this
-configuration: `penal` stays at $3.0$ and the continuation fires **zero** times in 400 iterations —
-see the note below.)
+configuration at mesh size $1$: `penal` stays at $3.0$ and the continuation fires **zero** times in 400
+iterations.)
 
 The practical consequence: quote the over-report as a range, "$+4$ to $+14\%$", and not to three figures, and
 treat a single run's perimeter as one sample rather than a measurement. ($C = f\cdot u$ and

@@ -19,91 +19,92 @@ import argparse
 import logging
 
 import jax
+import jax.numpy as jnp
+import numpy as np
+import scipy.sparse as sp
+import scipy.sparse.linalg as spla
+from matplotlib.tri import TrapezoidMapTriFinder, Triangulation
+
+import jno
 
 jax.config.update("jax_enable_x64", True)
-
-import jax.numpy as jnp  # noqa: E402
-import numpy as np  # noqa: E402
-from matplotlib.tri import TrapezoidMapTriFinder, Triangulation  # noqa: E402
-
-import jno  # noqa: E402
-
-inner, symgrad, trace = jno.np.inner, jno.np.symgrad, jno.np.trace
+run = jno.setup(__file__)
 
 p = argparse.ArgumentParser()
-p.add_argument("--design", required=True, help="path to the .npz design field to re-analyse")
-p.add_argument("--h-fine", type=float, default=0.5, help="reanalysis mesh size")
+p.add_argument("--design", required=True, help="path to the .npz design (pts, cells, rho_e) to re-analyse")
+p.add_argument("--h-design", type=float, default=0.5, help="edge length the design was optimised on")
+p.add_argument("--h-fine", type=float, default=0.25, help="reanalysis mesh size")
 p.add_argument("--threshold", type=float, default=0.5)
 args = p.parse_args()
 logging.disable(logging.INFO)
 
-L, H = 60.0, 30.0
-E0, EMIN, NU, VOLFRAC = 1.0, 1e-9, 0.3, 0.4
+L, H, SPAN = 60.0, 30.0, 2.0  # domain, and the height of the load patch at the lower right
+E0, EMIN, NU = 1.0, 1e-9, 0.3
 LAM, MU = E0 * NU / (1 - NU**2), E0 / (2 * (1 + NU))
 TOL = 1e-6 * L
+interior = lambda x, y: (x > TOL) & (x < L - TOL) & (y > TOL) & (y < H - TOL)
 
 
 def build(size, trainable=False):
-    """The SAME weak form as the optimisation run: clamped left, unit traction on the right."""
+    """The SAME weak form as the optimisation run: clamped root, unit load over the tip."""
     d = jno.shape.rect(0, 0, L, H, size=size).domain()
     if trainable:
-        xm, ym, _ = d.variable("mv", where=lambda x, y: (x > TOL) & (x < L - TOL) & (y > TOL) & (y < H - TOL), split=True)
+        xm, ym, _ = d.variable("mv", where=interior, split=True)
         xm.trainable(name="mesh_x"), ym.trainable(name="mesh_y")
-    u, phi = d.fem_symbols(value_shape=(2,))
-    _r, s = d.fem_symbols(space="P0", names=("r", "s"))
-    xi, yi, _ = d.variable("interior", split=True)
+    x, y, _ = d.variable("interior", split=True)
     xl, yl, _ = d.variable("left", split=True)
-    xr, yr, _ = d.variable("right", split=True)
-    rho = jno.np.parameter(s, name="rho")
+    xt, yt, _ = d.variable("tip", where=lambda x, y: (x > L - TOL) & (y < SPAN + TOL), split=True)
+    u = d.unknown.vector(2)
+    v = u.test()
+    rho = jno.np.parameter(d.unknown.scalar(space="P0", name="r").test(), name="rho")
     rho.dtype(jnp.float64)
-    eu, ep = symgrad(u, [xi, yi]), symgrad(phi, [xi, yi])
+    eps = lambda w: jno.np.symgrad(w, [x, y])
+    a = lambda p, q: LAM * jno.np.trace(p) * jno.np.trace(q) + 2 * MU * jno.np.inner(p, q, n_contract=2)
     fem = jno.fem(
         [
-            (EMIN + rho**3.0 * (E0 - EMIN)) * (LAM * trace(eu) * trace(ep) + 2 * MU * inner(eu, ep, n_contract=2)),
+            (EMIN + rho**3.0 * (E0 - EMIN)) * a(eps(u), eps(v)),
             u(xl, yl) - (0.0, 0.0),
-            -1.0 * inner(jnp.array([0.0, -1.0 / H]), phi.bind(x=xr, y=yr), n_contract=1),
+            jno.np.inner(jnp.array([0.0, 1.0 / SPAN]), v.bind(x=xt, y=yt)),
         ],
         quad_degree=2,
     )
     return d, fem
 
 
-def compliance(fem, args_dict):
-    """C = f . u, from the assembled system — no optimiser, no trace."""
-    a, b = fem.operator.evaluate(args_dict)
-    a_d = np.asarray(jnp.asarray(a.todense()), dtype=np.float64)
+def compliance(fem, values):
+    """C = f . u, from the assembled system for the given parameter values: no optimiser, no trace."""
+    A, b = fem.operator.evaluate(values)
     f = np.asarray(jnp.asarray(b).reshape(-1), dtype=np.float64)
-    u = np.linalg.solve(a_d, f)
-    return float(f @ u), u
+    i = np.asarray(A.indices)
+    K = sp.csr_matrix((np.asarray(A.data, dtype=np.float64), (i[:, 0], i[:, 1])), shape=(f.size, f.size))
+    return float(f @ spla.spsolve(K.tocsc(), f))
 
 
 z = np.load(args.design)
 pts_def, cells_def, rho_e = z["pts"], z["cells"], z["rho_e"]
 solid = rho_e > args.threshold
 binary = np.where(solid, 1.0, 1e-3)
-print(f"design: {cells_def.shape[0]} elements, {int(solid.sum())} solid ({solid.mean():.3f} by count), reported C = 77.974")
+print(f"design: {cells_def.shape[0]} elements, {int(solid.sum())} solid ({solid.mean():.3f} by count)")
 
-# --- 1. the design's own number, on its own deformed mesh, made BINARY --------------------------
-d_def, fem_def = build(1.0, trainable=True)
-specs = d_def._trainable_coords
-ids = np.asarray(specs[0]["ids"], dtype=int)
-coord_args = {sp["name"]: jnp.asarray(pts_def[ids, int(sp["axis"])]) for sp in specs}
-assert np.asarray(d_def._cells_p1()).shape == cells_def.shape, "mesh mismatch — regenerate"
+# --- 1. the design's own number, on its own deformed mesh, grey and made BINARY -----------------
+d_def, fem_def = build(args.h_design, trainable=True)
+ids = np.flatnonzero(interior(*np.asarray(d_def.mesh.points)[:, :2].T))  # the interior nodes, as .trainable() takes them
+coords = {"mesh_x": jnp.asarray(pts_def[ids, 0]), "mesh_y": jnp.asarray(pts_def[ids, 1])}
+assert np.asarray(d_def.mesh_connectivity["triangles"]).shape == cells_def.shape, "mesh mismatch: pass --h-design"
 
-c_grey, _ = compliance(fem_def, {"rho": jnp.asarray(rho_e), **coord_args})
-c_bin_def, _ = compliance(fem_def, {"rho": jnp.asarray(binary), **coord_args})
+c_grey = compliance(fem_def, {"rho": jnp.asarray(rho_e), **coords})
+c_bin_def = compliance(fem_def, {"rho": jnp.asarray(binary), **coords})
 print(f"on the deformed mesh:   grey C = {c_grey:.4f}   binary C = {c_bin_def:.4f}")
 
 # --- 2. the same layout on a fresh undistorted mesh ---------------------------------------------
 d_new, fem_new = build(args.h_fine)
-cells_new = np.asarray(d_new._cells_p1())
+cells_new = np.asarray(d_new.mesh_connectivity["triangles"])
 pts_new = np.asarray(d_new.mesh.points)[:, :2]
 cen_new = pts_new[cells_new].mean(axis=1)
 
 # Which deformed element does each new element's centroid fall in? Exact point-in-triangle via
 # matplotlib's trapezoid map; -1 means outside the deformed mesh (impossible here, same domain).
-finder = TrapezoidMapTriFinder(Triangulation(pts_def[:, 0], pts_def[:, 1], cells_def))
-owner = finder(cen_new[:, 0], cen_new[:, 1])
+owner = TrapezoidMapTriFinder(Triangulation(pts_def[:, 0], pts_def[:, 1], cells_def))(cen_new[:, 0], cen_new[:, 1])
 outside = int((owner < 0).sum())
 rho_new = np.where(owner >= 0, rho_e[np.maximum(owner, 0)], 1e-3)
 print(
@@ -111,9 +112,8 @@ print(
     f"solid fraction {float((rho_new > 0.5).mean()):.3f}"
 )
 
-c_re, _ = compliance(fem_new, {"rho": jnp.asarray(rho_new)})
-rho_new_bin = np.where(owner >= 0, binary[np.maximum(owner, 0)], 1e-3)
-c_re_bin, _ = compliance(fem_new, {"rho": jnp.asarray(rho_new_bin)})
+c_re = compliance(fem_new, {"rho": jnp.asarray(rho_new)})
+c_re_bin = compliance(fem_new, {"rho": jnp.asarray(np.where(owner >= 0, binary[np.maximum(owner, 0)], 1e-3))})
 
 # --- verdict ------------------------------------------------------------------------------------
 gap = 100.0 * (c_re - c_grey) / c_grey
