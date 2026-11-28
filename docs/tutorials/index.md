@@ -149,6 +149,12 @@ differences, finite volumes and a PINN, plus one problem each for RCWA and PEEC.
 
     Incompressible flow by finite volumes, against Ghia et al.
 
+-   ![](fluids/turbulence_2d_spectral_card.png)
+
+    **[2-D turbulence](fluids/turbulence-2d-spectral.md)** · spectral
+
+    Decaying turbulence at 384²: filaments cascade to small scales while vortices merge into large ones.
+
 </div>
 
 ## Solids and fracture
