@@ -55,7 +55,7 @@ stats = crux.solve(epochs=4000, points=512)
 
 That is the entire training objective. Note there is **no domain argument** — the loss collocates nothing, it is a fit over a dataset.
 
-`points=512` mini-batches the **collocation-point axis**. A `from_array` dataset has exactly one sample, so `batchsize` has nothing to draw from here; `points=` is the axis that exists. See [`batchsize` and `points`](../../reference/api.md#mini-batching-batchsize-and-points-are-different-axes).
+`points=512` mini-batches the **collocation-point axis**. A `from_array` dataset has exactly one sample, so `batchsize` has nothing to draw from here; `points=` is the axis that exists. See [`batchsize` and `points`](../../ml/running.md#mini-batching-batchsize-and-points-are-different-axes).
 
 ## Step 4: Sample by marching the ODE
 

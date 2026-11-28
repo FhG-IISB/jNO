@@ -98,7 +98,7 @@ plugins:
         operators/numpy-reference.md: guide/numpy-reference.md
         peec.md: methods/peec.md
         rcwa.md: methods/rcwa.md
-        solvers.md: methods/solvers.md
+        solvers.md: methods/solvers/index.md
         spectral.md: methods/spectral.md
         training/bayesian.md: ml/bayesian.md
         training/evaluation.md: ml/evaluation.md
@@ -313,7 +313,10 @@ nav:
       - Boundary conditions: methods/fem/boundary-conditions.md
       - One-dimensional problems: methods/fem/one-dimensional.md
       - Element families: methods/fem/elements.md
-      - Geometry, regions and moving meshes: methods/fem/geometry.md
+      - Geometry: methods/fem/geometry.md
+      - Moving meshes: methods/fem/moving-meshes.md
+      - Regions and materials: methods/fem/regions-and-materials.md
+      - Axisymmetric, radiation, nonlocal: methods/fem/axisymmetric-radiation-nonlocal.md
       - Differentiable solve and inverse: methods/fem/inverse.md
       - Vector, coupled and nonlinear: methods/fem/formulations.md
       - Limits and build time: methods/fem/limitations.md
@@ -323,7 +326,16 @@ nav:
     - RCWA: methods/rcwa.md
     - PEEC: methods/peec.md
     - Coupling problems on their own meshes: methods/coupling.md
-    - Solvers and preconditioners: methods/solvers.md
+    - Solvers and preconditioners:
+      - methods/solvers/index.md
+      - Linear solvers: methods/solvers/linear.md
+      - Preconditioners: methods/solvers/preconditioners.md
+      - FSAI, coarse spaces, Schwarz: methods/solvers/coarse-and-schwarz.md
+      - Nonlinear drivers: methods/solvers/nonlinear.md
+      - Transient problems: methods/solvers/transient.md
+      - Eigenproblems: methods/solvers/eigenproblems.md
+      - Performance: methods/solvers/performance.md
+      - Writing your own and diagnostics: methods/solvers/diagnostics.md
     - Domain decomposition: methods/domain-decomposition.md
     - Inverse problems: methods/inverse-problems.md
   - Machine learning:

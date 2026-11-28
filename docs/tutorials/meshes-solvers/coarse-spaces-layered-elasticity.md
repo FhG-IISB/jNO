@@ -66,7 +66,7 @@ both materials. Without a coarse space the iterations grow steadily with the num
 (dashed). The rigid-body modes flatten that growth for both materials (solid), but the high-contrast
 curve sits well above the homogeneous one. With GenEO (dotted, squares) the two materials lie on one curve.
 
-See [Coarse spaces and deflation](../../methods/solvers.md#coarse-spaces-and-deflation-jnoprecondcoarse) for
+See [Coarse spaces and deflation](../../methods/solvers/coarse-and-schwarz.md#coarse-spaces-and-deflation-jnoprecondcoarse) for
 every form a space can take and every way to combine `coarse` with another preconditioner.
 
 ## Full script

@@ -347,7 +347,7 @@ path is unaffected.
     vector Maxwell the cylindrical curl's own `1/r` terms plus the meridional/azimuthal decoupling.
 
     For **elasticity and flow** the extra terms are short, and the recipe is written out and verified in
-    [*The vector recipe*](geometry.md#the-vector-recipe-written-out): add `ε_θθ = u_r/r` to the strains
+    [*The vector recipe*](axisymmetric-radiation-nonlocal.md#the-vector-recipe-written-out): add `ε_θθ = u_r/r` to the strains
     and to the trace (so `div u = ∂ᵣu_r + u_r/r + ∂zu_z`). It reproduces the Lamé thick-walled cylinder
     to under 1 % and Poiseuille pipe flow to machine precision; dropping the hoop term is over 10 % wrong
     and raises nothing (`tests/test_fem_axisymmetric_vector.py`). **Vector Maxwell** is the case with no
@@ -356,7 +356,7 @@ path is unaffected.
     assembler cannot distinguish from a legitimate radial coefficient, so **nothing raises**.
 
     Use a full 3-D mesh for vector Maxwell, or write the cylindrical operator out yourself. See
-    [*Axisymmetric (bodies of revolution)*](geometry.md#axisymmetric-bodies-of-revolution).
+    [*Axisymmetric (bodies of revolution)*](axisymmetric-radiation-nonlocal.md#axisymmetric-bodies-of-revolution).
 
 ---
 

@@ -16,7 +16,7 @@ Returns a `statistics` object with `.plot()` and loss arrays.
 `batchsize` and `points` cut different axes and compose freely: `batchsize` draws stacked samples (the
 `B` of `n * domain`), `points` draws collocation points or dataset rows. A single domain or a dataset
 from `jno.domain.from_array` has one sample, so `points=` is the one that mini-batches it. See
-[Mini-batching](../reference/api.md#mini-batching-batchsize-and-points-are-different-axes).
+[Mini-batching](#mini-batching-batchsize-and-points-are-different-axes).
 
 ### How often it prints — `log=`
 
@@ -30,7 +30,7 @@ crux.solve(50_000, log=1000)
 
 A solve inside the loss (`expr.integrate(fem)`, a `fem.solve()` node) prints nothing of its own unless it
 is given `log=` itself; its lines then come before the training line of the same epoch. See
-[Watching a solve while it runs](../methods/solvers.md#watching-a-solve-while-it-runs-log).
+[Watching a solve while it runs](../methods/solvers/diagnostics.md#watching-a-solve-while-it-runs-log).
 
 ### Memory Optimisations
 
@@ -119,3 +119,37 @@ from soap_jax import soap
 u_net.optimizer(soap(1)).scale(lrs(1e-5))
 crux.solve(500).plot("phase3.png")
 ```
+
+## Mini-batching — `batchsize` and `points` are different axes
+
+A context tag is one `(B, [T,] N, D)` array. The two mini-batch arguments cut it along different
+axes and compose freely:
+
+| | draws along | built by | typical use |
+|---|---|---|---|
+| `batchsize` | the **sample** axis `B` | `n * domain` | many realisations of a parametric problem |
+| `points` | the **point** axis `N` | the collocation points / a dataset's rows | a large point cloud or dataset |
+
+```python
+crux.solve(epochs=4000, points=1024)              # 1024 of the N points per step
+crux.solve(epochs=4000, batchsize=8, points=1024) # both, independently
+```
+
+A dataset attached with `jno.domain.from_array` has exactly one sample, `B = 1`, so `batchsize`
+has nothing to draw from there — that is what `points=` is for. Asking for `batchsize > B`
+**raises** and names `points=` as the alternative; it used to sample with replacement and evaluate
+duplicate copies of the same full point set, returning the full-batch loss at `batchsize` times the
+cost with nothing said.
+
+Two properties worth relying on:
+
+- **Tags stay aligned.** Index sets are keyed on the point *count*, not the tag, so any two tags of
+  equal length are sliced identically. An input field and its target cannot drift apart — a failure
+  that would otherwise produce a wrong number while every shape still matched.
+- **`points` is refused, loudly, when a constraint needs the whole point set** — a finite-difference
+  derivative reads a node's neighbours and a FEM assembly integrates over cells. Dropping points
+  there would return a plausible wrong answer rather than raise.
+
+`jno.noise.*` follows the sub-sampled count automatically, and `offload_data` /
+`accumulation_steps` count `points` as sub-sampling, so neither is silently disabled when it is the
+point axis being split.

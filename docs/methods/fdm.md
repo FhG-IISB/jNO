@@ -599,7 +599,7 @@ ran but came back 4.8e-3 off a converged reference, where Crank–Nicolson at th
 
 `fdm.solve(log=True)` prints each Newton step and each time step while the solve runs (`log=N`: every
 `N`-th, and the last), as `fem.solve` does — see
-[Watching a solve while it runs](solvers.md#watching-a-solve-while-it-runs-log).
+[Watching a solve while it runs](solvers/diagnostics.md#watching-a-solve-while-it-runs-log).
 
 ## Solver slots — `linear=` and `precond=`
 
@@ -612,7 +612,7 @@ sol = jno.fdm([...]).solve(linear=jno.solve.gmres(), precond=jno.precond.gmg()) 
 sol = jno.fdm([...]).solve(linear=jno.solve.cg(), precond=jno.precond.schwarz())   # domain decomposition
 ```
 
-[`jno.precond.schwarz()`](solvers.md#overlapping-schwarz-jnoprecondschwarz) needs METIS
+[`jno.precond.schwarz()`](solvers/coarse-and-schwarz.md#overlapping-schwarz-jnoprecondschwarz) needs METIS
 (`pip install "jax-numerical-operators[fdm]"`). A coarse space written as formulas
 (`schwarz(coarse=[(1, 0), (0, 1), (-y, x)])`) is placed by FDM's layout, one DOF block per component.
 

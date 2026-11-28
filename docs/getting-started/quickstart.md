@@ -139,5 +139,5 @@ objective to recover a coefficient or a shape; see [Concepts](concepts.md#compos
 - **Model controls** — freeze, mask, LoRA, dtype, tuning: [Operations → Part B](../guide/operations.md#part-b-operations-that-require-trainable-parameters).
 - **Numerical methods** — assemble and solve a weak form or a stencil:
   [FEM](../methods/fem/index.md), [FDM](../methods/fdm.md), [RCWA](../methods/rcwa.md), and
-  [solvers & preconditioners](../methods/solvers.md).
+  [solvers & preconditioners](../methods/solvers/index.md).
 - **Tutorials** — worked end-to-end examples (PINN, operator learning, FEM, Bayesian): [Tutorials](../tutorials/first-steps/laplace-1d.md).

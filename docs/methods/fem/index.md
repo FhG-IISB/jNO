@@ -367,4 +367,4 @@ form (a first-order nonlinear transient takes it — see
 | [Limits & build time](limitations.md) | Known limitations and what compilation costs |
 
 Choosing a linear or nonlinear solver is shared with `jno.fdm` and lives on its own page:
-**[Solvers & preconditioners](../solvers.md)**.
+**[Solvers & preconditioners](../solvers/index.md)**.
