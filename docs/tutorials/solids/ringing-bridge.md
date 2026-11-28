@@ -12,9 +12,10 @@ at the first eigenfrequency.
 
 $$\rho\,u_{tt} = \nabla\!\cdot\sigma(u),\qquad \sigma(u)=\lambda(\nabla\!\cdot u)\,I + 2\mu\,\varepsilon(u).$$
 
-![An arch bridge outline: a deck on top of an arch ring with columns and open spandrels, clamped at the abutments, drawn deformed in its ringing and coloured by the displacement magnitude in viridis. The animation shows about twelve periods of the ringing at 18 Hz: the deck slides to and fro along its length while the columns and end walls bend.](ringing_bridge.gif)
+![An arch bridge outline: a deck on top of an arch ring with columns and open spandrels, clamped at the abutments, drawn deformed in its ringing and coloured by the displacement magnitude in viridis. The animation shows the first three periods of the ringing at 18 Hz, slowed down: the deck slides to and fro along its length while the columns and end walls bend.](ringing_bridge.gif)
 
-The animation is every seventh step of the march (100 frames of the 700 steps, 0.7 s). The bridge is drawn
+The animation shows the first three periods (0.17 s of the 0.7 s march, every second step), slowed
+down so that one period lasts about two seconds. The bridge is drawn
 deformed with the displacement **multiplied by 2500** (the largest real displacement is 0.2 mm, so the drawing
 shows up to 0.5 m); the colour is the displacement magnitude $|u|$, and the thin grey line is the undeformed
 outline. The units are kN, m and s (so the density is in t/m³); the material is concrete ($E=30$ GPa,

@@ -2,8 +2,8 @@
 
 The bridge is drawn deformed by the computed displacement times SCALE (named on the page) on the exact mesh
 vertices, coloured by the displacement magnitude |u| (viridis, one range for every frame); the thin grey
-line is the undeformed outline (the boundary edges of the mesh). The animation is every STRIDE-th step of the
-march. The still shows the four lowest modes, each drawn at its own scale (written in the panel).
+line is the undeformed outline (the boundary edges of the mesh). The animation shows the first three periods
+of the ringing, slowed down (28 frames per period, 15 frames per second). The still shows the four lowest modes, each drawn at its own scale (written in the panel).
 
     python ringing_bridge.py DATA.npz OUT_DIR [--gif]
 """
@@ -18,7 +18,7 @@ import style as fs
 from matplotlib.collections import LineCollection
 
 SCALE = 2500.0  # displacement exaggeration of the animation, written on the page
-STRIDE = 7
+PERIODS, PER_PERIOD, FPS = 3, 28, 15  # the animation: the first three periods, slowly (about 2 s each)
 
 data, out, make_gif = np.load(sys.argv[1]), Path(sys.argv[2]), "--gif" in sys.argv
 fs.apply()
@@ -60,13 +60,16 @@ ax.set_aspect("auto")
 fs.save_card(fig, out / "ringing_bridge_card.png")
 
 if make_gif:
-    gif = fs.Gif(fps=24, dpi=100)
+    gif = fs.Gif(fps=FPS, dpi=100)
+    dt = float(t[1] - t[0])
+    n_show = int(round(PERIODS / (float(freq[0]) * dt)))  # steps in the first PERIODS periods
+    stride = max(1, round(n_show / (PERIODS * PER_PERIOD)))
     fig, ax = plt.subplots(figsize=(6.4, 3.2))
-    for k in range(0, len(t), STRIDE):
+    for k in range(0, min(n_show + 1, len(t)), stride):
         ax.clear()
         for a in fig.axes[1:]:
             a.remove()
         draw(ax, D[k], SCALE, umax)
         fs.label(ax, f"|u|,  t = {1000 * t[k]:.0f} ms  (shape $\\times${SCALE:g})")
         gif.add(fig)
-    gif.save(out / "ringing_bridge.gif", hold_last=1 / 24, colors=255)
+    gif.save(out / "ringing_bridge.gif", hold_last=1 / FPS, colors=255)
