@@ -1,3 +1,6 @@
+import os
+from pathlib import Path
+
 # --8<-- [start:code]
 """The lid-driven cavity at Re = 100: incompressible Navier-Stokes as a saddle pair.
 
@@ -11,35 +14,26 @@ import jax
 
 jax.config.update("jax_enable_x64", True)
 
-import numpy as np  # noqa: E402
+import numpy as np
 
-import jno  # noqa: E402
-import jno.jnp_ops as jnn  # noqa: E402
+import jno
 
-N, NU = 32, 0.01
+run = jno.setup(__file__)
+
+N, NU = 64, 0.01
 d = jno.shape.rect(0.0, 0.0, 1.0, 1.0).structured(n=N).quad().domain()
-d.tag("lid", lambda x, y: y > 1 - 1e-9)
-d.tag("wall", lambda x, y: (y < 1e-9) | (x < 1e-9) | (x > 1 - 1e-9))
 d.point_region("ppin", (0.0, 0.0))  # the pressure gauge
 x, y, _ = d.variable("interior", split=True)
-xl, yl, _ = d.variable("lid", split=True)
-xw, yw, _ = d.variable("wall", split=True)
-xp, yp, _ = d.variable("ppin", split=True)
+lid = d.variable("top", split=True)
+walls = [d.variable(side, split=True) for side in ("bottom", "left", "right")]
+pin = d.variable("ppin", split=True)
 
 U, P = d.unknown.vector(2), d.unknown()
 Ui, pi = U.bind(x=x, y=y), P.bind(x=x, y=y)
 u, v = Ui[0], Ui[1]
 s = jno.fv()
-momentum = (u * Ui).d(x, scheme=s) + (v * Ui).d(y, scheme=s) - NU * (Ui.xx + Ui.yy) + jnn.stack([pi.x, pi.y], axis=-1)
-prob = jno.fvm(
-    [
-        momentum,
-        Ui[0].x + Ui[1].y,
-        U(xl, yl) - jnn.stack([1.0 + 0.0 * xl, 0.0 * xl], axis=-1),
-        U(xw, yw) - 0.0,
-        P(xp, yp) - 0.0,
-    ]
-)
+momentum = (u * Ui).d(x, scheme=s) + (v * Ui).d(y, scheme=s) - NU * (Ui.xx + Ui.yy) + jno.np.stack([pi.x, pi.y], axis=-1)
+prob = jno.fvm([momentum, u.x + v.y, U(*lid) - (1.0, 0.0), *[U(*w) - 0.0 for w in walls], P(*pin) - 0.0])
 sol = np.asarray(prob.solve())
 
 ghia_y = np.array(
@@ -72,3 +66,7 @@ err = np.abs(np.interp(ghia_y, ys, us) - ghia_u).max()
 print(f"centre-line u: max |u - Ghia| = {err:.2e};  min u = {us.min():.4f} (Ghia -0.2109)")
 assert err < 6e-3
 # --8<-- [end:code]
+
+# ---- data for the figures (tools/tutorial_figures/lid_driven_cavity_fvm.py), only when asked ----
+if out := os.environ.get("JNO_FIGURE_DATA"):
+    np.savez_compressed(Path(out) / "lid_driven_cavity_fvm.npz", centroids=c[:, :2], u=sol[0], v=sol[1], n=N)

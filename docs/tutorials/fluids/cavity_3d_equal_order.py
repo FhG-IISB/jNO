@@ -1,3 +1,7 @@
+import os
+import time
+from pathlib import Path
+
 # --8<-- [start:code]
 """**Equal-order flow in 3-D** -- where the stabilised pair actually pays for itself.
 
@@ -26,20 +30,15 @@ the P2 velocity space and the two solutions can be compared where they both live
 interpolation in the comparison itself.
 """
 
-import os
-import time
-
-os.environ.setdefault("XLA_PYTHON_CLIENT_MEM_FRACTION", "0.6")
-
 import jax
 
 jax.config.update("jax_enable_x64", True)
 
-import numpy as np  # noqa: E402
+import numpy as np
 
-import jno  # noqa: E402
+import jno
 
-inner, grad, trace, lap = jno.np.inner, jno.np.grad, jno.np.trace, jno.np.laplacian
+run = jno.setup(__file__)
 
 N = 6  # structured n x n x n cube; both discretisations must fit a direct solve together
 C_I = 36.0
@@ -48,51 +47,41 @@ RE_LADDER = [5.0, 10.0, 25.0, 50.0, 100.0]
 
 def cavity3d(n=N, order=1, stabilised=True):
     d = jno.shape.box(0, 0, 0, 1, 1, 1).structured(n=n).domain()
-    d.tag("lid", lambda x, y, z: z > 1 - 1e-9)
-    d.tag("wall", lambda x, y, z: (z < 1e-9) | (x < 1e-9) | (x > 1 - 1e-9) | (y < 1e-9) | (y > 1 - 1e-9))
-    d.point_region("ppin", (0.0, 0.0, 0.0))
+    x, y, z = d.variable("interior", split=True)[:3]
+    top = d.variable("top", split=True)[:3]
+    walls = [d.variable(side, split=True)[:3] for side in ("bottom", "left", "right", "front", "back")]
 
     nu = jno.np.parameter((1,), name="nu")
-    u, v = d.fem_symbols(value_shape=(3,), names=("u", "v"), order=order)
-    p, q = d.fem_symbols(names=("p", "q"), order=1)
-    xi, yi, zi = d.variable("interior", split=True)[:3]
-    xl, yl, zl = d.variable("lid", split=True)[:3]
-    xw, yw, zw = d.variable("wall", split=True)[:3]
-    xn, yn, zn = d.variable("ppin", split=True)[:3]
-    ax = [xi, yi, zi]
+    u = d.unknown.vector(3, order=order)
+    p = d.unknown.scalar(name="p")
+    v, q = u.test(), p.test()
 
-    ub, vv = u.bind(x=xi, y=yi, z=zi), v.bind(x=xi, y=yi, z=zi)
-    gu, gv = grad(u, ax), grad(v, ax)
-    gp, gq = grad(p, ax), grad(q, ax)
-    pp, qq = p.bind(x=xi, y=yi, z=zi), q.bind(x=xi, y=yi, z=zi)
+    grad = lambda w: jno.np.jacobian(w, [x, y, z])
+    div = lambda w: jno.np.trace(grad(w))
+    dot, ddot = jno.np.inner, lambda a, b: jno.np.inner(a, b, n_contract=2)
+    adv = lambda w, b: dot(grad(w), b)  # (b . grad) w
 
-    div = lambda gw: trace(gw)  # noqa: E731
-    adv = lambda gw, w: inner(gw, w, n_contract=1)  # noqa: E731
-
-    momentum = inner(adv(gu, ub), vv, n_contract=1) + nu * inner(gu, gv, n_contract=2) - pp * div(gv)
-    continuity = -qq * div(gu)
+    momentum = dot(adv(u, u), v) + nu * ddot(grad(u), grad(v)) - p * div(v)
+    continuity = -q * div(u)
 
     if stabilised:
-        G = d.cell_metric  # (3, 3) per quadrature point in 3-D -- the symbol is dimension-generic
-        gG = lambda a: inner(a, inner(G, a, n_contract=1), n_contract=1)  # noqa: E731
-        tau = jno.lag((gG(ub) + C_I * nu**2 * inner(G, G, n_contract=2)) ** -0.5)
-        r_m = adv(gu, ub) - nu * lap(u, ax) + gp  # the VECTOR Laplacian, in 3-D
-        momentum = momentum + tau * inner(adv(gv, ub), r_m, n_contract=1)  # SUPG (+)
-        continuity = continuity - tau * inner(gq, r_m, n_contract=1)  # PSPG (-)
+        G = d.cell_metric  # (3, 3) per quadrature point in 3-D: the symbol is dimension-generic
+        tau = jno.lag((dot(u, dot(G, u)) + C_I * nu**2 * ddot(G, G)) ** -0.5)
+        r_m = adv(u, u) - nu * jno.np.laplacian(u, [x, y, z]) + grad(p)  # the VECTOR Laplacian, in 3-D
+        momentum = momentum + tau * dot(adv(v, u), r_m)  # SUPG (+)
+        continuity = continuity - tau * dot(grad(q), r_m)  # PSPG (-)
 
     # A lid driven in x, tapered to zero on all four top edges so the corners carry no singularity.
-    lid = 16.0 * xl**2 * (1 - xl) ** 2 * 16.0 * yl**2 * (1 - yl) ** 2
+    lid = 16.0 * top[0] ** 2 * (1 - top[0]) ** 2 * 16.0 * top[1] ** 2 * (1 - top[1]) ** 2
     return d, jno.fem(
         [
             momentum,
             continuity,
-            u(xl, yl, zl)[0] - lid,
-            u(xl, yl, zl)[1] - 0.0,
-            u(xl, yl, zl)[2] - 0.0,
-            u(xw, yw, zw)[0] - 0.0,
-            u(xw, yw, zw)[1] - 0.0,
-            u(xw, yw, zw)[2] - 0.0,
-            p(xn, yn, zn) - 0.0,
+            u(*top)[0] - lid,
+            u(*top)[1] - 0.0,
+            u(*top)[2] - 0.0,
+            *[u(*w) - 0.0 for w in walls],
+            p.pin(),
         ]
     )
 
@@ -116,8 +105,7 @@ def centreline(fem, sol, tol=1e-9):
     return pts[on, 2][order], uv[on, 0][order]
 
 
-print(f"\n3-D lid-driven cavity, {N}x{N}x{N} structured tets, Re = {RE_LADDER[-1]:.0f}")
-print("=" * 66)
+print(f"3-D lid-driven cavity, {N}x{N}x{N} structured tets, Re = {RE_LADDER[-1]:.0f}")
 
 runs = {}
 for label, order, stab in (("stabilised P1/P1", 1, True), ("Taylor-Hood P2/P1", 2, False)):
@@ -147,3 +135,18 @@ print(
 assert err < 0.15 * span, f"equal-order disagrees with the stable pair by {err:.3f} ({100 * err / span:.0f}%)"
 print("\nEqual-order tracks the stable pair in 3-D, at a fifth of the degrees of freedom.")
 # --8<-- [end:code]
+
+# ---- data for the figures (tools/tutorial_figures/cavity_3d_equal_order.py), only when asked ----
+# The head-to-head above stays at N = 6; the figure is the stabilised pair on a finer cube.
+if out := os.environ.get("JNO_FIGURE_DATA"):
+    NFIG = int(os.environ.get("NFIG", 20))
+    t0 = time.time()
+    fem = cavity3d(n=NFIG)[1]
+    sol = climb(fem)
+    pts = np.asarray(fem.points)
+    uv = sol[fem.offsets[0] : fem.offsets[1]].reshape(len(pts), 3)
+    i = np.rint(pts * NFIG).astype(int)  # the structured lattice: node (ix, iy, iz)
+    field = np.zeros((NFIG + 1,) * 3 + (3,))  # indexed [ix, iy, iz]
+    field[i[:, 0], i[:, 1], i[:, 2]] = uv
+    print(f"figure run: {NFIG}^3 cube, {fem.dofs} dofs, {time.time() - t0:.0f} s")
+    np.savez_compressed(Path(out) / "cavity_3d_equal_order.npz", u=field.astype(np.float32), n=NFIG, re=RE_LADDER[-1])

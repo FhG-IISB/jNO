@@ -7,8 +7,12 @@ In 2-D, Taylor–Hood costs about **2.9×** the DOFs of stabilised P1/P1 — rea
 equal-order stops being a nicety.
 
 The formulation is the [2-D one](navier-stokes-stabilised-2d.md) with a longer coordinate list:
-`value_shape=(3,)`, `ax = [xi, yi, zi]`, and `dom.cell_metric` returning a 3×3 tensor instead of 2×2.
-Nothing about SUPG/PSPG is dimension-specific.
+`d.unknown.vector(3)`, `jno.np.jacobian(w, [x, y, z])`, and `d.cell_metric` returning a 3×3 tensor
+instead of 2×2. Nothing about SUPG/PSPG is dimension-specific.
+
+![Speed in the 3-D lid-driven cavity at Re = 100 on two planes through the unit cube, in viridis from dark purple at rest to yellow under the lid, with white in-plane streamlines: on the plane y = 1/2 (left) one large clockwise vortex under the moving lid, on the plane z = 3/4 (right) the flow turning around in the horizontal plane.](cavity_3d_equal_order.png)
+
+The figure is the stabilised P1/P1 solution on a finer $20^3$ cube than the head-to-head below (37,044 DOFs, solved in 213 s on the CPU). It draws the nodal speed $|\mathbf u|$ on two planes of the cube, as the linear field it is; the streamlines follow the in-plane velocity components, interpolated bilinearly between nodes (a derived quantity). The lid moves in $+x$, tapered to zero on its edges.
 
 ## The resource wall is the point
 
@@ -32,8 +36,10 @@ of *both* velocity spaces and the comparison needs no interpolation of the thing
 
 | | DOFs | solve |
 |---|---|---|
-| stabilised P1/P1 | 1,372 | 3.4 s |
-| Taylor–Hood P2/P1 | 6,934 | 8.2 s |
+| stabilised P1/P1 | 1,372 | 5.8 s |
+| Taylor–Hood P2/P1 | 6,934 | 10.2 s |
+
+(CPU, direct solve, the whole Reynolds continuation.)
 
 Centreline `u_x`: **max deviation 0.036, i.e. 3.3 %** of the profile range, at a fifth of the DOFs.
 

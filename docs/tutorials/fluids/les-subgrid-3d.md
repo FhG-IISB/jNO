@@ -16,6 +16,10 @@ coefficient. Three of them:
 All three are written through **second invariants** — $\mathrm{tr}(\cdot)$ and $\mathrm{tr}(\cdot^2)$ —
 rather than by naming tensor components, so one spelling serves 2-D and 3-D.
 
+![The eddy viscosity of three subgrid models on the plane y = 1/2 of the lid-driven cavity at Re = 100, in plasma from dark blue (zero) to yellow (0.12 of the molecular viscosity) on one common scale. Smagorinsky is largest in a band under the moving lid at the top; Vreman and WALE are smaller and sit in a patch where the flow turns.](les_subgrid_3d.png)
+
+The figure draws the nodal eddy viscosity $\nu_t/\nu$ that the solve projects, as the linear field it is, for the cavity on a finer $16^3$ cube than the tables below, which stay at $6^3$ (the cost of the run is three more solves of about $24{,}000$ unknowns).
+
 ## The property that separates them
 
 A subgrid model exists to represent turbulence. In **simple shear**, $\mathbf u = (z,0,0)$, there is
@@ -29,9 +33,9 @@ Measured on a **solved** plane Couette flow (not a prescribed gradient), 6×6×6
 | model | $\max \nu_t/\nu$ | |
 |---|---|---|
 | no model | 0 | |
-| **Vreman** | **1.13 × 10⁻⁶** | vanishes (cancellation floor) |
-| **WALE** | **1.99 × 10⁻¹⁹** | vanishes |
-| Smagorinsky | **8.03 × 10⁻²** | **70,890× Vreman's** |
+| **Vreman** | **7.0 × 10⁻¹⁵** | vanishes (cancellation floor) |
+| **WALE** | **0** | vanishes |
+| Smagorinsky | **8.03 × 10⁻²** | **10¹³× Vreman's** |
 
 ## …but they are not inert
 
@@ -57,8 +61,8 @@ matters.
     a Carman–Kozeny mushy-zone drag needs.
 
     ```python
-    nu_t   = jno.lag(eddy_viscosity(model, grad(u, ax), d.cell_size))
-    momentum = inner(adv(gu, ub), vv, 1) + (nu + nu_t) * inner(gu, gv, 2) - pp * div(gv)
+    nu_t = jno.lag(eddy_viscosity(model, grad(u), d.cell_size))
+    momentum = dot(adv(u, u), v) + (NU + nu_t) * ddot(grad(u), grad(v)) - p * div(v)
     ```
 
 !!! danger "The invariants must be clamped"
@@ -68,11 +72,11 @@ matters.
     below zero is not a small error — `sqrt` and `**1.5` return **NaN**.
 
     ```python
-    clamp = lambda z: where(z > 0.0, z, 0.0)     # part of the model, not a tidy-up
+    clamp = lambda z: jno.np.where(z > 0.0, z, 0.0)     # part of the model, not a tidy-up
     ```
 
     It is also why the first table is judged *relative* to Smagorinsky rather than against an absolute
-    floor: Vreman's $1.1\times10^{-6}$ **is** its zero.
+    floor: Vreman's $7\times10^{-15}$ **is** its zero.
 
 ## Scope — what this is not
 
@@ -87,5 +91,5 @@ periodic *vector* field, which jNO has no test for today.
 ??? example "The whole script, as it runs in the tests"
 
     ```python
-    --8<-- "tutorials/fluids/les_subgrid_3d.py"
+    --8<-- "tutorials/fluids/les_subgrid_3d.py:code"
     ```

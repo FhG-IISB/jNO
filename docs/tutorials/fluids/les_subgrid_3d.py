@@ -1,3 +1,7 @@
+import os
+from pathlib import Path
+
+# --8<-- [start:code]
 """An LES subgrid eddy viscosity, inside a real 3-D solve.
 
 A subgrid model adds ``nu_t(grad u)`` to the molecular viscosity. It needs no library API: the filter
@@ -26,230 +30,129 @@ inside a Newton solve. It is **not validated LES** -- that needs a turbulent ben
 (channel flow, decaying isotropic turbulence), which this has not run and does not claim.
 """
 
-import os
-import sys
-import time
-
-os.environ.setdefault("XLA_PYTHON_CLIENT_MEM_FRACTION", "0.6")
 import jax
 
 jax.config.update("jax_enable_x64", True)
-import numpy as np  # noqa: E402
 
-import jno  # noqa: E402
+import numpy as np
 
-inner, grad, trace, lap, sym, einsum, sqrt, where = (
-    jno.np.inner,
-    jno.np.grad,
-    jno.np.trace,
-    jno.np.laplacian,
-    jno.np.sym,
-    jno.np.einsum,
-    jno.np.sqrt,
-    jno.np.where,
-)
+import jno
 
-N = int(os.environ.get("N", 6))  # structured n x n x n cube
-C_I, NU_MOL = 36.0, 1.0e-2  # Re = U L / nu with U = L = 1
+run = jno.setup(__file__)
+
+N = 6  # structured n x n x n cube
+C_I, NU = 36.0, 1.0e-2  # Re = U L / nu with U = L = 1
 CS, CV, CW, EPS = 0.17, 0.07, 0.325, 1e-30
 
 # Both invariants below are non-negative in exact arithmetic and are computed as a DIFFERENCE of two
 # nearly equal numbers, so round-off can push them just below zero -- and a negative one is not a small
 # error but a NaN, through sqrt() and **1.5. Measured in pure shear: B_beta lands at 1.4e-20 where it
 # should be 0, from a relative cancellation of 2.7e-16. The clamp is part of the model.
-clamp = lambda z: where(z > 0.0, z, 0.0)  # noqa: E731
+clamp = lambda z: jno.np.where(z > 0.0, z, 0.0)
 
 
 def eddy_viscosity(name, g, delta, dim=3):
     """The three models, written through second invariants so one spelling serves 2-D and 3-D."""
-    ss = inner(sym(g), sym(g), n_contract=2)
+    ss = jno.np.inner(jno.np.sym(g), jno.np.sym(g), n_contract=2)
     if name == "none":
         return 0.0
     if name == "smagorinsky":
-        return (CS * delta) ** 2 * sqrt(2.0 * ss)
+        return (CS * delta) ** 2 * jno.np.sqrt(2.0 * ss)
     if name == "vreman":
-        gg = inner(g, g, n_contract=2)
-        tr_b = delta**2 * gg  # tr(beta),  beta = delta^2 g gᵀ
-        tr_b2 = delta**4 * einsum("...ik,...jk,...jl,...il->...", g, g, g, g)  # tr(beta^2)
-        return CV * sqrt(clamp(0.5 * (tr_b**2 - tr_b2)) / (gg + EPS) + EPS)
+        gg = jno.np.inner(g, g, n_contract=2)
+        tr_b = delta**2 * gg  # tr(beta),  beta = delta^2 g gT
+        tr_b2 = delta**4 * jno.np.einsum("...ik,...jk,...jl,...il->...", g, g, g, g)  # tr(beta^2)
+        return CV * jno.np.sqrt(clamp(0.5 * (tr_b**2 - tr_b2)) / (gg + EPS) + EPS)
     if name == "wale":
-        tr_g2 = einsum("...ij,...ji->...", g, g)  # tr(g @ g)
-        a1 = einsum("...ik,...kj,...il,...lj->...", g, g, g, g)  # tr(g^2 (g^2)ᵀ)
-        a2 = einsum("...ik,...kj,...jl,...li->...", g, g, g, g)  # tr(g^2 g^2)
+        tr_g2 = jno.np.einsum("...ij,...ji->...", g, g)  # tr(g @ g)
+        a1 = jno.np.einsum("...ik,...kj,...il,...lj->...", g, g, g, g)  # tr(g^2 (g^2)T)
+        a2 = jno.np.einsum("...ik,...kj,...jl,...li->...", g, g, g, g)  # tr(g^2 g^2)
         sd = clamp(0.5 * (a1 + a2) - tr_g2**2 / dim)  # Sd:Sd, deviator never formed
         return (CW * delta) ** 2 * (sd**1.5 / (ss**2.5 + sd**1.25 + EPS))
     raise ValueError(f"unknown model {name!r}")
 
 
-def cavity3d(model="none", n=N, nu=NU_MOL):
-    """Stabilised P1/P1 lid-driven cavity, plus a scalar block that PROJECTS nu_t so it can be read.
+def solve(case, model, n=N):
+    """Stabilised P1/P1 flow in the unit cube, plus a scalar block that PROJECTS nu_t so it can be read.
 
     The projection block is present in every variant, `none` included, so the systems being compared
-    have identical structure and the difference between them is the model and nothing else.
+    have identical structure and the difference between them is the model and nothing else. `couette`
+    imposes u = (z, 0, 0) on the whole boundary (an exact solution, so the interior is pure simple shear);
+    `cavity` drives the top face in x, tapered to zero on its edges.
     """
     d = jno.shape.box(0, 0, 0, 1, 1, 1).structured(n=n).domain()
-    d.tag("lid", lambda x, y, z: z > 1 - 1e-9)
-    d.tag("wall", lambda x, y, z: (z < 1e-9) | (x < 1e-9) | (x > 1 - 1e-9) | (y < 1e-9) | (y > 1 - 1e-9))
-    d.point_region("ppin", (0.0, 0.0, 0.0))
+    x, y, z = d.variable("interior", split=True)[:3]
+    top = d.variable("top", split=True)[:3]
+    walls = [d.variable(side, split=True)[:3] for side in ("bottom", "left", "right", "front", "back")]
+    boundary = d.variable("boundary", split=True)[:3]
 
-    u, v = d.fem_symbols(value_shape=(3,), names=("u", "v"), order=1)
-    p, q = d.fem_symbols(names=("p", "q"), order=1)
-    nut, w = d.fem_symbols(names=("nut", "w"), order=1)
-    xi, yi, zi = d.variable("interior", split=True)[:3]
-    xl, yl, zl = d.variable("lid", split=True)[:3]
-    xw, yw, zw = d.variable("wall", split=True)[:3]
-    xn, yn, zn = d.variable("ppin", split=True)[:3]
-    ax = [xi, yi, zi]
+    u = d.unknown.vector(3)
+    p, nut = d.unknown.scalar(name="p"), d.unknown.scalar(name="nut")
+    v, q, w = u.test(), p.test(), nut.test()
 
-    ub, vv = u.bind(x=xi, y=yi, z=zi), v.bind(x=xi, y=yi, z=zi)
-    pp, qq = p.bind(x=xi, y=yi, z=zi), q.bind(x=xi, y=yi, z=zi)
-    nb, wb = nut.bind(x=xi, y=yi, z=zi), w.bind(x=xi, y=yi, z=zi)
-    gu, gv, gp, gq = grad(u, ax), grad(v, ax), grad(p, ax), grad(q, ax)
-
-    div = lambda gw: trace(gw)  # noqa: E731
-    adv = lambda gw, ww: inner(gw, ww, n_contract=1)  # noqa: E731
+    grad = lambda f: jno.np.jacobian(f, [x, y, z])
+    div = lambda f: jno.np.trace(grad(f))
+    dot, ddot = jno.np.inner, lambda a, b: jno.np.inner(a, b, n_contract=2)
+    adv = lambda f, b: dot(grad(f), b)  # (b . grad) f
 
     # LAGGED, and this is not optional: nu_t is a square root, so its slope at u = 0 is infinite and
     # Newton diverges outright from a rest state. Freezing it within each linearisation is the same
     # Picard treatment a Carman-Kozeny drag needs.
-    nu_t = jno.lag(eddy_viscosity(model, gu, d.cell_size))
-    nu_eff = nu + nu_t
+    nu_t = jno.lag(eddy_viscosity(model, grad(u), d.cell_size))
+    momentum = dot(adv(u, u), v) + (NU + nu_t) * ddot(grad(u), grad(v)) - p * div(v)
+    continuity = -q * div(u)
 
-    momentum = inner(adv(gu, ub), vv, n_contract=1) + nu_eff * inner(gu, gv, n_contract=2) - pp * div(gv)
-    continuity = -qq * div(gu)
-
+    # SUPG and PSPG, as in the equal-order cavity. Not optional: P1/P1 without them is not inf-sup stable
+    # and the factorisation is EXACTLY SINGULAR. Consistent, so a Couette profile (zero strong residual) stays exact.
     G = d.cell_metric
-    gG = lambda a: inner(a, inner(G, a, n_contract=1), n_contract=1)  # noqa: E731
-    tau = jno.lag((gG(ub) + C_I * nu**2 * inner(G, G, n_contract=2)) ** -0.5)
-    r_m = adv(gu, ub) - nu * lap(u, ax) + gp
-    momentum = momentum + tau * inner(adv(gv, ub), r_m, n_contract=1)  # SUPG (+)
-    continuity = continuity - tau * inner(gq, r_m, n_contract=1)  # PSPG (-)
+    tau = jno.lag((dot(u, dot(G, u)) + C_I * NU**2 * ddot(G, G)) ** -0.5)
+    r_m = adv(u, u) - NU * jno.np.laplacian(u, [x, y, z]) + grad(p)
+    momentum = momentum + tau * dot(adv(v, u), r_m)
+    continuity = continuity - tau * dot(grad(q), r_m)
 
-    lid = 16.0 * xl**2 * (1 - xl) ** 2 * 16.0 * yl**2 * (1 - yl) ** 2
-    fem = jno.fem(
-        [
-            momentum,
-            continuity,
-            nb * wb - nu_t * wb,  # read-out only: nu_t never feeds back through this block
-            u(xl, yl, zl)[0] - lid,
-            u(xl, yl, zl)[1] - 0.0,
-            u(xl, yl, zl)[2] - 0.0,
-            u(xw, yw, zw)[0] - 0.0,
-            u(xw, yw, zw)[1] - 0.0,
-            u(xw, yw, zw)[2] - 0.0,
-            p(xn, yn, zn) - 0.0,
-        ]
-    )
-    return d, fem, u, nut
-
-
-def couette3d(model="none", n=N, nu=NU_MOL):
-    """Plane Couette, u = (z, 0, 0), imposed on the boundary and SOLVED in the interior.
-
-    The profile is linear, hence an exact solution of the momentum equation, so the interior nodes
-    reproduce it and the interior velocity gradient is pure simple shear -- exactly the structure on
-    which Vreman and WALE are constructed to vanish. Note the flow itself cannot discriminate: nu_t is
-    spatially constant here, and a constant viscosity leaves a Couette profile unchanged. The
-    discriminating quantity IS nu_t, which is why it is projected and read out."""
-    d = jno.shape.box(0, 0, 0, 1, 1, 1).structured(n=n).domain()
-    d.tag("all", lambda x, y, z: (z < 1e-9) | (z > 1 - 1e-9) | (x < 1e-9) | (x > 1 - 1e-9) | (y < 1e-9) | (y > 1 - 1e-9))
-    d.point_region("ppin", (0.0, 0.0, 0.0))
-
-    u, v = d.fem_symbols(value_shape=(3,), names=("u", "v"), order=1)
-    p, q = d.fem_symbols(names=("p", "q"), order=1)
-    nut, w = d.fem_symbols(names=("nut", "w"), order=1)
-    xi, yi, zi = d.variable("interior", split=True)[:3]
-    xa, ya, za = d.variable("all", split=True)[:3]
-    xn, yn, zn = d.variable("ppin", split=True)[:3]
-    ax = [xi, yi, zi]
-
-    ub, vv = u.bind(x=xi, y=yi, z=zi), v.bind(x=xi, y=yi, z=zi)
-    pp, qq = p.bind(x=xi, y=yi, z=zi), q.bind(x=xi, y=yi, z=zi)
-    nb, wb = nut.bind(x=xi, y=yi, z=zi), w.bind(x=xi, y=yi, z=zi)
-    gu, gv = grad(u, ax), grad(v, ax)
-
-    nu_t = jno.lag(eddy_viscosity(model, gu, d.cell_size))
-    momentum = (
-        inner(inner(gu, ub, n_contract=1), vv, n_contract=1) + (nu + nu_t) * inner(gu, gv, n_contract=2) - pp * trace(gv)
-    )
-    continuity = -qq * trace(gu)
-    # PSPG/SUPG, exactly as in the cavity. Not optional: equal-order P1/P1 without it is not inf-sup
-    # stable and the factorisation is EXACTLY SINGULAR. It also costs nothing in accuracy here -- the
-    # strong residual of a Couette profile is identically zero ((u.grad)u = 0, lap u = 0, grad p = 0),
-    # so a consistent stabilisation leaves the exact solution exact.
-    G = d.cell_metric
-    gG = lambda a: inner(a, inner(G, a, n_contract=1), n_contract=1)  # noqa: E731
-    tau = jno.lag((gG(ub) + C_I * nu**2 * inner(G, G, n_contract=2)) ** -0.5)
-    r_m = inner(gu, ub, n_contract=1) - nu * lap(u, ax) + grad(p, ax)
-    momentum = momentum + tau * inner(inner(gv, ub, n_contract=1), r_m, n_contract=1)
-    continuity = continuity - tau * inner(grad(q, ax), r_m, n_contract=1)
-    fem = jno.fem(
-        [
-            momentum,
-            continuity,
-            nb * wb - nu_t * wb,
-            u(xa, ya, za)[0] - za,  # u = (z, 0, 0) on the boundary -> exact Couette inside
-            u(xa, ya, za)[1] - 0.0,
-            u(xa, ya, za)[2] - 0.0,
-            p(xn, yn, zn) - 0.0,
-        ]
-    )
-    return d, fem, u, nut
-
-
-def run(model, n=N, nu=NU_MOL, case="cavity"):
-    d, fem, u, nut = (cavity3d if case == "cavity" else couette3d)(model, n=n, nu=nu)
-    t0 = time.time()
+    if case == "cavity":
+        lid = 16.0 * top[0] ** 2 * (1 - top[0]) ** 2 * 16.0 * top[1] ** 2 * (1 - top[1]) ** 2
+        conditions = [u(*top)[0] - lid, u(*top)[1] - 0.0, u(*top)[2] - 0.0, *[u(*s) - 0.0 for s in walls]]
+    else:
+        conditions = [u(*boundary)[0] - boundary[2], u(*boundary)[1] - 0.0, u(*boundary)[2] - 0.0]
+    fem = jno.fem([momentum, continuity, nut * w - nu_t * w, *conditions, p.pin()])  # nut * w - nu_t * w: read-out only
     sol = np.asarray(
         fem.solve(
             nonlinear=jno.solve.newton(direct=True, rtol=1e-10, atol=1e-10),
             linear=jno.solve.lu(backend="host"),
         )
     )
-    dt = time.time() - t0
     bu, bn = fem.blocks[fem.block_index(u)], fem.blocks[fem.block_index(nut)]
-    return sol[bu.start : bu.stop], np.abs(sol[bn.start : bn.stop]).max(), fem.dofs, dt
+    return fem, sol[bu.start : bu.stop], sol[bn.start : bn.stop]
 
 
-if __name__ == "__main__":
-    nu = float(sys.argv[1]) if len(sys.argv) > 1 else NU_MOL
+print(f"(1) PLANE COUETTE, u = (z, 0, 0): simple shear, {N}x{N}x{N} tets, Re = {1 / NU:.0f}")
+print("    Simple shear carries no subgrid turbulence, so the correct nu_t is ZERO.")
+couette = {m: np.abs(solve("couette", m)[2]).max() for m in ("none", "vreman", "wale", "smagorinsky")}
+for m, nut_max in couette.items():
+    # Judged RELATIVE to Smagorinsky: Vreman's invariant is a difference of nearly equal numbers, so in
+    # exact-zero cases it lands on the cancellation floor (~1e-6 of nu) rather than on 0.
+    verdict = "~ ZERO (correct)" if nut_max < 1e-3 * couette["smagorinsky"] else "NON-ZERO in laminar shear"
+    print(f"  {m:<12} max nu_t/nu = {nut_max / NU:11.4e}   {verdict}")
+ref = couette["smagorinsky"]
+print(f"    -> Smagorinsky invents nu_t/nu = {ref / NU:.3f}: {ref / max(couette['vreman'], 1e-300):.1e}x Vreman's.")
 
-    print(f"(1) PLANE COUETTE, u = (z, 0, 0) -- simple shear, {N}x{N}x{N} tets, Re = {1.0 / nu:.0f}")
-    print("    Simple shear carries no subgrid turbulence, so the correct nu_t is ZERO.")
-    base_c, nut_c, dofs_c, t_c = run("none", nu=nu, case="couette")
-    ref = max(nut_c, 0.0)
-    print(f"  {'no model':<14} {dofs_c:6d} dofs  {t_c:6.1f} s   max nu_t/nu = {nut_c / nu:.3e}")
-    got = {}
-    for model in ("smagorinsky", "vreman", "wale"):
-        _uu, nut, _d, dt = run(model, nu=nu, case="couette")
-        got[model] = (nut, dt)
-    # Judged RELATIVE to Smagorinsky, not against an absolute floor: Vreman's invariant is a difference
-    # of nearly equal numbers, so in exact-zero cases it lands on the cancellation floor (~1e-6 of nu
-    # here) rather than on 0. "Vanishes" means orders below the model that does not.
-    ref = got["smagorinsky"][0]
-    for model in ("vreman", "wale", "smagorinsky"):
-        nut, dt = got[model]
-        tag = "~ ZERO (correct)" if nut < 1e-3 * ref else "NON-ZERO in laminar shear"
-        print(f"  {model:<14} {'':6} {'':4} {dt:6.1f} s   max nu_t/nu = {nut / nu:11.4e}   {tag}")
-    print(
-        f"    -> Smagorinsky invents nu_t/nu = {ref / nu:.3f} where the answer is zero -- "
-        f"{ref / max(got['vreman'][0], 1e-300):.0f}x Vreman's\n"
-        f"       and {ref / max(got['wale'][0], 1e-300):.1e}x WALE's. That gap IS the difference "
-        f"between the models.\n"
-    )
+print(f"(2) LID-DRIVEN CAVITY at Re = {1 / NU:.0f}: a general 3-D strain field, where the models SHOULD act")
+fem, base, nut0 = solve("cavity", "none")
+print(f"  {'no model':<12} {fem.dofs} dofs   max|u| = {np.abs(base).max():.6f}")
+for m in ("vreman", "wale", "smagorinsky"):
+    _, uu, nut = solve("cavity", m)
+    print(f"  {m:<12} d|u|/|u| = {np.abs(uu - base).max() / np.abs(base).max():.3e}   max nu_t/nu = {nut.max() / NU:8.3e}")
+# --8<-- [end:code]
 
-    print(f"(2) LID-DRIVEN CAVITY at Re = {1.0 / nu:.0f} -- a general 3-D strain field, where the models SHOULD act")
-    base, nut0, dofs, t0 = run("none", nu=nu)
-    scale = np.abs(base).max()
-    print(f"  {'no model':<14} {dofs:6d} dofs  {t0:6.1f} s   max|u| = {scale:.6f}   max nu_t/nu = {nut0 / nu:.3e}")
-    for model in ("vreman", "wale", "smagorinsky"):
-        uu, nut, _d, dt = run(model, nu=nu)
-        print(
-            f"  {model:<14} {'':6} {'':4} {dt:6.1f} s   d|u|/|u| = {np.abs(uu - base).max() / scale:.3e}"
-            f"   max nu_t/nu = {nut / nu:8.3e}"
-        )
-    print(
-        "\n    A laminar cavity is NOT a case any of these models claims to vanish on -- it has real\n"
-        "    3-D strain. The point of (2) is that the models are live and bounded, and that the\n"
-        "    separation seen in (1) is a property of the flow structure, not of the implementation."
-    )
+# ---- data for the figures (tools/tutorial_figures/les_subgrid_3d.py), only when asked ----
+# The tables above stay at N = 6; the figure shows nu_t of each model on a finer cube.
+if out := os.environ.get("JNO_FIGURE_DATA"):
+    NFIG = int(os.environ.get("NFIG", 16))
+    fields = {}
+    for m in ("smagorinsky", "vreman", "wale"):
+        fem, _, nut = solve("cavity", m, n=NFIG)
+        i = np.rint(np.asarray(fem.points) * NFIG).astype(int)  # the structured lattice: node (ix, iy, iz)
+        fields[m] = np.zeros((NFIG + 1,) * 3)
+        fields[m][i[:, 0], i[:, 1], i[:, 2]] = nut / NU
+    np.savez_compressed(Path(out) / "les_subgrid_3d.npz", n=NFIG, **fields)
