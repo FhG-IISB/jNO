@@ -1852,7 +1852,18 @@ def _route_line(fem_obj, *, linear=None, precond=None, nonlinear=None, time=None
     _assembled = getattr(_op_, "jacobian", None) is not None and not getattr(_op_, "matrix_free", False)
     _newton = "newton (assembled tangent)" if _assembled else "newton-krylov (JFNK)"
     if mode == "transient":
-        step = _nm(time, "theta(1) backward-Euler")
+        # The default is whatever theta the block was assembled with: a `u.tt` block carries 1/2 (it must not
+        # be damped), a first-order one 1.
+        _md = getattr(_op_, "metadata", None) or {}
+        _th = float(_md.get("theta", 1.0)) if isinstance(_md, dict) else 1.0
+        step = _nm(
+            time,
+            "theta(1/2) trapezoidal"
+            if _th == 0.5
+            else f"theta({_th:g}) backward-Euler"
+            if _th == 1.0
+            else f"theta({_th:g})",
+        )
         inner = _nm(nonlinear, _newton) if not fem_obj.is_linear else _lin()
         return f"solve: transient · {step} · per step {inner}"
     if mode == "nonlinear":
