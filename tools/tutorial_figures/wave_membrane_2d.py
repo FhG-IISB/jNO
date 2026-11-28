@@ -36,12 +36,19 @@ def surface(ax, k):
     """The displacement as a lit surface over the drum head."""
     Z = np.ma.filled(mtri.LinearTriInterpolator(tri, U[k])(GX, GY), 0.0)
     shade = light.hillshade(Z, vert_exag=0.5, dx=1 / 120, dy=1 / 120)  # 0 to 1
-    rgb = plt.get_cmap(CMAP)(norm(Z))[..., :3] * (0.72 + 0.28 * shade)[..., None]
+    rgba = plt.get_cmap(CMAP)(norm(Z))
+    rgba[..., :3] *= (0.72 + 0.28 * shade)[..., None]
+    # near rest the membrane fades into the white ground, at full swing it has its full colour: a flat sheet
+    # does not read as a block (blending to white rather than alpha avoids seams between the facets)
+    w = (0.06 + 0.94 * np.clip(np.abs(Z) / (0.6 * A), 0.0, 1.0))[..., None]
+    rgba[..., :3] = w * rgba[..., :3] + (1.0 - w)
     ax.plot_surface(
-        GX, GY, Z, facecolors=rgb, rstride=1, cstride=1, linewidth=0, antialiased=False, shade=False, rasterized=True
+        GX, GY, Z, facecolors=rgba, rstride=1, cstride=1, linewidth=0, antialiased=False, shade=False, rasterized=True
     )
+    x0, x1, y0, y1 = GX.min(), GX.max(), GY.min(), GY.max()
+    ax.plot([x0, x1, x1, x0, x0], [y0, y0, y1, y1, y0], 0.0, color=fs.INK, lw=0.6)  # the clamped rim
     ax.set_zlim(-A, A)
-    ax.set_box_aspect(BOX, zoom=1.45)
+    ax.set_box_aspect(BOX, zoom=1.0)
     ax.view_init(elev=30, azim=-58)
     ax.set_axis_off()
 
@@ -74,11 +81,13 @@ def frame(k, size=(6.4, 3.3)):
 # still: the plucked shape at t = 0, the largest swing
 k0 = 0
 fs.save(frame(k0), out / "wave_membrane_2d.png")
+if "--check" in sys.argv:
+    fs.save(frame(len(t) // 2), out / "wave_membrane_2d_half.png")
 
 fig = plt.figure(figsize=fs.SIZE["card"], layout=None)
 ax = fig.add_axes([0, 0, 1, 1], projection="3d")
 surface(ax, 0)
-ax.set_box_aspect(BOX, zoom=1.6)
+ax.set_box_aspect(BOX, zoom=1.15)
 fs.save_card(fig, out / "wave_membrane_2d_card.png")
 
 if make_gif:  # one period, looping: the last step equals the first, so it is left out
