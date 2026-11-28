@@ -75,7 +75,15 @@ $$\sigma_i(\varphi)=\frac{F\cos\varphi}{A}\left(1+\frac{R\,(r_n-R+a)}{(R-r_n)(R-
 
 It is largest at $\varphi=0$, the section through the centre of curvature where the shank meets the bend (the
 critical section of a crane hook). The script compares it with the von Mises stress of the computed solution on
-the inner fibre of the surface (on the plane $y=0$, where the stress is nearly uniaxial):
+the inner fibre of the surface (on the plane $y=0$, where the stress is nearly uniaxial).
+
+!!! note "The stress is computed outside jNO for now"
+    jNO has no public way yet to evaluate a derived field of a vector solution, such as the von Mises stress,
+    at the nodes: `fem.eval` returns weak-form rows or an integral (open issue: derived fields of a vector
+    FEM solution). The script therefore forms the P2 displacement gradient at the vertices with numpy, from
+    the element Jacobians. The solve, the clamp reaction and everything else are jNO.
+
+The comparison:
 
 ```python
 A = np.pi * a**2

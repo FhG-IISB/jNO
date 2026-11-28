@@ -47,9 +47,12 @@ between neighbouring covers, which the gradient at $w = 0$ cannot see. A SIMP ga
 a uniform start but falls into local minima from random ones ($2.8\times10^{-3}$ to $4.4\times10^{-3}$ at $k=52$). The whole optimisation compiles 12
 XLA programs; the greedy loop, which re-lowers whenever the mask changes, compiles 298.
 
-!!! note "Private for now"
-    The weights live in `jno.utils.solver.fem_soft_cover`, which is not exposed through `jno.solve`;
-    the script imports it directly. It covers one `space="cover"` field, steady and linear.
+!!! note "Not yet in jNO's public API"
+    The weights live in `jno.utils.solver.fem_soft_cover`, which is not exposed through `jno.solve`; the
+    script imports it directly, reads two private attributes (the pinned cover DOFs and the enriched mask),
+    and runs its projected-gradient optimiser with raw JAX because the weights are not a parameter
+    `jno.core` can optimise (open issue: soft enrichment through the public API). It covers one
+    `space="cover"` field, steady and linear.
 
 ## The script
 
