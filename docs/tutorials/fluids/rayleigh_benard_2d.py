@@ -39,10 +39,10 @@ import jno  # noqa: E402
 
 Pr, Ra = 1.0, 1.0e4  # Prandtl, Rayleigh (Ra >> Ra_c ~ 1708 -> vigorous convection)
 Lx, Ly = 2.0, 1.0  # a wide-ish pot -> a pair of counter-rotating rolls
-dt, nsteps, nframes = 0.009, 26, 13  # integration step / count -> fem.solve() reads dt from the domain
+dt, nsteps, nframes = 0.002, 150, 150  # integration step / count -> fem.solve() reads dt from the domain
 #                                      time grid below (stop ~when the rolls establish, no static tail)
 
-d = jno.shape.rect(0, 0, Lx, Ly, size=0.11).domain(time=(0.0, nsteps * dt, nsteps + 1))
+d = jno.shape.rect(0, 0, Lx, Ly, size=0.03).domain(time=(0.0, nsteps * dt, nsteps + 1))
 u, v = d.fem_symbols(value_shape=(2,), names=("u", "v"), order=2)  # P2 velocity
 p, q = d.fem_symbols(names=("p", "q"), order=1)  # P1 pressure
 T, sT = d.fem_symbols(names=("T", "sT"), order=1)  # P1 temperature
@@ -87,7 +87,7 @@ print(f"\n2D Rayleigh-Benard pot (Ra={Ra:g}, Pr={Pr:g}): dofs={fem.dofs}, steps=
 # fem.solve() marches the coupled nonlinear system itself -- backward Euler + Newton per step over the
 # domain's time grid -- and returns a differentiable trace node; evaluate the forward trajectory (one
 # full DOF vector per step, row 0 = the rest initial state) through a minimal crux.
-sol = fem.solve()
+sol = fem.solve(linear=jno.solve.lu())  # a saddle point: a direct factorisation per Newton step
 traj = np.asarray(jno.core([sol.mse]).eval([sol]))  # (nsteps + 1, dofs)
 save_every = max(1, nsteps // nframes)
 frames = traj[::save_every]  # subsample rows for the animation (row 0 = rest, then every save_every)
@@ -107,38 +107,17 @@ print(f"  convection onset: max|u| {umax0:.3f} (rest) -> {umaxF:.2f}  |  convect
 assert umaxF > 1.0 and conv_flux > 0.0, "expected convection to develop with upward heat transport"
 # --8<-- [end:code]
 
-# ---- animate the computed temperature with the computed velocity arrows -> GIF ----
+# ---- data for the figures (tools/tutorial_figures/rayleigh_benard_2d.py), only when asked ----
 from pathlib import Path  # noqa: E402
 
-import matplotlib.animation as animation  # noqa: E402
-import matplotlib.pyplot as plt  # noqa: E402
-
-step_q = max(1, len(pts_v) // 110)  # subsample arrows so the field stays visible
-qscale = max(umaxF, 1.0) / 0.09  # fixed scale (data units): the fastest arrow spans ~0.09 of the box
-fig, ax = plt.subplots(figsize=(8.2, 4.4))
-tpc = ax.tripcolor(triT, Tf[0], cmap="RdBu_r", shading="gouraud", vmin=0.0, vmax=1.0)
-qv = ax.quiver(
-    pts_v[::step_q, 0],
-    pts_v[::step_q, 1],
-    vel[0, ::step_q, 0],
-    vel[0, ::step_q, 1],
-    color="k",
-    scale_units="xy",
-    scale=qscale,
-    width=0.0026,
-)
-fig.colorbar(tpc, ax=ax, shrink=0.85, label="temperature $T$")
-ax.set_aspect("equal")
-ax.set_xticks([])
-ax.set_yticks([])
-
-
-def _frame(j):
-    tpc.set_array(Tf[j])
-    qv.set_UVC(vel[j, ::step_q, 0], vel[j, ::step_q, 1])
-    ax.set_title(f"Rayleigh–Bénard pot (Ra={Ra:g}) — hot floor drives convection, frame {j}/{len(Tf) - 1}", fontsize=10)
-    return tpc, qv
-
-
-ani = animation.FuncAnimation(fig, _frame, frames=len(Tf), interval=90, blit=False)
-ani.save(Path(__file__).resolve().parent / "rayleigh_benard_2d.gif", writer="pillow", fps=10, dpi=84)
+if out := os.environ.get("JNO_FIGURE_DATA"):
+    np.savez_compressed(
+        Path(out) / "rayleigh_benard_2d.npz",
+        points_T=pts_T[:, :2],
+        points_v=pts_v[:, :2],
+        triangles=tris,
+        T=Tf.astype(np.float32),
+        velocity=vel.astype(np.float32),
+        t=np.arange(len(Tf)) * save_every * dt,
+        box=np.array([Lx, Ly, Ra, Pr]),
+    )

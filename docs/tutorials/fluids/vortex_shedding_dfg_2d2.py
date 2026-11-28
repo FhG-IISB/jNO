@@ -48,7 +48,7 @@ CX, CY, RR = 0.2, 0.2, 0.05
 UMAX, NU = 1.5, 1e-3
 UMEAN, DIA = 2.0 / 3.0 * UMAX, 2.0 * RR
 EPS, C_I = 1e-9, 36.0
-MS, T_END, NSTEPS = 0.022, 6.0, 1200  # ~90 s; the refinement table is in the tutorial page
+MS, T_END, NSTEPS = 0.010, 6.0, 2400  # the refinement table is in the tutorial page
 ST_REF = 0.30  # Schäfer & Turek (1996), benchmark 2D-2
 
 shape = jno.shape.rect(0, 0, L, H, size=MS) - jno.shape.disk(CX, CY, RR, size=MS / 5)
@@ -137,50 +137,22 @@ assert 0.24 < st < 0.31, f"St = {st:.4f} is outside the band this discretisation
 print("\nA von Karman street, at the right frequency to within the resolution of this run.")
 # --8<-- [end:code]
 
-# ---- figure: vorticity through one shedding cycle -----------------------------------------------
-# w = dv/dx - du/dy is computed from the P1 element gradients -- the exact derivative of the velocity
-# this run solved for, per cell, with nothing smoothed or interpolated in.
-os.environ["MPLBACKEND"] = "Agg"
-from pathlib import Path  # noqa: E402
+# ---- data for the figures (tools/tutorial_figures/vortex_shedding_dfg_2d2.py), only when asked ----
+if out := os.environ.get("JNO_FIGURE_DATA"):
+    from pathlib import Path
 
-import matplotlib.pyplot as plt  # noqa: E402
-import matplotlib.tri as mtri  # noqa: E402
-from matplotlib.animation import FuncAnimation, PillowWriter  # noqa: E402
-from mpl_toolkits.axes_grid1 import make_axes_locatable  # noqa: E402
-
-cells = np.asarray(d._cells_p1())
-tri = mtri.Triangulation(pts[:, 0], pts[:, 1], cells)
-P = pts[cells]
-X, Y = P[..., 0], P[..., 1]
-bg = np.stack([Y[:, 1] - Y[:, 2], Y[:, 2] - Y[:, 0], Y[:, 0] - Y[:, 1]], axis=1)
-cg = np.stack([X[:, 2] - X[:, 1], X[:, 0] - X[:, 2], X[:, 1] - X[:, 0]], axis=1)
-A2 = (X[:, 1] - X[:, 0]) * (Y[:, 2] - Y[:, 0]) - (X[:, 2] - X[:, 0]) * (Y[:, 1] - Y[:, 0])
-U = np.stack([s[: fem.offsets[1]].reshape(len(pts), 2) for s in traj])
-vort = lambda k: np.sum(bg * U[k][cells, 1], 1) / A2 - np.sum(cg * U[k][cells, 0], 1) / A2  # noqa: E731
-
-per = int(round(period / dt))
-frames = np.arange(len(ts) - per, len(ts), max(1, per // 30))  # one cycle
-w = np.stack([vort(k) for k in frames])
-# Scale to the WAKE: the attached shear layer reaches |w| ~ 380 while the shed vortices peak near 50,
-# so a full-range scale renders the street invisible. The shear layer saturates -- said in the caption.
-cxc = P[..., 0].mean(1)
-vmax = float(np.ceil(np.abs(w[:, cxc > 0.35]).max() / 10.0) * 10.0)
-
-fig, ax = plt.subplots(figsize=(7.2, 1.55), dpi=110)
-tpc = ax.tripcolor(tri, facecolors=w[0], cmap="RdBu_r", vmin=-vmax, vmax=vmax, shading="flat")
-ax.set_axis_off()
-ax.set_xlim(0, 1.4)  # near field: the street lives here
-ax.set_ylim(0, H)
-ax.set_aspect("equal")
-cax = make_axes_locatable(ax).append_axes("right", size="3.5%", pad=0.05)
-cb = plt.colorbar(tpc, cax=cax)
-cb.outline.set_visible(False)
-cb.minorticks_off()
-cb.ax.tick_params(length=0)
-cb.set_ticks([-vmax, 0, vmax])
-assets = Path(__file__).resolve().parent
-FuncAnimation(fig, lambda i: (tpc.set_array(w[i]),), frames=len(frames)).save(
-    assets / "vortex_shedding_dfg_2d2.gif", writer=PillowWriter(fps=12)
-)
-tpc.set_array(w[len(frames) // 4])
-fig.savefig(assets / "vortex_shedding_dfg_2d2.png", dpi=135)
+    per = int(round(period / dt))
+    frames = np.arange(len(ts) - 2 * per, len(ts))  # the last two shedding cycles, every step
+    U = np.stack([traj[k][: fem.offsets[1]].reshape(len(pts), 2) for k in frames]).astype(np.float32)
+    np.savez_compressed(
+        Path(out) / "vortex_shedding_dfg_2d2.npz",
+        points=pts,
+        cells=np.asarray(d._cells_p1()),
+        velocity=U,
+        t=ts[frames],
+        geometry=np.array([L, H, CX, CY, RR]),
+        probe_t=ts,
+        probe_uy=uy,
+        period=period,
+        strouhal=st,
+    )

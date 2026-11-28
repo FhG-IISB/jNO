@@ -21,6 +21,7 @@ misc/
 !docs/misc/
 !docs/assets/
 !docs/assets/*
+!docs/tutorials/*/*.png
 !assets/*
 runs/
 traces/
