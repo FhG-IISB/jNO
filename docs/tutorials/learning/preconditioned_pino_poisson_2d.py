@@ -5,8 +5,7 @@
 
 The FNO's output, declared a field on the mesh (`.field.bind`), is written into the weak form where the
 unknown goes, like the FE trial; jno.fem returns the FE residual of that output, per sample, and
-`.solve(precond=...)` preconditions it. No labels: the exact solutions are
-only used to score the result.
+`.solve(precond=...)` preconditions it. No labels: the exact solutions are only used to score the result.
 """
 
 import os
@@ -18,6 +17,7 @@ import optax
 
 import jno
 
+run = jno.setup(__file__)
 N, K = 64, 10  # cells per side, sine-series modes of the forcing
 POOL, TEST = int(os.environ.get("POOL", 1024)), 256  # forcings drawn up front (no solutions), held-out forcings
 EPOCHS, BATCH, LR = int(os.environ.get("EPOCHS", 4000)), 32, 3e-4
@@ -29,22 +29,22 @@ def sine_series(n, seed):
     s = np.arange(1, K + 1)
     w = np.hypot(s[:, None], s[None, :]).astype(np.float32)
     sx = np.sin(np.pi * s[:, None] * np.linspace(0, 1, N + 1, dtype=np.float32))  # (K, N+1)
-    synth = lambda c: np.einsum("nij,ix,jy->nxy", c, sx, sx)[..., None]  # noqa: E731   (n, x, y, 1)
+    synth = lambda c: np.einsum("nij,ix,jy->nxy", c, sx, sx)[..., None]  # (n, x, y, 1)
     return synth(a * w * np.pi / K**2), synth(a / w / (np.pi * K**2))
 
 
 def forcings(rho):
-    dom = rho.shape[0] * jno.shape.rect(0, 0, 1, 1).structured(n=N).quad().domain(compute_mesh_connectivity=True)
-    dom.variable("_rho", rho[:, None, None])
-    return dom
+    d = rho.shape[0] * jno.shape.rect(0, 0, 1, 1).structured(n=N).quad().domain(compute_mesh_connectivity=True)
+    d.variable("_rho", rho[:, None, None])
+    return d
 
 
-print(jno.info())  # environment: device, precision
-train = forcings(sine_series(POOL, seed=1)[0])
-U, V = train.fem_symbols()
-xi, yi, _ = train.variable("interior", split=True)
-xb, yb, _ = train.variable("boundary", split=True)
-vi, rho = V.bind(x=xi, y=yi), train.variable("_rho")
+d = forcings(sine_series(POOL, seed=1)[0])
+xi, yi, _ = d.variable("interior", split=True)
+xb, yb, _ = d.variable("boundary", split=True)
+rho = d.variable("_rho")
+w = d.unknown()
+v = w.test().bind(x=xi, y=yi)
 
 net = jno.nn(
     foundax.fno2d(
@@ -61,9 +61,7 @@ net = jno.nn(
 net.optimizer(optax.adam(optax.cosine_decay_schedule(LR, EPOCHS, alpha=0.1)))
 u = net(rho).field.bind(x=xi, y=yi)  # the FNO's output is a field on the mesh, not a function of (x, y)
 
-pde = jno.fem([u.x * vi.x + u.y * vi.y - rho * vi, U(xb, yb) - 0.0])
-print(jno.info(net))
-print(jno.info(pde.fem))  # the assembled form behind the loss
+pde = jno.fem([u.x * v.x + u.y * v.y - rho * v, w(xb, yb) - 0.0])
 crux = jno.core([pde.solve(precond=jno.precond.gmg()).mse])
 crux.solve(epochs=EPOCHS, batchsize=BATCH)
 

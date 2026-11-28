@@ -14,4 +14,6 @@ The two architecture tutorials showcase **two foundax architectures** on the **s
 | [DeepONet — parametric Poisson](deeponet-poisson-2d.md) | `foundax.deeponet` | PDE-residual | Branch/trunk decomposition; the canonical operator-learning architecture |
 | [FNO2D — supervised Poisson](fno-poisson-2d.md) | `foundax.fno2d` | Data-driven | Spectral convolutions in Fourier space; resolution-independent in principle |
 
+In both, the picture is the trained operator's own output for inputs it never saw, set next to the reference solution: the [DeepONet](deeponet-poisson-2d.md) page animates the prediction while it trains, the [FNO](fno-poisson-2d.md) page shows held-out forcings.
+
 Both plug into the same `jno.nn(...)` interface, so the rest of your training pipeline (callbacks, schedules, checkpointing, evaluation) is identical. Foundation models (PROSE, Poseidon, PDEformer-2) plug in the same way but are out of scope here — see the [Models](../../ml/models.md) page for the fine-tuning workflow.

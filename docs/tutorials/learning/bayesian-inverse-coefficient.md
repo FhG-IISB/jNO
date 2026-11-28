@@ -8,7 +8,9 @@
 and want the *posterior* over `k` — a value **and** an honest credible interval,
 not just a point estimate.
 
-![Left: the neural surrogate fitting noisy sensor observations of the field and tracking the true sin(πx). Right: the NUTS posterior histogram over the reaction coefficient k, with the 90% credible interval shaded, the true value k=2 inside it, and R-hat≈1.](bayesian_inverse_coefficient.png)
+![Left: noisy sensor observations of the field, the true sin(πx) and the neural surrogate fitted to them. Middle: the four NUTS chains of the reaction coefficient k, the shaded 90% credible band and the true k = 2 dashed. Right: the posterior of k as a histogram of all chain samples, on the same vertical axis.](bayesian_inverse_coefficient.png)
+
+The figure shows the posterior itself: the four chains (middle) wander in one band around the posterior mean, the histogram (right) is the density they sample, and the truth sits inside the shaded 90 % interval. The numbers below summarise those same samples.
 
 ## The two-stage recipe
 
@@ -23,27 +25,27 @@ calibrate.  The robust pattern samples only the *tractable* unknown instead:
    window adaptation well-defined and the posterior cheap and cleanly calibrated.
 
 ```python
-u_net.freeze()                                   # fixed forward map
-k = jno.np.parameter((1,), name="k")
-k.bayesian(blackjax.nuts, step_size=1e-2, warmup=300, keep=600,
-           num_chains=4, init_jitter=0.5)        # 4 chains ⇒ a meaningful R-hat
+u_net.freeze()
+k = jno.np.parameter((1,), name="k").initialize(jax.nn.initializers.constant(1.0))
+k.bayesian(blackjax.nuts, step_size=1e-2, warmup=300, keep=600, num_chains=4, init_jitter=0.5)
 
-uf = (u_net(x) * x * (1 - x)).scalar.bind(x=x)
-residual = (-LAMBDA * uf.xx + k * uf - f_known) / SIGMA_PHYS
-jno.core([residual.mse]).solve(900)              # recovers the posterior over k
+u = (u_net(x) * x * (1 - x)).scalar.bind(x=x)
+jno.core([((-LAMBDA * u.xx + k * u - f) / SIGMA_PHYS).mse]).solve(900)  # -λ u'' + k u - f = 0
 ```
+
+`num_chains=4` makes R-hat meaningful, and `init_jitter` spreads the starting points so it is not optimistic. The posterior samples are then `k.posterior_samples`, shape `(num_chains, keep, 1)`.
 
 ## What to notice
 
-- **The credible interval covers the truth.**  `k = 1.94 ± 0.05`, 90% CI
-  `[1.87, 2.02]`, which contains the true `k = 2` — with `R-hat ≈ 1.00` and
-  `ESS ≈ 600` across four chains confirming the chains mixed.
-- **`sigma_phys` budgets for *model* error, not just observation noise.**  A
+- **The credible interval covers the truth.**  `k = 1.948 ± 0.048`, 90% CI
+  `[1.867, 2.026]`, which contains the true `k = 2` — with `R-hat = 1.002` and
+  `ESS ≈ 440` across four chains confirming the chains mixed (the surrogate itself fits `sin(πx)` to rel-L2 `1.6e-2`).
+- **`SIGMA_PHYS` budgets for *model* error, not just observation noise.**  A
   differentiated neural surrogate carries a small `u''` bias; setting the physics
   likelihood scale to cover it is what keeps the posterior honest (truth inside
   the interval) rather than over-confident.
 - **Read the chain, not a point estimate.**  A narrow interval away from the truth
-  would signal an over-tight `sigma_phys` or a poor surrogate; a very wide interval
+  would signal an over-tight `SIGMA_PHYS` or a poor surrogate; a very wide interval
   means the data and physics simply don't pin `k` down.
 
 ## Reference

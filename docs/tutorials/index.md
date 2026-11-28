@@ -351,7 +351,7 @@ differences, finite volumes and a PINN, plus one problem each for RCWA and PEEC.
 
     A coefficient with its uncertainty.
 
--   ![](learning/flow_matching_ring.png)
+-   ![](learning/flow_matching_ring_card.png)
 
     **[Flow matching](learning/flow-matching-ring.md)** · generative
 

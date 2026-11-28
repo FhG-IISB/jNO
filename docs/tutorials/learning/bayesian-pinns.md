@@ -16,6 +16,8 @@ NUTS on a single reaction coefficient — a fixed-target posterior whose
 90% credible interval covers the truth, with R-hat ≈ 1 across four
 chains.
 
+![The four NUTS chains of the reaction coefficient k of tutorial 01 with the 90% credible band and the true value, the posterior histogram beside them, and the neural surrogate fitted to the noisy sensors on the left.](bayesian_inverse_coefficient.png)
+
 All chains are built on the [blackjax MCMC
 library](https://github.com/blackjax-devs/blackjax) — NUTS, HMC,
 MALA, SGLD, SGHMC, plus window adaptation.  Background and API
@@ -26,7 +28,7 @@ reference for the `.bayesian()` integration live in
 
 | # | File | What it shows | Reference |
 |---|---|---|---|
-| 01 | [`bayesian_inverse_coefficient`](bayesian-inverse-coefficient.md) | Bayesian inverse PINN: freeze a neural surrogate, then NUTS on an unknown reaction coefficient `k` — a calibrated posterior (90% CI covers the truth, R-hat ≈ 1, ESS ≈ 600). | Yang et al. 2021; Hoffman & Gelman 2014 |
+| 01 | [`bayesian_inverse_coefficient`](bayesian-inverse-coefficient.md) | Bayesian inverse PINN: freeze a neural surrogate, then NUTS on an unknown reaction coefficient `k` — a calibrated posterior (90% CI covers the truth, R-hat ≈ 1, ESS ≈ 440). | Yang et al. 2021; Hoffman & Gelman 2014 |
 
 ## When to use a neural surrogate (and when not to)
 
@@ -59,8 +61,16 @@ Two patterns avoid the moving-target problem:
 coefficient against the now-fixed forward map:
 
 ```python
-import jax, jax.numpy as jnp, numpy as np, optax, blackjax, foundax, jno
+import blackjax
+import foundax
+import jax
+import jax.numpy as jnp
+import numpy as np
+import optax
 
+import jno
+
+run = jno.setup(__file__)
 π, LAMBDA, K_TRUE = jnp.pi, 0.1, 2.0
 
 d = jno.Path(0.0, 0.0).line_to(1.0, 0.0).curve(size=0.05).domain()
@@ -93,8 +103,8 @@ lo, hi = jnp.quantile(ch.reshape(-1), jnp.array([0.05, 0.95]))
 print(jnp.mean(ch), lo, hi, jno.bayesian.rhat(ch))
 ```
 
-Run as written this gives `k = 2.028`, a 90 % CI of `[1.943, 2.112]` covering the truth
-`2.0`, and R-hat `1.004`. [Tutorial 01](bayesian-inverse-coefficient.md) is the same
+Run as written this gives `k = 2.027`, a 90 % CI of `[1.942, 2.112]` covering the truth
+`2.0`, and R-hat `1.003`. [Tutorial 01](bayesian-inverse-coefficient.md) is the same
 pattern with a longer fit and a longer chain, plus the calibration diagnostics.
 
 ## How to read the chain output

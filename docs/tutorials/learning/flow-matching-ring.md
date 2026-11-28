@@ -8,7 +8,9 @@ The target is a ring of eight Gaussian modes. It is chosen because it fails *lou
 
 Method: Lipman et al., ["Flow Matching for Generative Modeling"](https://arxiv.org/abs/2210.02747), ICLR 2023 — §3, the conditional objective.
 
-![Left: the eight-mode ring dataset. Middle: marched trajectories carrying prior draws to the data. Right: 2000 generated samples](flow_matching_ring.png)
+![2000 samples, drawn from a Gaussian at t = 0, flowing along the trained velocity field into the eight-mode ring at t = 1; the faint grey dots are the training data.](flow_matching_ring.gif)
+
+Every dot is one sample at that instant of the march, a frame per Heun step: the animation is the `save=True` output of `v.flow` drawn as it is, nothing is interpolated between steps.
 
 ## The idea
 
@@ -23,13 +25,12 @@ the target velocity is *constant along the path*, so the loss is a plain regress
 ```python
 domain = jno.domain.from_array({"data": data})
 d0, d1, _ = domain.variable("data")
-x1 = jno.np.concatenate([d0, d1])          # the data sample
+x1 = jno.np.concatenate([d0, d1])  # the data sample
 
 x0 = jno.noise.gaussian(std=1.0, like=x1)  # prior draw
-t  = jno.noise.uniform(low=0.0, high=1.0, like=d0)   # path time, one per point
-
-x_t    = (1 - t) * x0 + t * x1             # the linear (optimal-transport) path
-target = x1 - x0                           # its velocity
+t = jno.noise.uniform(low=0.0, high=1.0, like=d0)  # path time, one per point
+x_t = (1 - t) * x0 + t * x1  # the linear (optimal-transport) path
+target = x1 - x0  # its velocity, constant along the path
 ```
 
 `like=` takes the draw's shape from the referenced expression rather than a number written down. That matters here: the next step sub-samples the point axis, and a literal shape would go stale and fail by *broadcasting* rather than by raising — silently turning the residual into an outer product. `like=x1` tracks it automatically.
@@ -39,8 +40,7 @@ Note `x0` and `t` are two **independent** draws. That independence is the whole 
 ## Step 2: The velocity network
 
 ```python
-v = jno.nn(foundax.mlp(D + 1, output_dim=D, hidden_dims=128,
-                       num_layers=3, activation=jax.nn.swish, key=KEY))
+v = jno.nn(foundax.mlp(D + 1, output_dim=D, hidden_dims=128, num_layers=3, activation=jax.nn.swish, key=KEY))
 v.optimizer(optax.adam(3e-3))
 ```
 
@@ -49,19 +49,19 @@ The network is called **state first, time second** — `v(x, t)` — which is th
 ## Step 3: Train
 
 ```python
-crux = jno.core([(v(x_t, t) - target).mse])
-stats = crux.solve(epochs=4000, points=512)
+crux = jno.core([(v(x_t, t) - target).mse])  # the whole objective
+stats = crux.solve(epochs=EPOCHS, points=POINTS)
 ```
 
 That is the entire training objective. Note there is **no domain argument** — the loss collocates nothing, it is a fit over a dataset.
 
-`points=512` mini-batches the **collocation-point axis**. A `from_array` dataset has exactly one sample, so `batchsize` has nothing to draw from here; `points=` is the axis that exists. See [`batchsize` and `points`](../../ml/running.md#mini-batching-batchsize-and-points-are-different-axes).
+`POINTS = 512` (with `EPOCHS = 4000`) mini-batches the **collocation-point axis**. A `from_array` dataset has exactly one sample, so `batchsize` has nothing to draw from here; `points=` is the axis that exists. See [`batchsize` and `points`](../../ml/running.md#mini-batching-batchsize-and-points-are-different-axes).
 
 ## Step 4: Sample by marching the ODE
 
 ```python
 z = jax.random.normal(jax.random.PRNGKey(1), (2000, D))
-path = np.asarray(v.flow(z, time=(0.0, 1.0, 101), save=True))   # (101, 2000, D)
+path = np.asarray(v.flow(z, time=(0.0, 1.0, 101), save=True))  # (101, 2000, D)
 samples = path[-1]
 ```
 
@@ -77,7 +77,7 @@ Measured on this run:
 |---|---|
 | final CFM loss | **1.80** |
 | generated radius | **2.024 ± 0.155** (data: 2.0) |
-| mode occupancy | `[236 264 197 241 296 250 251 265]` — all eight populated |
+| mode occupancy | `[237 264 198 241 296 249 253 262]` — all eight populated |
 
 **The loss is supposed to plateau around O(1).** Conditional flow matching has an *irreducible* loss: given $x_t$ and $t$ you cannot recover which $(x_0, x_1)$ pair produced them, so the regression target is genuinely stochastic. A loss near zero here is a **bug signal**, not convergence — it means the prior draw and the path time have stopped being independent, which looks like excellent training and produces samples that diverge to infinity.
 
