@@ -17,7 +17,9 @@ T_\text{top} = T_\text{interface} + \frac{q L_\text{film}}{k_\text{film}} = 0.10
 So the coating — 5 % of the thickness — is responsible for **half** the temperature rise. That is
 what makes it a barrier, and it is also what makes it hard to mesh: all the action is inside a sliver.
 
-![Temperature against height. The FEM nodes from both meshes lie on the exact piecewise-linear solution, which kinks at the interface; the shaded coating band spans only 5% of the height but half the temperature range.](tied_coating_multiscale.png)
+![The computed temperature on both meshes, in YlOrRd. Left: the whole body, the thin coating on top and a dashed window on the interface. Right: that window with both meshes drawn, the fine coating mesh above the coarse substrate mesh; the temperature rises by half its range across the coating alone.](tied_coating_multiscale.png)
+
+*The computed P1 temperature, drawn on the two meshes as solved; the black line is the interface. The two node layouts do not match across it, and the field is still continuous there.*
 
 ## Why two meshes
 
@@ -42,22 +44,27 @@ interface surfaces then carry different node layouts, so `jno.fem` couples them 
 ## The term list
 
 Two bodies, each meshed at its own size; `conforming=False` skips the fragment, so the shared surface
-exists twice — once per body — and each is meshed independently.
+exists twice — once per body — and each is meshed independently. `Ts, ps` and `Tc, pc` are the field and its
+test function bound to each body's cells (`T.bind(x=..., y=...)`), so each conduction term integrates over its own
+body only.
 
 ```python
 d = jno.shape.regions(
-    substrate=jno.shape.rect(0.0, 0.0, 1.0, L_SUB, size=H_SUB),
-    coating=jno.shape.rect(0.0, L_SUB, 1.0, L_SUB + L_FILM, size=H_FILM),
-    conforming=False,
+    substrate=jno.shape.rect(0, 0, 1, L_SUB, size=H_SUB),
+    coating=jno.shape.rect(0, L_SUB, 1, L_SUB + L_FILM, size=H_FILM),
+    conforming=False,  # no fragment: each body keeps its own mesh and the shared surface exists twice
 ).domain()
+T, phi = d.fem_symbols()
 
-fem = jno.fem([
-    K_SUB  * (Ts.x * ps.x + Ts.y * ps.y),    # steady conduction in the metal substrate
-    K_FILM * (Tc.x * pc.x + Tc.y * pc.y),    # ... and in the ceramic coating
-    -Q * phi.bind(x=xt, y=yt),               # flux in at the top (a natural BC)
-    T(*a) - T(*b),                           # glue the two bodies
-    T(xb, yb) - 0.0,                         # T = 0 at the base
-])
+fem = jno.fem(
+    [
+        K_SUB * (Ts.x * ps.x + Ts.y * ps.y),  # steady conduction in each body
+        K_FILM * (Tc.x * pc.x + Tc.y * pc.y),
+        -Q * phi.bind(x=xt, y=yt),  # flux in at the top
+        T(*fine) - T(*main),  # the tie, a mortar constraint between the two node layouts
+        T(*d.variable("bottom", split=True)) - 0.0,
+    ]
+)
 ```
 
 One conduction term per material region — each integrates over that region's cells only. The tie is

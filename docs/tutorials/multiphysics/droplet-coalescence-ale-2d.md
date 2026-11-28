@@ -15,7 +15,9 @@ $$\mathbf T\mathbf n=-\sigma H\mathbf n \quad\text{on the whole surface},\qquad 
 with $\mathbf w$ the **mesh** velocity and $\mathbf D$ the symmetric gradient. There is no Dirichlet condition
 anywhere and no pressure pin: the traction sets the pressure level by itself.
 
-![Two drops merging, speed on the mesh each step ran on](droplet_coalescence_ale_2d.png)
+![Two drops merging: the liquid (teal) on its own mesh (dark lines) at each step, from two drops 0.02 apart, through the touch and the opening neck, to a single rounded drop at 1.06 capillary times.](droplet_coalescence_ale_2d.gif)
+
+*The computed mesh each step ran on, one frame per three steps; the liquid is the mesh, and the surface is its boundary. The neck opens from 0.08 to 0.51 across the run.*
 
 ## The surface is a term, and so is its motion
 
@@ -23,21 +25,32 @@ The capillary traction is a boundary term; the kinematic condition is a geometry
 entries in the `jno.fem([...])` list:
 
 ```python
-capillary = SIGMA * div_G(vs)                 # T n = -sigma H n, integrated by parts onto the test function
-uf = u.bind(x=xs, y=ys).freeze(np.zeros((n_node, 2)))   # the solved velocity, delivered each step
-fem = jno.fem([momentum, continuity, capillary, u(x0, y0)[0] - 0.0, u(x0, y0)[1] - 0.0,
-               xs.d(ts) - uf[0], ys.d(ts) - uf[1]])     # the surface is Lagrangian: dX/dt = u
+capillary = SIGMA * surface_div  # T n = -sigma H n, integrated by parts onto the test function
+us = u.bind(x=xs, y=ys).freeze(np.zeros((len(np.asarray(d.mesh.points)), 2)))  # the solved velocity, delivered each step
+
+fem = jno.fem(
+    [
+        momentum,
+        continuity,
+        capillary,  # the traction also fixes the pressure level: no Dirichlet condition anywhere
+        u(*ci) - (0.0, 0.0),  # both drops start at rest
+        xs.d(ts) - us[0],  # the surface is Lagrangian: dX/dt = u
+        ys.d(ts) - us[1],
+    ]
+)
 ```
 
-`xs.d(ts) - u` moves the mesh, and inside the weak form `xi.d(ti)` **is** $\mathbf w$, so the convective
+(The fields come from `d.fem_symbols(..., order=1)` rather than `d.unknown`, because `.freeze()` is not on `d.unknown` fields yet.) `xs.d(ts) - us[0]` moves the mesh, and inside the weak form `xi.d(ti)` **is** $\mathbf w$, so the convective
 velocity is $\mathbf u-\mathbf w$ — the ALE form. The nodal values ride with their vertices; nothing is
 projected between meshes.
 
 ## How the topology changes
 
 ```python
-traj = fem.solve(nonlinear=jno.solve.newton(direct=True),
-                 adapt=jno.solve.remesh(alpha=1.2, every=1))
+traj = fem.solve(
+    nonlinear=jno.solve.newton(direct=True),
+    adapt=jno.solve.remesh(alpha=1.2, every=1),  # re-triangulate the moved nodes every step: the topology can change
+)
 ```
 
 `alpha=` re-triangulates the **nodes** — a Delaunay triangulation filtered to the triangles whose
@@ -60,29 +73,25 @@ dropped it is interpolated from the old mesh, the same transfer a remesh uses.
 
 ## What it produces
 
-300 steps — 1.06 capillary times $t_\sigma=\sqrt{\rho R^3/\sigma}$ — in about 10 minutes on this machine
-(CPU), with **130 reconnections** and the mesh growing from 246 to 266 nodes.
+300 steps — 1.06 capillary times $t_\sigma=\sqrt{\rho R^3/\sigma}$ — in about 9 minutes on a CPU, with **151
+reconnections** and the mesh growing from 246 to 283 nodes (849 DOFs at the end).
 
-| $t/t_\sigma$ | bodies | area | width | height | neck | surface | nodes |
-|---|---|---|---|---|---|---|---|
-| 0.00 | **2** | 0.24972 | 0.820 | 0.400 | 0.078 | 2.509 | 246 |
-| 0.27 | **1** | 0.25915 | 0.816 | 0.390 | 0.300 | 2.113 | 255 |
-| 0.53 | 1 | 0.25898 | 0.804 | 0.387 | 0.387 | 2.044 | 258 |
-| 1.06 | 1 | 0.25873 | 0.782 | 0.508 | 0.508 | 1.948 | 266 |
+| $t/t_\sigma$ | bodies | area | width | height | neck | nodes |
+|---|---|---|---|---|---|---|
+| 0.00 | **2** | 0.24972 | 0.820 | 0.400 | 0.078 | 246 |
+| 0.27 | **1** | 0.25954 | 0.817 | 0.392 | 0.304 | 254 |
+| 0.53 | 1 | 0.25936 | 0.807 | 0.389 | 0.389 | 258 |
+| 1.06 | 1 | 0.25908 | 0.783 | 0.510 | 0.510 | 283 |
 
-The neck opens from 0.078 to 0.508 — as tall as the drop itself — and the free surface shrinks from 2.509
-to 1.948, which is what surface tension is for. Peak speed is 9.5, against the capillary velocity
-$\sqrt{\sigma/\rho R}=7.07$. The surface never lengthens in a single step (worst change **+0.00 %**), so
-nothing is being bitten out of it.
+The neck opens from 0.078 to 0.510 — as tall as the drop itself — and the free surface shrinks from 2.509
+to 1.954, which is what surface tension is for. The surface never lengthens by more than **0.01 %** in a
+single step, so nothing is being bitten out of it.
 
 Area is **two** statements, and conflating them would flatter the scheme. Merging *adds* liquid: the bridge
-fills the 0.02 gap the drops left between them, +3.6 % here and nearly all of it in the first few steps.
+fills the 0.02 gap the drops left between them, +3.75 % here and nearly all of it in the first few steps.
 That is the contact model, not an error in the solver. What the solver owes is conservation once the
-topology has settled, and there it holds to **−0.16 %** from just after the merge to the end, across 130
+topology has settled, and there it holds to **−0.18 %** from just after the merge to the end, across 151
 re-triangulations that each rebuild the problem.
-
-*Speed $|\mathbf u|$ at $t=0$, $0.53\,t_\sigma$ and $1.06\,t_\sigma$, each drawn on the mesh that step ran
-on. The drops start at rest; the flow is fastest near the neck as it opens.*
 
 !!! danger "Three things that are silently wrong if you get them wrong"
     **The viscous term must be $2\eta\,\mathbf D(\mathbf u)\!:\!\mathbf D(\mathbf v)$.** The
@@ -98,7 +107,7 @@ on. The drops start at rest; the flow is fastest near the neck as it opens.*
     **Reconnection must run every step.** At `every=2` the mesh tangles (after 352 s at $h=0.05$, 224 s at
     $h=0.04$): the neck opens faster than the triangulation is refreshed.
 
-## Full script
+## What this model is not
 
 - **One capillary time, not full relaxation.** The merged drop is still a rounded dumbbell at
   $1.06\,t_\sigma$ (width 0.783 against the final circle's 0.566). Relaxing all the way takes about
@@ -131,6 +140,8 @@ frequency to −0.4 % and the viscous decay to +4 %), `tests/test_fem_droplets_m
 (PFEM). H. Edelsbrunner & E. P. Mücke, *ACM Trans. Graph.* **13** (1994) 43–72 (alpha shapes). H. Lamb,
 *Hydrodynamics*, 6th ed. (1932), §275 (drop oscillation). E. Bänsch, *Numer. Math.* **88** (2001) 203–235
 (free-surface finite elements).
+
+## Full script
 
 ??? example "The whole script, as it runs in the tests"
 

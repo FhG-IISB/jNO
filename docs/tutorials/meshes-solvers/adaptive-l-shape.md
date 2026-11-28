@@ -20,24 +20,29 @@ run exercises both regimes. The boundary condition is homogeneous on purpose: a 
 only the P1 interpolant of an *inhomogeneous* $g$, so $u=0$ keeps that documented scope limit out of a
 comparison it would otherwise distort.
 
-![The solution with its corner and bump; the h-refined mesh; the enriched node set; and all four runs on
-one error-versus-DOF axis.](adaptive_l_shape.png)
+![The three adaptive methods on the L-shaped domain, from the same coarse mesh: h adds elements (left, the mesh refining around the bump and the re-entrant corner), r moves a fixed node set (middle), p switches on higher-order covers at marked nodes (right, orange dots). The blue circle is the bump, the orange cross the corner.](adaptive_l_shape.gif)
+
+*The computed meshes after each adaptation step (h: four refinement rounds; r: 31 relocation iterations; p: five enrichment rounds). The still below shows the reference solution next to the end states.*
+
+![The reference solution u on the L-shape (corner marked), the final h mesh with 698 nodes, the relocated mesh, and the p-enriched node set (59 % of the nodes).](adaptive_l_shape.png)
 
 ## Result
 
 | method | error $E_\text{ref}-E$ | active DOFs | |
 |---|---|---|---|
-| coarse start | 5.725e-03 | 144 | |
-| **h** | 6.727e-04 | 561 | 8.5× lower |
-| **r** | 9.147e-03 | 144 (+0) | **worse than the start** |
-| **p** | 2.147e-04 | 313 (50 % enriched) | 26.7× lower |
-| **h then p** | **5.773e-05** | 739 (70 %) | **99.2× lower** |
+| coarse start | 5.590e-03 | 147 | |
+| **h** | 6.082e-04 | 614 | 9.2× lower |
+| **r** | 7.996e-03 | 147 (+0) | **worse than the start** |
+| **p** | 1.918e-04 | 357 (59 % enriched) | 29.1× lower |
+| **h then p** | **1.202e-04** | 771 (62 %) | **46.5× lower** |
 
-p reaches **3.1× lower error than h with 56 % of the DOFs**, and composing the two beats either alone.
+The run takes about 5 minutes on a CPU (reference 11,805 DOFs).
+
+p reaches **3.2× lower error than h with 58 % of the DOFs**, and composing the two beats either alone.
 
 !!! warning "The r row is worse than the start, and the objective is why"
     Relocation descends a *mesh functional*, and the default one — arclength equidistribution — targets
-    **resolution**, not this error. It keeps the mesh sane (smallest angle 40.8° → 31.8°) and does not
+    **resolution**, not this error. It keeps the mesh sane (smallest angle 42.7° → 33.0°) and does not
     help here.
 
     `objective="energy"` descends the **Ritz functional** $J(v)=\tfrac12 a(v,v)-(f,v)$ instead. Galerkin
@@ -57,8 +62,8 @@ p reaches **3.1× lower error than h with 56 % of the DOFs**, and composing the 
 This is the interesting half, and one problem with two features is what makes it visible:
 
 ```
-p put its covers:       corner  75% | bump 100% | elsewhere  38%
-h put its elements:     corner 0.0257 | bump 0.0135 | elsewhere 0.0289    (mean cell size)
+p put its covers:    corner  81% | bump 100% | elsewhere  49%
+h put its elements:  corner 0.0239 | bump 0.0128 | elsewhere 0.0281  (mean cell size)
 ```
 
 Both concentrate on the **bump**, because at this resolution the bump dominates the error budget — the
@@ -102,7 +107,7 @@ $r^{2/3}\notin H^2$, and a higher-order space buys its rate from smoothness the 
   pinned, and `max_dofs` budgets against the free count.
 - **A fresh `enrich` starts from plain P1.** Calling it on a field that is already uniformly
   `space="cover"` therefore *removes* enrichment before adding it back selectively — the active DOF
-  count goes **down** at that call (912 → 739 in the h-then-p run above). A fresh cover field carries
+  count goes **down** at that call (the active count of the h-then-p run drops at that call and ends at 771). A fresh cover field carries
   no mask, and a loop that began fully enriched would have nothing left to select. Calling `enrich` a
   **second** time is the other case: it resumes from the mask the first call left, so two budgeted
   runs compose instead of the second undoing the first.

@@ -2,6 +2,10 @@
 
 <span class="tutorial-tag">FEM</span> [:material-download: `melt_pool_laser.py`](melt_pool_laser.py){ .tutorial-download download="melt_pool_laser.py" }
 
+![A laser crossing a steel plate: the computed temperature in the top 0.4 mm of the plate from 300 K (dark) to 2800 K (light yellow), with a white contour at the 1690 K solidus that outlines the melt pool, and a marker for the laser position. The pool forms under the beam, travels with it, and freezes after the beam leaves at 6 ms.](melt_pool_laser.gif)
+
+*Computed temperature over the 20 ms of the run, one frame per two steps of the march (the plate is 1.2 mm long and 0.4 mm deep; lengths in µm). The white line is the contour of the computed temperature at the solidus.*
+
 A laser crosses a steel plate at 0.15 m/s. Metal melts behind it, the pool travels with the beam, and
 once the beam leaves the pool freezes — locking in a stress that was never relieved. This tutorial is
 that whole chain as **one term list, marched once**:
@@ -23,9 +27,8 @@ $c_{\text{eff}} = c_p + L_f\,\mathrm{d}f_\ell/\mathrm{d}T$, where the liquid fra
 smooth ramp through the mushy range. That is a formula, so it goes straight in:
 
 ```python
-fl     = 0.5 * (1.0 + tanh((Ti - T_MID) / T_HALF))      # liquid fraction
-dfl    = 0.5 * (1.0 - tanh((Ti - T_MID) / T_HALF) ** 2) / T_HALF
-c_eff  = CP + L_FUS * dfl                                # the latent-heat spike
+fl = 0.5 * (1.0 + tanh((Ti - T_MID) / T_HALF))
+c_eff = CP + L_FUS * 0.5 * (1.0 - tanh((Ti - T_MID) / T_HALF) ** 2) / T_HALF
 ```
 
 !!! warning "The time step has to resolve the spike"
@@ -40,8 +43,8 @@ soft and cannot support the thermal strain it is under. This is what makes the m
 not zero:
 
 ```python
-s_deg = jno.lag((1.0 - fl) ** 2 + E_MIN)     # E_MIN keeps the block invertible in the melt
-sigma = 2.0 * G_EL * s_deg * eps(w) + LAM * s_deg * trace(eps(w)) * I2 - (3*LAM + 2*G_EL) * s_deg * eps_th
+s_deg = jno.lag((1.0 - fl) ** 2 + E_MIN)
+sigma = s_deg * (2 * G_EL * eps(w) + LAM * tr(eps(w)) * I2 - (3 * LAM + 2 * G_EL) * ALPHA * (Ti - T0) * I2)
 ```
 
 **Radiation is written as a heat-transfer coefficient.** $\varepsilon\sigma(T^4 - T_0^4)$ factors
@@ -53,22 +56,23 @@ $T^4$ sent the solve to $2.8\times10^{8}$ K.
 
 The pool is **~50 µm deep in a 400 µm domain**. A uniform mesh fine enough to resolve it spends almost
 every element on cold metal that only conducts. `size=` accepts a function of position, which becomes
-a gmsh mesh-size callback:
+a gmsh mesh-size callback (three arguments, not two: gmsh calls a size function as `f(x, y, z)` whatever the dimension):
 
 ```python
-# THREE arguments, not two: gmsh calls a size function as f(x, y, z) whatever the dimension.
-h_of = lambda x, y, z: H_FINE + (H_COARSE - H_FINE) * min(1.0, max(0.0, (LY - y) / BAND))
-d = jno.shape.rect(0.0, 0.0, LX, LY, size=h_of).domain(time=(0.0, T_END, NSTEPS + 1))
+h_of = lambda x, y, z: (
+    H_FINE + (H_COARSE - H_FINE) * min(1.0, max(0.0, (LY - y) / BAND))
+)  # three arguments, as gmsh calls it
+d = jno.shape.rect(0, 0, LX, LY, size=h_of).domain(time=(0.0, T_END, NSTEPS + 1))
 ```
 
 | mesh | nodes | through the pool depth |
 |---|---|---|
 | uniform 16 µm | 2,296 | **3 cells** — a recirculation cannot live in that |
 | uniform 4 µm | 35,226 | 12 cells |
-| **graded 4 → 30 µm** | **2,035** | **12 cells** |
+| **graded 4 → 30 µm** | **4,280** | **13 cells** |
 
-Same near-surface resolution as the uniform 4 µm mesh for **17× fewer nodes**, and *fewer* nodes than
-the 16 µm mesh that resolved nothing.
+Same near-surface resolution as the uniform 4 µm mesh for **8× fewer nodes**. (The two uniform rows are
+from an earlier gmsh; the graded row is this script's run.)
 
 !!! danger "`f(x, y)` is the natural thing to write, and it is wrong"
     The callback passes three coordinates in 2-D as well as 3-D. A two-argument function raises inside
@@ -81,16 +85,16 @@ the 16 µm mesh that resolved nothing.
 
 ## What it produces
 
-2,035 nodes / **6,105 DOFs**, 2000 steps of 10 µs over 20 ms — **121 s**.
+4,280 nodes / **12,840 DOFs**, 2000 steps of 10 µs over 20 ms — about **11 minutes** on a CPU.
 
 | | |
 |---|---|
-| peak temperature | **2754 K** at 5.06 ms (solidus 1690 K; steel boils near 3100 K, so this stays in conduction mode) |
-| melt pool | 352 µm long × **49 µm deep — 12 cells through the depth**, 371 molten nodes |
+| peak temperature | **2756 K** at 4.74 ms (solidus 1690 K; steel boils near 3100 K, so this stays in conduction mode) |
+| melt pool | 350 µm long × **53 µm deep — 13 cells through the depth**, 637 molten nodes |
 | beam leaves the domain | 6.0 ms |
 | pool state at 20 ms | **frozen** — 450 K, zero molten nodes |
-| peak distortion | **13.07 µm** at 6.00 ms (surface +6.20 µm) |
-| **residual distortion, cooled** | **1.24 µm**, surface −0.22 to +1.04 µm |
+| peak distortion | **13.143 µm** at 5.99 ms (surface +6.20 µm) |
+| **residual distortion, cooled** | **1.241 µm**, surface −0.225 to +1.039 µm |
 
 About 10% of the peak deformation is locked in permanently. That is the number the model exists to
 produce: the melt could not carry stress, so what froze in is a mismatch, not a spring.
@@ -98,11 +102,12 @@ produce: the melt could not carry stress, so what froze in is a mismatch, not a 
 !!! success "Two checks it has to pass"
     **Physics.** Free thermal expansion over the heated depth is $\alpha\,\Delta T\,L$, with $L$ the
     thermal diffusion length $\sqrt{\alpha t} = 185$ µm at the peak instant. That bounds the surface
-    rise at **≤ 6.38 µm**; the computed rise is **6.20 µm**.
+    rise at **≤ 6.43 µm**; the computed rise is **6.20 µm**.
 
-    **Mesh independence.** The same model on a *uniform* 16 µm mesh (9,184 DOFs, 3 cells through the
-    pool) gives a residual of 1.246 µm and a peak of 13.076 µm, against **1.239 µm** and **13.074 µm**
-    graded — agreement to 0.6% and 0.02%. The grading buys pool resolution, not a different answer.
+    **Mesh independence.** The same model on a *uniform* 16 µm mesh (3 cells through the pool) gave a
+    residual within 1% and a peak within 0.1% of the graded mesh's when it was measured on an earlier
+    mesh (1.246 µm and 13.076 µm against 1.239 µm and 13.074 µm). The grading buys pool resolution, not a
+    different answer.
 
 ## Scope — what this model is not
 
@@ -142,5 +147,5 @@ keyhole. No evaporation and no recoil pressure.
 ??? example "The whole script, as it runs in the tests"
 
     ```python
-    --8<-- "tutorials/multiphysics/melt_pool_laser.py"
+    --8<-- "tutorials/multiphysics/melt_pool_laser.py:code"
     ```

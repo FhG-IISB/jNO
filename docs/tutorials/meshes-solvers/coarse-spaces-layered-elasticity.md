@@ -13,20 +13,23 @@ The problem is plane-strain elasticity on a $4\times1$ block, clamped on the lef
 weight. It is made of four layers whose stiffness alternates between $E=10^4$ and $E=10^4/c$. A contrast
 $c=1$ is a homogeneous block.
 
-![Top: the block's mesh coloured by the 64 METIS subdomains, with black lines at the layer interfaces; the subdomains cut across every interface. Bottom: CG iterations against 4, 16 and 64 subdomains for one-level Schwarz (dashed), Schwarz with the rigid-body coarse space (solid) and with GenEO (dotted, squares), for the homogeneous block (blue) and contrast 1e4 (red).](coarse_spaces_layered_elasticity.png)
+![Top: the 4×1 block cut into its 64 METIS subdomains (one colour each), with black lines at the three layer interfaces; the subdomains ignore the layers, and the rectangle marks the window shown below. Bottom: the magnitude of the last GenEO vector kept by subdomain 3 at contrast 10^4, a motion that lives on that one subdomain and slides across the soft layers.](coarse_spaces_layered_elasticity.png)
+
+*Top: the partition `S` uses. Bottom: one computed GenEO vector, which is zero outside its subdomain (and its overlap). Subdomain 3 keeps 12 vectors; the 64 subdomains keep 339 in all, from 1 to 12 each (about 5 on average), against 3 each (192 in all) for the rigid-body modes.*
 
 ## One value for the rigid-body modes
 
 The coarse space is a **value**. Here it is the three rigid-body modes, written as formulas in the domain's
 coordinates. `parts=S` cuts them to the subdomains of the Schwarz preconditioner `S`, which gives three
 vectors per subdomain. `Q >> S >> Q` is the balancing Neumann–Neumann combination: coarse solve, local
-solves, coarse solve. It is symmetric, so plain CG applies:
+solves, coarse solve. It is symmetric, so plain CG applies (`cg_iterations` runs it and checks the answer against the sparse-direct one):
 
 ```python
-rigid = [(1, 0), (0, 1), (-y, x)]                     # two translations, one rotation
-S = jno.precond.schwarz(parts=64, coarse=False)       # one-level: local solves only
-Q = jno.precond.coarse(rigid, parts=S)                # the modes on S's 64 subdomains
-fem.solve(linear=jno.solve.cg(tol=1e-8), precond=Q >> S >> Q)
+rigid = [(1, 0), (0, 1), (-y, x)]  # the 2-D rigid-body modes: two translations, one rotation
+for p in PARTS:
+    S = jno.precond.schwarz(parts=p, coarse=False)  # one level: local solves on p METIS subdomains
+    Q = jno.precond.coarse(rigid, parts=S)  # the same vectors, cut to S's subdomains
+    its[contrast, "rigid", p] = cg_iterations(fem, Q >> S >> Q, ref)  # balancing Neumann-Neumann
 ```
 
 The same `rigid` works for any number of subdomains, any mesh and either material, because it is
@@ -35,10 +38,10 @@ that vanishes entirely is dropped and logged.
 
 ## What to notice
 
-- **One level grows; two levels don't.** For the homogeneous block, one-level Schwarz takes 55, 110
+- **One level grows; two levels don't.** For the homogeneous block, one-level Schwarz takes 55, 109
   and 170 iterations at 4, 16 and 64 subdomains. With the rigid-body modes it takes 46, 56 and 45.
 - **The contrast leaves a gap that rigid modes cannot close.** At $c=10^4$ the rigid modes still stop
-  the growth (73, 136 and 110, against 80, 195 and 292 for one level), but each count stays two
+  the growth (73, 136 and 110, against 80, 199 and 291 for one level), but each count stays two
   to three times the homogeneous one. A subdomain that straddles a soft layer has more nearly free
   motions than the three rigid ones: the stiff part can slide on the soft part. Those motions are the
   slow modes left over.
@@ -49,22 +52,31 @@ that vanishes entirely is dropped and logged.
   subdomains:
 
   ```python
-  G = jno.precond.coarse(jno.space.geneo(), parts=S)
-  fem.solve(linear=jno.solve.cg(tol=1e-8), precond=G >> S >> G)
+  G = jno.precond.coarse(jno.space.geneo(), parts=S)  # computed from S's subdomains by local eigenproblems
+  its[contrast, "geneo", p] = cg_iterations(fem, G >> S >> G, ref)
   ```
 
   It takes 26, 38 and 40 iterations at contrast $10^4$, against 23, 39 and 36 for the homogeneous block.
   The contrast no longer costs anything. In a homogeneous subdomain it keeps little more than the three
   rigid modes; in one that straddles a soft layer it keeps the sliding motions too.
-- **Every solve is checked.** Each one is compared with the sparse-direct `lu` answer. The counts vary
-  by a few iterations from run to run on a GPU, because the order of floating-point sums changes.
+- **Every solve is checked.** Each one is compared with the sparse-direct `lu` answer. The counts above are from a CPU run; on a GPU they can differ by a few iterations, because the order of floating-point sums changes.
 
 ## Result
 
-METIS cuts the block into compact subdomains with no regard for the layers (top), so most subdomains hold
-both materials. Without a coarse space the iterations grow steadily with the number of subdomains
-(dashed). The rigid-body modes flatten that growth for both materials (solid), but the high-contrast
-curve sits well above the homogeneous one. With GenEO (dotted, squares) the two materials lie on one curve.
+METIS cuts the block into compact subdomains with no regard for the layers (top of the figure), so most
+subdomains hold both materials. Without a coarse space the iterations grow steadily with the number of
+subdomains. The rigid-body modes flatten that growth for both materials, but the high-contrast counts stay
+well above the homogeneous ones. With GenEO the two materials land on the same counts:
+
+| CG iterations to $10^{-8}$ | contrast 1: 4 / 16 / 64 parts | contrast $10^4$: 4 / 16 / 64 parts |
+|---|---|---|
+| one level | 55 / 109 / 170 | 80 / 199 / 291 |
+| rigid-body modes | 46 / 56 / 45 | 73 / 136 / 110 |
+| GenEO | 23 / 39 / 36 | 26 / 38 / 40 |
+
+The problem has 4,068 DOFs, and the whole script runs in about 2 minutes on a CPU. GenEO's vectors are
+built from local eigenproblems: the one drawn above, from a subdomain that straddles the soft layers, is
+a sliding motion that a translation or a rotation cannot represent.
 
 See [Coarse spaces and deflation](../../methods/solvers/coarse-and-schwarz.md#coarse-spaces-and-deflation-jnoprecondcoarse) for
 every form a space can take and every way to combine `coarse` with another preconditioner.

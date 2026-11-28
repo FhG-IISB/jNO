@@ -6,11 +6,15 @@ The gas of a converging-diverging nozzle (`jno.fvm`, the axisymmetric Euler equa
 shell around it (`jno.fem`, transient conduction and thermo-elasticity with the hoop strain). Each problem has its
 own mesh; they meet on the liner through two interface conditions written as for one problem.
 
+![Axisymmetric nozzle at t = 4: the gas half (computed Mach number, from 0 in the chamber to about 4 at the exit) below, and the liner around it (computed temperature, 1.1 at the outer edge to 1.4 at the throat) above, each on its own mesh with its own colour bar.](rocket_nozzle_wall.png)
+
+*Computed fields at the end of the run: Mach number in the gas (finite-volume cells) and temperature in the wall (finite elements), the wall drawn with the displacement of its mesh left out. The liner is hottest at the throat, where the gas is fastest and the heat-transfer coefficient largest.*
+
 ## Result
 
 In eight coupling windows the nozzle starts (exit Mach 2.6) and the liner warms from 1.0 to 1.37 (nondimensional);
 the wall's radial displacement reaches $5.5\times10^{-2}$. Both conditions are loads on the wall, so every window
-takes a single sweep. It runs in under two minutes on a CPU.
+takes a single sweep. It runs in about 4 minutes on a CPU (the first window compiles).
 
 ## The script
 
@@ -28,6 +32,7 @@ takes a single sweep. It runs in under two minutes on a CPU.
 - `measure="axisymmetric"`: the interface weights and the loads the coupling writes on the wall carry $2\pi r$, as
   the wall's own forms do.
 - The gas marches each window with its own explicit steps (`erk` with `cfl=`), and the wall with backward Euler.
-- `domain.tag(name, f(x, n, name))` names the liner from the polygon's edges.
+- `domain.tag(name, f(x, n, name))` names the liner from the polygon's edges (the `edges(...)` helper).
+- The wall's fields are `fem_symbols()`, not `d.unknown`: coupling conditions do not read `d.unknown` fields of a problem yet (filed as a gap).
 
 See [Coupling problems on their own meshes](../../methods/coupling.md).

@@ -26,6 +26,10 @@ the same active DOFs.
 The problem is the one of the [adaptivity tutorial](adaptive-l-shape.md): $-\Delta u = f$ on an
 L-shape, $u = 0$ on the boundary, a re-entrant corner and a smooth bump.
 
+![The weights of the 203 nodes of the coarse L-shaped mesh over 300 projected-gradient iterations for a budget of 52 enriched nodes (left, white to dark blue), and at the end the nodes the greedy enrich loop chose (orange) with the thresholded optimum as rings (right).](soft_enrichment_l_shape.gif)
+
+*The computed weights $w_i$ of the budgeted optimisation (one frame per 5 iterations, linear gate, $k=52$), started from the uniform $k/N$. Most weights go to 0 or 1 on their own, and the nodes that stay on lie in the lower-right arm, around the bump; the right panel compares the result with the nodes the greedy loop picked for the same budget.*
+
 ## What it shows
 
 | enriched nodes $k$ | greedy `enrich` | budgeted optimum | uniform P1, same DOFs |
@@ -37,11 +41,11 @@ L-shape, $u = 0$ on the boundary, a re-entrant corner and a smooth bump.
 | 74 | 2.80e-4 | 2.47e-4 | 3.22e-3 |
 
 Energy error $\Pi - \Pi_{\text{ref}}$ (lower is better), 203-node mesh. The optimum beats greedy marking
-by 10–20 % at every budget, and from three random starts it lands on the same value to five digits. A
+by 10–20 % at every budget, and from three random starts at $k=52$ it lands within 0.3 % of the same value ($4.97\times10^{-4}$ to $4.98\times10^{-4}$). A
 one-shot ranking by the $w = 0$ gradient is **worse** than greedy at every budget but the smallest: the gain comes from the coupling
 between neighbouring covers, which the gradient at $w = 0$ cannot see. A SIMP gate $w^3$ is fine from
-a uniform start but falls into local minima from random ones. The whole optimisation compiles a dozen
-XLA programs; the greedy loop, which re-lowers whenever the mask changes, compiles a few hundred.
+a uniform start but falls into local minima from random ones ($2.8\times10^{-3}$ to $4.4\times10^{-3}$ at $k=52$). The whole optimisation compiles 12
+XLA programs; the greedy loop, which re-lowers whenever the mask changes, compiles 298.
 
 !!! note "Private for now"
     The weights live in `jno.utils.solver.fem_soft_cover`, which is not exposed through `jno.solve`;

@@ -7,12 +7,18 @@ wall around it (`jno.fem`: transient conduction and plane-strain thermo-elastici
 through the three kinds of interface condition, each written as for one problem: the temperatures agree, the heat
 that leaves the gas enters the wall, and the gas pressure loads the wall.
 
+![A quarter of the vessel's cross-section: the computed gas temperature (inner disc, flat cells of the finite-volume mesh) cooling from its hot core while the surrounding wall (finite elements, smooth shading) warms slightly at the bore, on one shared colour scale from 1 to 3. Frames run over the whole time interval, 60 coupling windows.](hot_gas_vessel.gif)
+
+*Computed temperature of the gas and of the wall on one colour scale, one frame per coupling window. The wall warms only to 1.18 on this scale, so it stays dark; the gas cools from 3.*
+
 ## Result
 
-Over ten coupling windows the gas gives 0.094 of heat to the wall; its pressure falls from 3.00 to 2.81, the wall
-warms to 1.18 at the bore (nondimensional) and the bore moves out by $2.7\times10^{-2}$. The heat the wall takes in
-is the heat the gas gave out to 0.3 %. The temperature and flux conditions are a Dirichlet-Neumann pair, iterated
-seven to eleven times per window; the pressure is a load. It runs in under two minutes on a CPU.
+Over sixty coupling windows the gas gives 0.0964 of heat to the wall; its pressure falls from 3.000 to 2.803, the
+wall warms to 1.182 at the bore (nondimensional) and the bore moves out by $2.74\times10^{-2}$. The heat the wall
+takes in is the heat the gas gave out, to the printed precision (drift 0.00 %). The temperature and flux conditions
+are a Dirichlet-Neumann pair, iterated six to seven times per window; the pressure is a load. It runs in under five
+minutes on a CPU. With ten windows the same run gives 0.0938, 2.809, 1.178 and $2.77\times10^{-2}$: the figures need
+the smaller windows to look smooth, the numbers do not.
 
 ## The script
 
@@ -32,10 +38,12 @@ seven to eleven times per window; the pressure is a load. It runs in under two m
   face flux and the gas conserves its energy exactly.
 - **Who takes what.** The coupling probes both sides: the gas, the softer one, takes the temperature, and the wall
   takes the heat flux and the pressure (a load, since it differentiates only the wall).
-- **Steps of their own.** The wall takes one backward Euler step per window; the gas takes twenty explicit steps
-  (`jno.solve.imex`: the fluxes explicit with its CFL substeps, the algebraic temperature solved in every cell).
-  The heat flux the wall receives is the gas's mean over the window, so the heat the wall takes in is the heat the
-  gas gave out. The gas can also step implicitly (`time={gas: None, ...}`, backward Euler): one step per window,
-  about five times its acoustic step limit, gives the same pressure, wall temperature and energy balance.
+- **One step per window.** Both problems take one backward Euler step per window (`time={gas: None, wall: None}`),
+  about five times the gas's acoustic step limit at ten windows. The heat flux the wall receives is the gas's
+  value over the window, so the heat the wall takes in is the heat the gas gave out. The explicit-implicit stepper
+  for the gas (`time={gas: jno.solve.imex("ars222", cfl=0.5), ...}`, twenty substeps per window) is the other
+  spelling; it currently fails in the coupling driver, which is filed as a bug, so this script does not use it.
+- **The wall's fields are `fem_symbols()`,** not `d.unknown`: coupling conditions do not read `d.unknown` fields of
+  a problem yet (filed as a gap).
 
 See [Coupling problems on their own meshes](../../methods/coupling.md).
