@@ -6,7 +6,7 @@ The gas of a converging-diverging nozzle (`jno.fvm`, the axisymmetric Euler equa
 shell around it (`jno.fem`, transient conduction and thermo-elasticity with the hoop strain). Each problem has its
 own mesh; they meet on the liner through two interface conditions written as for one problem.
 
-![Axisymmetric nozzle at t = 4: the gas half (computed Mach number, from 0 in the chamber to about 4 at the exit) below, and the liner around it (computed temperature, 1.1 at the outer edge to 1.4 at the throat) above, each on its own mesh with its own colour bar.](rocket_nozzle_wall.png)
+![Axisymmetric nozzle at t = 4: the gas half (computed Mach number, from 0 in the chamber to about 4 at the exit) below, and the liner around it (computed temperature, 1.1 at the outer edge to 1.4 at the throat) above, each on its own mesh with its own colour map (viridis for the gas, magma for the wall) and bar; the white line is the liner, where the two meshes meet.](rocket_nozzle_wall.png)
 
 *Computed fields at the end of the run: Mach number in the gas (finite-volume cells) and temperature in the wall (finite elements), the wall drawn with the displacement of its mesh left out. The liner is hottest at the throat, where the gas is fastest and the heat-transfer coefficient largest.*
 
