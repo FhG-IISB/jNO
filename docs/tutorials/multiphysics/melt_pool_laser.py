@@ -2,7 +2,7 @@ import os
 from pathlib import Path
 
 # --8<-- [start:code]
-"""A scanning laser on a steel plate: melting, thermal stress and the distortion left behind, marched once."""
+"""A scanning laser on a steel plate: melting, thermal stress (von Mises) and the distortion left behind, marched once."""
 
 import jax
 import numpy as np
@@ -46,8 +46,9 @@ fl = 0.5 * (1.0 + tanh((Ti - T_MID) / T_HALF))
 c_eff = CP + L_FUS * 0.5 * (1.0 - tanh((Ti - T_MID) / T_HALF) ** 2) / T_HALF
 
 # a liquid carries no shear: the moduli scale with the solid fraction squared (lagged: its tangent is what makes the solve stiff)
-s_deg = jno.lag((1.0 - fl) ** 2 + E_MIN)
-sigma = s_deg * (2 * G_EL * eps(w) + LAM * tr(eps(w)) * I2 - (3 * LAM + 2 * G_EL) * ALPHA * (Ti - T0) * I2)
+solid = (1.0 - fl) ** 2 + E_MIN
+thermal = lambda f: (3 * LAM + 2 * G_EL) * ALPHA * (Ti - T0) * f  # the stress that blocked thermal expansion would carry
+sigma = jno.lag(solid) * (2 * G_EL * eps(w) + LAM * tr(eps(w)) * I2 - thermal(I2))
 
 # radiation as a lagged heat-transfer coefficient, an exact rewrite of the quartic that stays stable
 h_rad = jno.lag(EMIS * SIGMA_SB * (Tt**2 + T0**2) * (Tt + T0))
@@ -106,6 +107,35 @@ print(
 )
 assert molten.any() and molten[-1].sum() == 0  # the pool forms and then freezes
 assert 0 < W[k_def][on_top, 1].max() <= bound  # the bulge stays below free expansion
+
+# von Mises stress (GPa) of the solid, plane strain: the out-of-plane stress s_zz is the one the plate cannot relax
+e = eps(w)
+e_xx, e_yy, e_xy = e[..., 0, 0], e[..., 1, 1], e[..., 0, 1]
+iso = LAM * (e_xx + e_yy) - thermal(1.0)  # the isotropic part of the stress, the blocked thermal expansion included
+s_xx, s_yy = solid * (2 * G_EL * e_xx + iso), solid * (2 * G_EL * e_yy + iso)
+s_zz, s_xy = solid * iso, solid * 2 * G_EL * e_xy
+mises = jno.np.sqrt(0.5 * ((s_xx - s_yy) ** 2 + (s_yy - s_zz) ** 2 + (s_zz - s_xx) ** 2) + 3 * s_xy**2) / 1e9
+lump = np.asarray(fem.eval(1.0 * S, traj[0]))[fem.blocks[fem.block_index(T)]]  # nodal weights: rows of a term are integrals
+vm = lambda state: np.asarray(fem.eval(mises * S, state))[fem.blocks[fem.block_index(T)]] / lump  # nodal average per step
+frames = np.arange(0, NSTEPS + 1, 20)  # the steps the animation shows
+VM = np.array([vm(traj[k]) for k in frames])
+k_vm = frames[int(np.argmax(VM.max(axis=1)))]
+
+# check: a plate heated uniformly and free to expand has no in-plane stress, only s_zz = -E alpha dT, so the von Mises value is E alpha dT
+heated, dT = traj[0].copy(), 300.0
+heated[fem.blocks[fem.block_index(T)]] = T0 + dT
+heated[fem.blocks[fem.block_index(w)]] = ((1 + NU) * ALPHA * dT * pts).ravel()  # free in-plane expansion, dT < T_SOL
+free = vm(heated)
+print(
+    f"von Mises: peak {VM.max():.2f} GPa at t = {ts[k_vm] * 1e3:.2f} ms; uniform {dT:.0f} K heating gives {free.mean():.4f} GPa against E alpha dT = {E_MOD * ALPHA * dT / 1e9:.4f}"
+)
+i_hot = int(np.argmax(Tf[frames].max(axis=1)))
+core = int(np.argmax(Tf[frames[i_hot]]))  # the pool's hottest node, inside the liquid
+print(
+    f"stress at the end of the run: {VM[-1].max():.3f} GPa; at the pool's hottest node ({Tf[frames[i_hot], core]:.0f} K) only {VM[i_hot, core]:.4f} GPa"
+)
+assert np.allclose(free, E_MOD * ALPHA * dT / 1e9, rtol=1e-6)  # stress-free in plane, E alpha dT out of plane
+assert VM[i_hot, core] < 0.01 * VM.max()  # the liquid at the heart of the pool carries (almost) none
 # --8<-- [end:code]
 
 if out := os.environ.get("JNO_FIGURE_DATA"):
@@ -113,8 +143,9 @@ if out := os.environ.get("JNO_FIGURE_DATA"):
         Path(out) / "melt_pool_laser.npz",
         points=pts,
         cells=np.asarray(d.mesh.cells_dict["triangle"]),
-        T=Tf[::10].astype(np.float32),
-        t=ts[::10],
+        T=Tf[frames].astype(np.float32),
+        mises=VM.astype(np.float32),
+        t=ts[frames],
         box=[LX, LY],
         laser=[X_START, VSCAN, R0],
         melting=[T_SOL, T_LIQ],

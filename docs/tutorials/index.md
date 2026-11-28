@@ -299,6 +299,12 @@ differences, finite volumes and a PINN, plus one problem each for RCWA and PEEC.
 
     Two oppositely poled ceramic layers bend a cantilever as the voltage swings.
 
+-   ![](multiphysics/electro_osmotic_flow_card.png)
+
+    **[Electro-osmosis](multiphysics/electro-osmotic-flow.md)** · FEM
+
+    Charged walls drive a flow through a 5 % Debye layer; opposite patches turn it back in recirculation cells.
+
 </div>
 
 ## Inverse problems and design
