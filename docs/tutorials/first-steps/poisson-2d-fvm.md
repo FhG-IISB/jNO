@@ -4,9 +4,13 @@
 
 $-\Delta u = f$ on the unit square with $u = 0$ on the boundary: the constraint list of the [FDM primer](poisson-2d-fdm.md), solved by finite volumes, cell- and vertex-centred.
 
+![The cell-centred finite-volume solution on the unit square, one flat colour per triangle in cividis, from dark blue at the boundary to yellow at the centre, with the cell edges drawn faintly.](poisson_2d_fvm.png)
+
+The figure draws the cell values as they are: one flat colour per triangle (mesh size $0.025$), the value the solve returns at `prob.centroids`.
+
 ## Result
 
-Both centerings converge at second order. Cell-centred rel-$L^2$ goes from $4.9\times10^{-3}$ to $1.0\times10^{-3}$ from $h = 0.1$ to $0.05$ on triangles, and vertex-centred from $1.2\times10^{-2}$ to $3.1\times10^{-3}$.
+Both centerings converge at second order. Cell-centred rel-$L^2$ goes from $4.9\times10^{-3}$ to $1.0\times10^{-3}$ to $2.6\times10^{-4}$ for $h = 0.1,\ 0.05,\ 0.025$ on triangles, and vertex-centred from $1.2\times10^{-2}$ to $3.1\times10^{-3}$ to $7.8\times10^{-4}$. Each halving of $h$ divides the error by about four, and the whole script runs in about ten seconds.
 
 ## The script
 

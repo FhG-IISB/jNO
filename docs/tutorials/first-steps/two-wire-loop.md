@@ -10,11 +10,15 @@ output is a circuit.
 The conductor here is a hairpin — out along one wire, across the far end, back along the other — and
 the port is the pair of open ends.
 
+![The magnetic flux density of the solved hairpin in its own plane, as log10 of |B| in tesla in cividis: brightest in the thin gap between the two wires and fading with distance outside them, with a white band where no readout is made around the conductors.](two_wire_loop.png)
+
+At DC the current is the same 222 A in every one of the 103 filaments (a series loop), so it has no picture of its own. The figure shows what it makes instead: the flux density from `sol.field`, a Biot-Savart sum over the solved currents evaluated on a grid in the plane of the loop. The air was never meshed, and the readout is refused inside the copper, hence the white band around each wire.
+
 ## The whole problem statement
 
 ```python
 loop = jno.shape.line(route, r=RAD, size=2e-3).attach(sigma=CU).name("loop")
-sol  = jno.peec([v(*at("A")) - v(*at("B")) - 1.0], freq=0.0).solve()
+sol = jno.peec([v(*at("A")) - v(*at("B")) - 1.0], freq=0.0).solve()  # one volt across the open ends
 ```
 
 Geometry carries the material, the constraint list says only what is impressed on the terminals, and

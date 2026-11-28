@@ -1,48 +1,42 @@
+import os
+from pathlib import Path
+
 # --8<-- [start:code]
-"""2D Poisson equation assembled + solved through ``jno.fem``.
+"""2-D Poisson equation, -Δu = f on the unit square with u = 0 on the boundary, by finite elements.
 
-    -Delta u = f on the unit square, u = 0 on the boundary.
-    Manufactured  u*(x, y) = x(1-x) y(1-y),   f = -Delta u* = 2[x(1-x) + y(1-y)].
-
-A pure finite-element solve: write the weak form as a list of residual terms (volume physics
-+ the essential condition ``u(region) - g``), hand it to ``jno.fem`` -- the single FEM entry --
-and solve with ``fem.solve()``. The default is a matrix-free Jacobi-preconditioned BiCGStab on
-the sparse operator (never densifies); the solver slots choose anything else, e.g. CG for this
-SPD system: ``fem.solve(linear=jno.solve.cg(), precond=jno.precond.jacobi())`` -- see
-``docs/methods/solvers/index.md``.
+Manufactured solution u*(x, y) = x(1-x) y(1-y), so f = 2[x(1-x) + y(1-y)].
 """
+
+import jax
+
+jax.config.update("jax_enable_x64", True)  # CG's tolerance of 1e-8 is out of reach in float32
 
 import jax.numpy as jnp
 import numpy as np
 
 import jno
 
-exact = lambda x, y: x * (1 - x) * y * (1 - y)  # noqa: E731
-
+run = jno.setup(__file__)
 d = jno.shape.rect(0, 0, 1, 1, size=0.03).domain()
-u, phi = d.fem_symbols()
-xi, yi, _ = d.variable("interior", split=True)
+x, y, _ = d.variable("interior", split=True)
 xb, yb, _ = d.variable("boundary", split=True)
-ui, vi = u.bind(x=xi, y=yi), phi.bind(x=xi, y=yi)
 
-f = 2.0 * (xi * (1 - xi) + yi * (1 - yi))
-fem = jno.fem([ui.x * vi.x + ui.y * vi.y - f * vi, u(xb, yb) - 0.0], quad_degree=3)  # weak form + u = 0
-u_fem = jnp.asarray(fem.solve(linear=jno.solve.cg(), precond=jno.precond.jacobi()))  # SPD -> CG
+u = d.unknown()
+v = u.test()
+grad = lambda w: jno.np.jacobian(w, [x, y])
+f = 2 * (x * (1 - x) + y * (1 - y))
 
-pts = np.asarray(fem.points)  # coordinates the DOFs live on
-rel_l2 = float(jnp.linalg.norm(exact(pts[:, 0], pts[:, 1]) - u_fem) / jnp.linalg.norm(exact(pts[:, 0], pts[:, 1])))
-print(f"\nPoisson via jno.fem: dofs={fem.dofs}  rel_L2={rel_l2:.3e}")
+fem = jno.fem([jno.np.inner(grad(u), grad(v)) - f * v, u(xb, yb) - 0.0], quad_degree=3)  # weak form, u = 0 on the boundary
+u_h = jnp.asarray(fem.solve(linear=jno.solve.cg(), precond=jno.precond.jacobi()))  # SPD: conjugate gradients
+
+p = np.asarray(fem.points)  # where the DOFs live
+exact = p[:, 0] * (1 - p[:, 0]) * p[:, 1] * (1 - p[:, 1])
+rel_l2 = float(jnp.linalg.norm(u_h - exact) / jnp.linalg.norm(exact))
+print(f"Poisson via jno.fem: dofs={fem.dofs}  rel_L2={rel_l2:.3e}")
 assert fem.is_linear and rel_l2 < 5e-2
 # --8<-- [end:code]
 
 # ---- data for the figures (tools/tutorial_figures/poisson_2d_fem.py), only when asked ----
-import os  # noqa: E402
-from pathlib import Path  # noqa: E402
-
 if out := os.environ.get("JNO_FIGURE_DATA"):
-    np.savez_compressed(
-        Path(out) / "poisson_2d_fem.npz",
-        points=pts[:, :2],
-        triangles=np.asarray(d.mesh_connectivity["triangles"]),
-        u=np.asarray(u_fem),
-    )
+    tri = np.asarray(d.mesh_connectivity["triangles"])
+    np.savez_compressed(Path(out) / "poisson_2d_fem.npz", points=p[:, :2], triangles=tri, u=np.asarray(u_h))

@@ -7,19 +7,22 @@ assembled through `jno.fem`. It is the primer for the API: write the weak form a
 residual terms — the volume physics plus the essential boundary condition as `u(region) - g` —
 and solve the assembled `A u = b`.
 
-![Left: computed Poisson solution on the unit square. Middle: signed nodal error versus the manufactured exact field. Right: relative L2 error against DOFs on a log-log axis from five real re-solves.](poisson_2d_fem.png)
+![The computed Poisson solution on the unit square in magma, a single bump peaking near 0.0625 at the centre, with white level lines.](poisson_2d_fem.png)
 
 ## The weak form
 
-The trial/test functions come from `d.fem_symbols()`; binding them to the quadrature
-coordinates gives the `.x` / `.y` derivatives, and the Dirichlet condition is simply the term
-`u(xb, yb) - 0.0`:
+`u = d.unknown()` is the trial function and `v = u.test()` its test function. The weak form
+$\int \nabla u\cdot\nabla v - f\,v = 0$ is one term, written as on paper with a `grad` alias, and the
+Dirichlet condition is the term `u(xb, yb) - 0.0`:
 
 ```python
-ui, vi = u.bind(x=xi, y=yi), phi.bind(x=xi, y=yi)
-f = 2.0 * (xi * (1 - xi) + yi * (1 - yi))
-fem = jno.fem([ui.x * vi.x + ui.y * vi.y - f * vi, u(xb, yb) - 0.0], quad_degree=3)
-u_fem = jnp.asarray(fem.solve(linear=jno.solve.cg(), precond=jno.precond.jacobi()))  # SPD -> CG
+u = d.unknown()
+v = u.test()
+grad = lambda w: jno.np.jacobian(w, [x, y])
+f = 2 * (x * (1 - x) + y * (1 - y))
+
+fem = jno.fem([jno.np.inner(grad(u), grad(v)) - f * v, u(xb, yb) - 0.0], quad_degree=3)  # weak form, u = 0 on the boundary
+u_h = jnp.asarray(fem.solve(linear=jno.solve.cg(), precond=jno.precond.jacobi()))  # SPD: conjugate gradients
 ```
 
 ## What to notice
@@ -30,11 +33,14 @@ u_fem = jnp.asarray(fem.solve(linear=jno.solve.cg(), precond=jno.precond.jacobi(
   the **solver slots** pick a structure-appropriate method — CG for this SPD system — without
   ever densifying. See [Choosing the solver](../../methods/fem/index.md) for the full `jno.solve` /
   `jno.precond` namespaces.
-- The solution is audited against the manufactured field $u^\*=x(1-x)y(1-y)$ (rel-$L^2 \approx 8\times10^{-3}$).
+- The solution is audited against the manufactured field $u^\*=x(1-x)y(1-y)$ (rel-$L^2 \approx 1.0\times10^{-4}$ on the mesh used here).
 
 ## Result
 
-The computed field (left) matches the manufactured $u^\*=x(1-x)y(1-y)$ to rel-$L^2\approx8.6\times10^{-3}$ (middle, signed error). Re-solving on five successively finer meshes (right) shows the error falling as the mesh is refined.
+The mesh has size $0.03$ and 1438 degrees of freedom; the solve takes about a second. The computed field
+matches the manufactured $u^\*=x(1-x)y(1-y)$ to rel-$L^2\approx1.0\times10^{-4}$. The figure shows the
+nodal field with its level lines (nine, evenly spaced between the extremes). The run switches on 64-bit
+floats, because conjugate gradients to a tolerance of $10^{-8}$ is out of reach in float32.
 
 ## Full script
 
