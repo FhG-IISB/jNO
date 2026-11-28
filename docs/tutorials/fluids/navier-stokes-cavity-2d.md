@@ -8,41 +8,63 @@ state, governed by the incompressible Navier–Stokes equations:
 
 $$\partial_t\mathbf u + (\mathbf u\!\cdot\!\nabla)\mathbf u - \nu\,\Delta\mathbf u + \nabla p = 0,\qquad \nabla\!\cdot\mathbf u = 0,\qquad \mathrm{Re}=\tfrac{UL}{\nu}=200.$$
 
-![Animation: from a fluid at rest, the moving lid spins up a single large recirculating vortex whose
-centre sits above and toward the moving-lid side; two small counter-rotating eddies form in the
-bottom corners.](navier_stokes_cavity_2d.gif)
+![Animation: from a fluid at rest, the moving lid spins up a single large recirculating vortex whose centre
+sits above the middle and toward the moving-lid side, with a small eddy in the bottom-right corner; the colour
+is the speed, from dark (still) to light (the lid), with white streamlines.](navier_stokes_cavity_2d.gif)
+
+The colour is the speed of the computed P2 velocity at the mesh vertices, and the white lines are streamlines
+traced through it (linearly interpolated onto a grid, from the same start points in every frame, so they move
+continuously). The scale saturates at 0.6, so only the thin layer under the lid, where the speed rises to 1,
+is clipped. 81 frames, $t = 0$ to $8$.
 
 ## The convective term is the whole point
 
-`(u·∇)u` is written `inner(grad u, u)` — the unknown contracted **with itself**, a true
-nonlinearity (unlike the bilinear `inner(grad u, grad v)`, which is trial × *test*). `jno.fem`
+`(u·∇)u` is written `dot(dot(grad(u), u), v)` — the unknown contracted **with itself**, a true
+nonlinearity (unlike the bilinear `ddot(grad(u), grad(v))`, which is trial × *test*). `jno.fem`
 detects this and routes the coupled system to its nonlinear operator, with the Jacobian from
 autodiff:
 
 ```python
-conv = inner(gu, ub, n_contract=1)                            # (u·∇)u
-momentum = inner(ub.t, vb, n_contract=1) + inner(conv, vb, n_contract=1) \
-         + nu*inner(gu, gv, n_contract=2) - pp*trace(gv)
-fem = jno.fem([momentum, -qq*trace(gu), ...lid + no-slip + IC...])
-assert fem.is_transient and not fem.is_linear                  # transient + nonlinear + coupled
+grad = lambda w: jno.np.jacobian(w, [x, y])
+div = lambda w: jno.np.trace(grad(w))
+dot, ddot = jno.np.inner, lambda a, b: jno.np.inner(a, b, n_contract=2)
+dt = lambda w: w.bind(x=x, y=y, t=t).t
+
+fem = jno.fem(
+    [
+        dot(dt(u), v) + dot(dot(grad(u), u), v) + NU * ddot(grad(u), grad(v)) - p * div(v),  # momentum
+        -q * div(u),  # continuity
+        u(xb, yb)[0] - lid,  # the moving lid on top, no slip elsewhere
+        u(xb, yb)[1] - 0.0,
+        p.pin(),  # fix the pressure level
+        u(*ci) - 0.0,  # start from rest
+    ]
+)
+assert fem.is_transient and not fem.is_linear  # the convective term (u.grad)u makes it nonlinear
 ```
 
 ## `fem.solve()` does the implicit stepping
 
 `fem.solve()` integrates the nonlinear transient system itself — **backward Euler with a Newton solve
-per step** — and returns the differentiable forward trajectory. For a transient solve the result is a
-*trace node*, so we read the concrete trajectory (one DOF vector per time step) through a minimal crux:
+per step** — and returns the differentiable forward trajectory; `.eval()` reads the concrete trajectory,
+one DOF vector per time level:
 
 ```python
-sol  = fem.solve()                                   # the implicit stepping happens inside
-traj = np.asarray(jno.core([sol.mse]).eval([sol]))   # (n_steps, dofs) over the time grid
+traj = np.asarray(fem.solve(linear=jno.solve.lu()).eval())   # (time levels, dofs)
 ```
+
+The momentum and continuity rows form a saddle system with no pressure diagonal, so `lu()` is the right
+linear solver here (without it jNO warns that the default Jacobi-BiCGStab can return a pressure with no
+correct digits); it also makes the run much faster.
 
 ## Result
 
 From rest, a primary vortex spins up; at Re=200 its centre sits **off-centre** (a convective effect —
-Stokes flow would be symmetric) and two secondary **corner eddies** appear at the bottom — the
-textbook cavity structure.
+Stokes flow would be symmetric) and secondary **corner eddies** appear at the bottom — the textbook cavity
+structure. On a mesh of size 0.025 (17,053 DOFs) with 80 steps of 0.1 the run takes about two minutes; the
+last step changes the state by $2.7\times10^{-3}$ (relative) and the centre-line $u_x$ is $+0.249$ in the top
+third and $-0.070$ in the bottom third. On the coarse mesh this tutorial used to run (size 0.045, 32 steps of
+0.25, 5,894 DOFs) the same script gives $6.9\times10^{-3}$, $+0.261$ and $-0.064$.
 
 ## What to notice
 

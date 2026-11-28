@@ -15,9 +15,11 @@ Configuration is Schäfer & Turek (1996), benchmark 2D-2.
 ![Vorticity through one shedding cycle: alternating vortices form on the cylinder and convect down the
 channel as a von Karman street.](vortex_shedding_dfg_2d2.gif)
 
-Vorticity `w = dv/dx - du/dy`, computed from the P1 element gradients — the exact derivative of the
-velocity the run solved for, one value per cell. Near field only (`x < 1.4`); the colour range is set
-from the **wake**, so the attached shear layer on the cylinder (which reaches `|w| ~ 380`) saturates.
+Vorticity `ω = ∂v/∂x − ∂u/∂y`, computed from the P1 element gradients — the exact derivative of the
+velocity the run solved for, one value per cell, averaged to the nodes with the cell areas as weights so it
+can be shaded smoothly. The animation is the last shedding cycle of the fine run below (6 s of flow, one
+frame per two time steps). The colour range is set from the **wake** (`x > 0.35`), so the attached shear
+layer on the cylinder, which is far stronger, saturates.
 
 ## Why the Strouhal number and not the drag
 
@@ -35,10 +37,6 @@ in the wake, read straight out of the trajectory — so this benchmark is reacha
 Equal-order P1/P1, BDF2, quasi-static `tau`. `St` converges **monotonically from below** under both
 mesh and step refinement:
 
-![Left: the transverse velocity at a wake probe, growing from rest into a limit cycle. Right: the
-Strouhal number against DOF count for two step sizes, approaching the published reference
-band.](vortex_shedding_dfg_2d2_strouhal.png)
-
 | mesh size | DOFs | `dt` | scheme | St | vs 0.30 |
 |---|---|---|---|---|---|
 | 0.040 | 2,778 | 0.005 | BDF2 | 0.2660 | −11.3 % |
@@ -46,11 +44,14 @@ band.](vortex_shedding_dfg_2d2_strouhal.png)
 | 0.022 | 7,767 | 0.005 | BDF2 | 0.2752 | −8.3 % |
 | 0.016 | 13,812 | 0.005 | BDF2 | 0.2827 | −5.8 % |
 | 0.022 | 7,767 | **0.0025** | BDF2 | 0.2862 | −4.6 % |
-| **0.016** | **13,812** | **0.0025** | **BDF2** | **0.2899** | **−3.4 %** |
+| 0.016 | 13,812 | 0.0025 | BDF2 | 0.2899 | −3.4 % |
+| **0.010** | **42,216** | **0.0025** | **BDF2** | **0.2930** | **−2.3 %** |
 
 Halving `dt` at fixed mesh moves `St` about as much as refining the mesh at fixed `dt`, so **neither**
-error dominates — this run is coarse in both, and the remaining 3.4 % is consistent with that rather
-than with a defect in the formulation.
+error dominates — even the last row (the one the script above runs and the animation shows; 1,827 s on
+the CPU) is coarse in both, and the remaining 2.3 % is consistent with that rather than with a defect in
+the formulation. The first five rows were measured with an earlier mesher; with the current one, mesh size
+0.022 gives 9,423 DOFs and, at `dt` = 0.005 (1200 steps, about five minutes on the CPU), St = 0.2832.
 
 ## BDF2 versus backward Euler, on a real problem
 
@@ -76,7 +77,7 @@ has not been measured.
 
 ## Scope
 
-- **St is still 3.4 % low** at the finest configuration run, and converging. This is not a converged
+- **St is still 2.3 % low** at the finest configuration run, and converging. This is not a converged
   benchmark result and is not presented as one.
 - **Drag and lift are not reported** — see above. That is a jNO capability gap, not a choice.
 - The wake probe sits at one point; `St` from zero crossings over the second half of the trajectory
@@ -86,8 +87,23 @@ has not been measured.
 - `linear=jno.solve.lu(backend="host")` is not cosmetic: the device sparse factorisation ran out of
   cuSolver memory at 4,512 DOFs on an 8 GB card, and the host route was also **3.8× faster** here.
 
-## The script
+## The stabilised momentum and continuity terms
 
 ```python
---8<-- "tutorials/fluids/vortex_shedding_dfg_2d2.py:code"
+G = d.cell_metric
+tau = jno.lag(((2 / dt) ** 2 + dot(u, dot(G, u)) + C_I * NU**2 * ddot(G, G)) ** -0.5)
+r_m = adv(u, u) - NU * jno.np.laplacian(u, [x, y]) + grad(p)
+momentum = dot(ddt(u), v) + dot(adv(u, u), v) + NU * ddot(grad(u), grad(v)) - p * div(v) + tau * dot(adv(v, u), r_m)
+continuity = -q * div(u) - tau * dot(grad(q), r_m)
 ```
+
+SUPG is the `+ tau * dot(adv(v, u), r_m)` in the momentum row and PSPG the `- tau * dot(grad(q), r_m)` in the
+continuity row, as in the [stabilised-flow tutorial](navier-stokes-stabilised-2d.md).
+
+## Full script
+
+??? example "The whole script, as it runs in the tests"
+
+    ```python
+    --8<-- "tutorials/fluids/vortex_shedding_dfg_2d2.py:code"
+    ```

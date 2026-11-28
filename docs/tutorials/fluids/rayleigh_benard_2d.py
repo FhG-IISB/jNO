@@ -1,123 +1,82 @@
+import os
+from pathlib import Path
+
 # --8<-- [start:code]
-"""A 2D "pot heated from below": Rayleigh-Benard convection (heat + fluid flow, fully coupled).
+"""Rayleigh-Benard convection in a pot heated from below: the Boussinesq model, fully coupled.
 
-Heat a layer of fluid from below and it does not just conduct -- above a critical temperature
-difference the hot fluid becomes buoyant, rises, cold fluid sinks, and the layer breaks into rolling
-convection cells. This is the **Boussinesq** model: incompressible Navier-Stokes with a buoyancy body
-force proportional to temperature, two-way coupled to an advection-diffusion equation for the heat.
+    u_t + (u.grad)u = -grad p + Pr lap u + Pr Ra T e_y     (momentum + buoyancy)
+    div u = 0
+    T_t + u.grad T = lap T                                  (heat)
 
-    du/dt + (u.grad)u = -grad p + Pr lap u + Pr*Ra * T e_y      (momentum + buoyancy)
-    div u = 0                                                    (incompressible)
-    dT/dt + u.grad T  = lap T                                    (heat: advected + diffused)
-
-Three coupled fields -- velocity ``u`` (P2), pressure ``p`` (P1), temperature ``T`` (P1) -- written as
-a single ``jno.fem([...])``. The coupling is genuinely two-way: **buoyancy** ``Pr*Ra*T`` feeds heat
-into the momentum balance (a linear cross term), and **advection** ``u.grad T`` feeds the flow into the
-heat balance (a product of two *different* unknowns -> nonlinear). The whole system routes through the
-coupled nonlinear Newton path; ``fem.solve()`` marches it in time internally -- backward-Euler + Newton
-at the domain's time step -- and we watch the rolls grow from rest.
-
-Boundary/initial conditions for the pot: **no-slip** walls (``u=0``), a **hot floor / cold lid** with
-the conductive profile held on the walls (``T = 1 - y``), and the fluid starting **at rest** from the
-conductive state plus a tiny perturbation that seeds the instability. The animation is the *computed*
-temperature with the *computed* velocity arrows -- nothing painted in.
+Velocity (P2), pressure (P1) and temperature (P1) in one jno.fem. No slip on the walls, a hot floor and a cold
+lid with the conductive profile on the walls, and a rest state plus a small perturbation to seed the rolls.
 """
 
-import os
-
-os.environ["MPLBACKEND"] = "Agg"
-os.environ.setdefault("XLA_PYTHON_CLIENT_MEM_FRACTION", "0.5")
-
 import jax
+import numpy as np
+from scipy.interpolate import LinearNDInterpolator
 
-jax.config.update("jax_enable_x64", True)  # the assembler builds in float64
+import jno
 
-import matplotlib.tri as mtri  # noqa: E402  (used by the convective-flux verification below)
-import numpy as np  # noqa: E402
-
-import jno  # noqa: E402
-
-Pr, Ra = 1.0, 1.0e4  # Prandtl, Rayleigh (Ra >> Ra_c ~ 1708 -> vigorous convection)
-Lx, Ly = 2.0, 1.0  # a wide-ish pot -> a pair of counter-rotating rolls
-dt, nsteps, nframes = 0.002, 150, 150  # integration step / count -> fem.solve() reads dt from the domain
-#                                      time grid below (stop ~when the rolls establish, no static tail)
+jax.config.update("jax_enable_x64", True)
+run = jno.setup(__file__)
+Pr, Ra = 1.0, 1.0e4  # Ra >> Ra_c ~ 1708: the layer must convect
+Lx, Ly = 2.0, 1.0
+dt, nsteps = 0.002, 150
 
 d = jno.shape.rect(0, 0, Lx, Ly, size=0.03).domain(time=(0.0, nsteps * dt, nsteps + 1))
-u, v = d.fem_symbols(value_shape=(2,), names=("u", "v"), order=2)  # P2 velocity
-p, q = d.fem_symbols(names=("p", "q"), order=1)  # P1 pressure
-T, sT = d.fem_symbols(names=("T", "sT"), order=1)  # P1 temperature
-xi, yi, ti = d.variable("interior", split=True)
+x, y, t = d.variable("interior", split=True)
 xb, yb, _ = d.variable("boundary", split=True)
-ci = d.variable("initial", split=True)
-ub, vb = u.bind(x=xi, y=yi, t=ti), v.bind(x=xi, y=yi, t=ti)
-pb, qb = p.bind(x=xi, y=yi, t=ti), q.bind(x=xi, y=yi, t=ti)
-Tb, sb = T.bind(x=xi, y=yi, t=ti), sT.bind(x=xi, y=yi, t=ti)
+x0, y0, _ = d.variable("initial", split=True)
 
-ux, uy, vx, vy = ub[0], ub[1], vb[0], vb[1]
-uxx, uxy, uyx, uyy = ub.x[0], ub.y[0], ub.x[1], ub.y[1]  # grad-then-index: d u_i / d x_j
-vxx, vxy, vyx, vyy = vb.x[0], vb.y[0], vb.x[1], vb.y[1]
-momentum = (
-    (ub.t[0] * vx + ub.t[1] * vy)  # du/dt
-    + ((ux * uxx + uy * uxy) * vx + (ux * uyx + uy * uyy) * vy)  # (u.grad)u  -- nonlinear
-    + Pr * (uxx * vxx + uxy * vxy + uyx * vyx + uyy * vyy)  # Pr grad u : grad v
-    - pb * (vxx + vyy)  # -p div v
-    - Pr * Ra * Tb * vy  # buoyancy: temperature -> momentum
-)
-continuity = qb * (uxx + uyy)  # div u = 0
-energy = Tb.t * sb + (ux * Tb.x + uy * Tb.y) * sb + (Tb.x * sb.x + Tb.y * sb.y)  # dT/dt + u.grad T - lap T
+u = d.unknown.vector(2, order=2)  # P2 velocity  ┐ Taylor-Hood
+p = d.unknown.scalar(name="p")  # P1 pressure  ┘
+T = d.unknown.scalar(name="T")  # P1 temperature
+v, q, s = u.test(), p.test(), T.test()
 
-Tcond = 1.0 - ci[1] / Ly  # conductive profile: 1 (hot) at the floor, 0 (cold) at the lid
-T0 = Tcond + 0.05 * jno.np.sin(2 * np.pi * ci[0] / Lx) * jno.np.sin(np.pi * ci[1] / Ly)  # seed the rolls
+grad = lambda w: jno.np.jacobian(w, [x, y])
+div = lambda w: jno.np.trace(grad(w))
+dot, ddot = jno.np.inner, lambda a, b: jno.np.inner(a, b, n_contract=2)
+ddt = lambda w: w.bind(x=x, y=y, t=t).t
+
+# the two-way coupling: buoyancy carries T into the momentum, advection carries u into the heat
+momentum = dot(ddt(u), v) + dot(dot(grad(u), u), v) + Pr * ddot(grad(u), grad(v)) - p * div(v) - Pr * Ra * T * v[1]
+heat = ddt(T) * s + dot(u, grad(T)) * s + dot(grad(T), grad(s))
+
 fem = jno.fem(
     [
         momentum,
-        continuity,
-        energy,
-        u(xb, yb) - 0.0,  # no-slip walls (all-component vector Dirichlet)
-        T(xb, yb) - (1.0 - yb / Ly),  # hot floor / cold lid, conductive profile on the walls
-        p.pin(),  # gauge-fix: remove the pressure null space
-        u(*ci) - 0.0,  # start at rest (all-component vector initial condition)
-        T(*ci) - T0,
+        -q * div(u),  # continuity
+        heat,
+        u(xb, yb) - 0.0,  # no slip
+        T(xb, yb) - (1 - yb / Ly),  # hot floor, cold lid
+        p.pin(),
+        u(x0, y0) - 0.0,  # start at rest, with the conductive profile plus a perturbation
+        T(x0, y0) - (1 - y0 / Ly + 0.05 * jno.np.sin(2 * np.pi * x0 / Lx) * jno.np.sin(np.pi * y0 / Ly)),
     ]
 )
-assert fem.is_transient and not fem.is_linear, "Boussinesq convection is transient + nonlinear"
-off = fem.offsets
-print(f"\n2D Rayleigh-Benard pot (Ra={Ra:g}, Pr={Pr:g}): dofs={fem.dofs}, steps={nsteps}")
+assert fem.is_transient and not fem.is_linear  # buoyancy and advection couple the fields both ways
+traj = np.asarray(fem.solve(linear=jno.solve.lu()).eval())  # backward Euler + Newton per step, a direct saddle solve
 
-# fem.solve() marches the coupled nonlinear system itself -- backward Euler + Newton per step over the
-# domain's time grid -- and returns a differentiable trace node; evaluate the forward trajectory (one
-# full DOF vector per step, row 0 = the rest initial state) through a minimal crux.
-sol = fem.solve(linear=jno.solve.lu())  # a saddle point: a direct factorisation per Newton step
-traj = np.asarray(jno.core([sol.mse]).eval([sol]))  # (nsteps + 1, dofs)
-save_every = max(1, nsteps // nframes)
-frames = traj[::save_every]  # subsample rows for the animation (row 0 = rest, then every save_every)
-
-pts_v = np.asarray(fem.field_points[0])  # P2 velocity nodes
-pts_T = np.asarray(fem.field_points[2])  # P1 temperature nodes
-vel = frames[:, off[0] : off[1]].reshape(frames.shape[0], -1, 2)
-Tf = frames[:, off[2] :]  # temperature frames
-tris = np.asarray(d.built_mesh.cells_dict["triangle"])
-triT = mtri.Triangulation(pts_T[:, 0], pts_T[:, 1], tris)
-umax0, umaxF = float(np.abs(vel[0]).max()), float(np.abs(vel[-1]).max())
-# convective vertical heat flux <u_y * T> (T interpolated to the velocity nodes): positive for
-# Rayleigh-Benard convection -- hot fluid rises (u_y>0, T high), cold sinks (u_y<0, T low).
-Tvel = np.asarray(mtri.LinearTriInterpolator(triT, Tf[-1])(pts_v[:, 0], pts_v[:, 1]))
-conv_flux = float(np.nanmean(vel[-1, :, 1] * Tvel))
-print(f"  convection onset: max|u| {umax0:.3f} (rest) -> {umaxF:.2f}  |  convective heat flux <u_y T> = {conv_flux:+.3f}")
-assert umaxF > 1.0 and conv_flux > 0.0, "expected convection to develop with upward heat transport"
+pts_v, pts_T = np.asarray(fem.field_points[0]), np.asarray(fem.field_points[2])
+vel = traj[:, fem.offsets[0] : fem.offsets[1]].reshape(len(traj), -1, 2)
+Tf = traj[:, fem.offsets[2] :]
+Tv = LinearNDInterpolator(pts_T[:, :2], Tf[-1])(pts_v[:, :2])  # T at the velocity nodes
+flux = np.nanmean(vel[-1, :, 1] * Tv)  # <u_y T>: positive when hot fluid rises and cold sinks
+print(
+    f"Ra={Ra:g} Pr={Pr:g}: dofs={fem.dofs}, {nsteps} steps  max|u| {np.abs(vel[0]).max():.3f} (rest) -> {np.abs(vel[-1]).max():.2f}  <u_y T> = {flux:+.3f}"
+)
+assert np.abs(vel[-1]).max() > 1.0 and flux > 0.0  # convection onsets and carries heat upward
 # --8<-- [end:code]
-
-# ---- data for the figures (tools/tutorial_figures/rayleigh_benard_2d.py), only when asked ----
-from pathlib import Path  # noqa: E402
 
 if out := os.environ.get("JNO_FIGURE_DATA"):
     np.savez_compressed(
         Path(out) / "rayleigh_benard_2d.npz",
         points_T=pts_T[:, :2],
         points_v=pts_v[:, :2],
-        triangles=tris,
+        triangles=np.asarray(d.mesh.cells_dict["triangle"]),
         T=Tf.astype(np.float32),
         velocity=vel.astype(np.float32),
-        t=np.arange(len(Tf)) * save_every * dt,
+        t=np.arange(len(Tf)) * dt,
         box=np.array([Lx, Ly, Ra, Pr]),
     )

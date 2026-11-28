@@ -15,6 +15,7 @@ import matplotlib.tri as mtri
 import numpy as np
 import style as fs
 from matplotlib.patches import Circle
+from PIL import Image
 
 data, out, make_gif = np.load(sys.argv[1]), Path(sys.argv[2]), "--gif" in sys.argv
 fs.apply()
@@ -41,6 +42,22 @@ wake = pts[:, 0] > CX + 3 * RR
 vmax = float(np.percentile(np.abs(w[:, wake]), 99.5))  # the colour bar rounds it
 
 
+def save_gif(gif, path, hold):
+    """Write the frames with one palette built from every 4th frame (the colour ramp then does not band)."""
+    pal = Image.fromarray(np.concatenate(gif.frames[::4])).quantize(colors=255, method=Image.Quantize.MEDIANCUT)
+    q = [Image.fromarray(f).quantize(palette=pal, dither=Image.Dither.NONE) for f in gif.frames]
+    ms = int(round(1000 / gif.fps))
+    q[0].save(
+        path,
+        save_all=True,
+        append_images=q[1:],
+        optimize=True,
+        loop=0,
+        duration=[ms] * (len(q) - 1) + [int(1000 * hold)],
+        disposal=1,
+    )
+
+
 def draw(ax, k, *, bar=True, scale=None):
     fs.field(ax, tri, w[k], vmin=-vmax, vmax=vmax, bar=bar, scale=scale, contours=0)
     ax.add_patch(Circle((CX, CY), RR, facecolor="white", edgecolor=fs.INK, lw=0.6, zorder=3))
@@ -48,13 +65,7 @@ def draw(ax, k, *, bar=True, scale=None):
     ax.set_ylim(0, H)
 
 
-# main still: one instant, the whole channel
-k0 = len(t) // 3
-fig, ax = plt.subplots(figsize=(6.4, 1.55))
-draw(ax, k0, scale=0.1)
-ax.texts[-1].set_text("0.1 m")
-fs.label(ax, f"vorticity $\\omega$,  t = {t[k0]:.2f} s")
-fs.save(fig, out / "vortex_shedding_dfg_2d2.png")
+k0 = len(t) // 3  # the instant on the card
 
 # gallery card: the near wake, edge to edge
 fig, ax = fs.card_axes()
@@ -67,9 +78,9 @@ fs.save_card(fig, out / "vortex_shedding_dfg_2d2_card.png")
 
 if make_gif:  # one shedding cycle, looping
     per = int(round(float(data["period"]) / (t[1] - t[0])))
-    gif = fs.Gif(fps=24, dpi=120)
+    gif = fs.Gif(fps=24, dpi=100)
     fig, ax = plt.subplots(figsize=(6.4, 1.55))
-    for k in range(len(t) - per, len(t)):  # every step: a seamless loop
+    for k in range(len(t) - per, len(t), 2):  # every other step: a seamless loop
         ax.clear()
         for a in fig.axes[1:]:
             a.remove()
@@ -77,4 +88,4 @@ if make_gif:  # one shedding cycle, looping
         ax.texts[-1].set_text("0.1 m")
         fs.label(ax, f"vorticity $\\omega$,  t = {t[k]:.2f} s")
         gif.add(fig)
-    gif.save(out / "vortex_shedding_dfg_2d2.gif", hold_last=1 / 24, colors=255)
+    save_gif(gif, out / "vortex_shedding_dfg_2d2.gif", 1 / 24)

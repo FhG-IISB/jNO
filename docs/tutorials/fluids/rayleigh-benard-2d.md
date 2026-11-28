@@ -7,9 +7,12 @@ conducting: hot fluid becomes buoyant and rises, cold fluid sinks, and the layer
 **rolling convection cells**. This is the canonical multiphysics problem — incompressible flow coupled
 to heat transport — and it falls out of one `jno.fem([...])`.
 
-![A rectangular pot, temperature shown hot (red) at the floor to cold (blue) at the lid, with the
-computed velocity arrows forming counter-rotating convection rolls — hot plumes rising, cold plumes
-sinking.](rayleigh_benard_2d.gif)
+![A rectangular pot with the temperature in colour, from the hot floor (light) to the cold lid (dark),
+and white streamlines of the computed flow: three counter-rotating convection rolls, with hot plumes
+rising between them and cold ones sinking.](rayleigh_benard_2d.gif)
+
+The colour is the computed P1 temperature; the streamlines are traced through the computed velocity
+(linearly interpolated from its vertex values onto a grid), from the same start points in every frame.
 
 ## The Boussinesq model — three fields, two-way coupling
 
@@ -31,14 +34,14 @@ is genuinely **two-way**, and that is what makes it multiphysics rather than two
   machinery as the Navier–Stokes convective term $(u\cdot\nabla)u$).
 
 ```python
-u, v = d.fem_symbols(value_shape=(2,), order=2)   # velocity (P2)
-p, q = d.fem_symbols(order=1)                       # pressure (P1)
-T, s = d.fem_symbols(order=1)                        # temperature (P1)
+u = d.unknown.vector(2, order=2)   # velocity (P2)  ┐ Taylor-Hood
+p = d.unknown.scalar(name="p")     # pressure (P1)  ┘
+T = d.unknown.scalar(name="T")     # temperature (P1)
 
-momentum = (u.t·v) + (u·∇)u·v + Pr·∇u:∇v - p·div v - Pr*Ra*T·v_y   # buoyancy: T -> momentum
-continuity = q · div u
-energy   = T.t·s + (u·∇T)·s + ∇T·∇s                                # advection: u -> heat
-fem = jno.fem([momentum, continuity, energy, *walls, *initial_condition])
+# the two-way coupling: buoyancy carries T into the momentum, advection carries u into the heat
+momentum = dot(ddt(u), v) + dot(dot(grad(u), u), v) + Pr * ddot(grad(u), grad(v)) - p * div(v) - Pr * Ra * T * v[1]
+heat = ddt(T) * s + dot(u, grad(T)) * s + dot(grad(T), grad(s))
+fem = jno.fem([momentum, -q * div(u), heat, ...walls, ...initial conditions])
 ```
 
 `fem.solve()` marches it implicitly (backward-Euler + Newton per step, internally) and returns the
@@ -46,20 +49,27 @@ forward trajectory; we watch the rolls grow from rest.
 
 ## A pot: no-slip walls, hot floor, cold lid
 
-- **no-slip** on every wall — `u(walls) - 0` (one all-component vector Dirichlet);
-- a **hot floor / cold lid**, with the conductive profile held on the walls — `T(walls) - (1 - y)`;
+- **no-slip** on every wall — `u(xb, yb) - 0.0` (one all-component vector Dirichlet);
+- a **hot floor / cold lid**, with the conductive profile held on the walls — `T(xb, yb) - (1 - yb / Ly)`;
 - the fluid starts **at rest** from the conductive state plus a tiny perturbation that seeds the
-  instability — `u(initial) - 0` (an all-component vector initial condition) and `T(initial) - T0`.
+  instability — `u(x0, y0) - 0.0` (an all-component vector initial condition) and `T(x0, y0) - T0`.
 
 The all-component vector `u=0` Dirichlet and initial condition both exercise multifield BC/IC paths
 that this work completed (a vector field's BC/IC no longer has to be spelled out per component).
 
 ## Result
 
-Temperature is the colour (hot floor → cold lid); the arrows are the **computed** velocity. From rest,
-the conductive layer is unstable: small perturbations grow into rising hot plumes and sinking cold
-ones, settling into steady counter-rotating rolls. Both fields are the **actual finite-element
-solution** — nothing painted in.
+Temperature is the colour (hot floor → cold lid); the white lines are streamlines of the **computed**
+velocity. From rest, the conductive layer is unstable: small perturbations grow into rising hot plumes
+and sinking cold ones, and the flow organises into three counter-rotating rolls — a wide one in the
+middle and a narrower one at each end — whose plumes sharpen up to $t = 0.3$, the end of the run. A mesh of size 0.03 (27,030 DOFs) and 150 steps of 0.002 give a peak
+speed of $\max|u| = 25.61$ and a convective heat flux $\langle u_y T\rangle = +0.895$; the run takes about
+7.5 minutes on two CPU cores. Both fields are the **actual finite-element solution** — nothing
+painted in.
+
+At the coarse resolution this tutorial used to run (mesh size 0.11, 26 steps of 0.009, about a minute,
+2,398 DOFs) the same script gives $\max|u| = 25.70$ and $\langle u_y T\rangle = +0.900$: the two global numbers barely
+move, but a mesh that coarse is too rough to draw the roll pattern.
 
 ## What to notice
 

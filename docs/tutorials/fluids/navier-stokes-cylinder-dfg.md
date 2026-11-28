@@ -7,21 +7,28 @@ rather than against a manufactured solution or against jNO itself:
 
 $$(\mathbf{u}\cdot\nabla)\mathbf{u} - \nu\,\Delta\mathbf{u} + \nabla p = 0,\qquad \nabla\cdot\mathbf{u}=0.$$
 
-![Speed with streamlines around a cylinder in a channel at Re = 20; the flow accelerates through the
-gaps and a short steady recirculation sits behind the cylinder.](navier_stokes_cylinder_dfg.png)
+![The pressure around a cylinder in a channel at Re = 20, highest (purple) at the front of the cylinder and
+near zero behind it, with black streamlines of the velocity: the flow splits around the cylinder and closes
+up behind a short recirculation bubble.](navier_stokes_cylinder_dfg.png)
+
+The colour is the computed P1 pressure (zero at the free outlet); the lines are streamlines traced through
+the computed velocity, linearly interpolated onto a grid, from fixed start points on the inlet and in the
+wake. Only the part of the channel with $x \le 1.2$ is drawn.
 
 ## Result
 
 Configuration and reference values from Schäfer & Turek (1996), the DFG/Featflow benchmark.
-Taylor–Hood P2/P1, 10,038 DOF, one direct solve of about five seconds:
+Taylor–Hood P2/P1 on a mesh of size 0.012, refined to 0.0025 on the cylinder, 89,380 DOF, one direct
+solve:
 
 | quantity | jNO | reference | error |
 |---|---|---|---|
-| $c_D$ | 5.57377 | 5.57953523384 | **0.10 %** |
-| $\Delta p$ | 0.11666 | 0.11752016697 | 0.73 % |
-| $c_L$ | 0.01041 | 0.010618948146 | 1.93 % |
+| $c_D$ | 5.57763 | 5.57953523384 | **0.03 %** |
+| $\Delta p$ | 0.11753 | 0.11752016697 | 0.01 % |
+| $c_L$ | 0.01060 | 0.010618948146 | 0.14 % |
 
-Refining further drives the drag error to **0.02 %** (0.39 → 0.10 → 0.04 → 0.02 % over four meshes).
+On the coarser mesh this tutorial used to run (size 0.035, 0.006 on the cylinder, 12,286 DOF) the same script
+gives $c_D$ = 5.57173 (0.14 %), $\Delta p$ = 0.11741 (0.09 %) and $c_L$ = 0.01049 (1.24 %).
 
 ## The outflow is written by *not* writing it
 
@@ -37,10 +44,10 @@ summing it over the cylinder's constrained DOFs gives the force holding the cyli
 force the fluid exerts is its negative:
 
 ```python
-free  = np.asarray(fem.eval(momentum, sol))
-scale = 2.0 / (UMEAN**2 * DIA)
-cD    = -scale * float(free[fem.region_dofs("cyl", field=u, component=0)].sum())
-cL    = -scale * float(free[fem.region_dofs("cyl", field=u, component=1)].sum())
+free = np.asarray(fem.eval(momentum, sol))
+scale = 2 / (UMEAN**2 * DIA)
+cD = -scale * free[fem.region_dofs("arc", field=u, component=0)].sum()
+cL = -scale * free[fem.region_dofs("arc", field=u, component=1)].sum()
 ```
 
 This is the accurate way to extract a force from a finite element solution — the reaction is exactly

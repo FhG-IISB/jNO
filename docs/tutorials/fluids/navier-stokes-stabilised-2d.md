@@ -12,6 +12,15 @@ $$(\mathbf u\!\cdot\!\nabla)\mathbf u - \nu\,\Delta\mathbf u + \nabla p = 0,\qqu
 
 The exact solution is Kovasznay (1948), so every number here is checked against a closed form.
 
+![Speed of the computed Kovasznay flow on [-0.5, 1] x [-0.5, 1.5], with streamlines: fast jets at the left
+edge slow down as they flow to the right, with slow regions between them.](navier_stokes_stabilised_2d.png)
+
+The colour is the speed of the computed P1 velocity; the white lines are streamlines traced through it
+(linearly interpolated onto a grid, fixed start points). On a mesh of size 0.03 (12,066 DOFs) the velocity
+RMS error against the closed form is $2.8\times10^{-3}$ and the pressure error $9.2\times10^{-3}$; at the
+coarse mesh of size 0.075 the tutorial used to run (about 2,000 DOFs) they are $1.6\times10^{-2}$ and
+$4.9\times10^{-2}$.
+
 ## The two pieces the formula needs
 
 Neither is a stabilisation feature; they are what the formula is made of.
@@ -26,13 +35,12 @@ is $|\det J|^{1/d}$, an isotropic scalar that cannot see stretch at all. `dom.ce
 covariant metric $G = J^{-\mathsf T}J^{-1}$, per quadrature point:
 
 ```python
-G  = d.cell_metric
-gG = lambda a: inner(a, inner(G, a, n_contract=1), n_contract=1)      # aᵀ G a
-tau = jno.lag((gG(ub) + C_I * NU**2 * inner(G, G, n_contract=2)) ** -0.5)
+G = d.cell_metric
+tau = jno.lag((dot(u, dot(G, u)) + C_I * NU**2 * ddot(G, G)) ** -0.5)
 ```
 
-`trace(G)` and `inner(G, G, n_contract=2)` read as written — `trace` takes the last two axes and
-`inner` aligns on the trailing ones.
+`dot(u, dot(G, u))` is $\mathbf u^\mathsf T G\,\mathbf u$ and `ddot(G, G)` is $G\!:\!G$, with `dot = jno.np.inner` and
+`ddot` its two-index contraction.
 
 !!! tip "`jno.lag` on `tau`"
     $\tau$ is a *coefficient*, not part of the equation. Differentiating through $\mathbf u^\mathsf T G\mathbf u$
@@ -48,10 +56,10 @@ field is what names the equation block. And each term joins an equation that alr
 convention, so it must carry that convention:
 
 ```python
-r_m = adv(gu, ub) - NU * lap(u, [xi, yi]) + gp        # the strong residual
+r_m = adv(u, u) - NU * jno.np.laplacian(u, [x, y]) + grad(p)      # the strong residual
 
-momentum   = momentum   + tau * inner(adv(gv, ub), r_m, n_contract=1)   # SUPG → momentum   (+)
-continuity = continuity - tau * inner(gq, r_m, n_contract=1)            # PSPG → continuity (−)
+momentum = momentum + tau * dot(adv(v, u), r_m)      # SUPG → momentum   (+)
+continuity = continuity - tau * dot(grad(q), r_m)    # PSPG → continuity (−)
 ```
 
 Momentum is written $+(\mathbf u\!\cdot\!\nabla\mathbf u,\mathbf v)$, so SUPG is `+`. Continuity is
@@ -60,7 +68,8 @@ with `+` on PSPG, Newton diverges outright.
 
 ## What it buys, measured
 
-Kovasznay at $\mathrm{Re}=20$, equal-order P1/P1, against the closed form:
+Kovasznay at $\mathrm{Re}=20$, equal-order P1/P1, against the closed form (measured on a mesh of size 0.11
+with and without the stabilisation terms; the script above runs the stabilised case):
 
 | | velocity error | pressure error |
 |---|---|---|
