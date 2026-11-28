@@ -269,6 +269,7 @@ nav:
       - "Cored transformer (PEEC)": tutorials/waves-em/cored-transformer.md
       - "Halbach magnets (vector potential)": tutorials/waves-em/halbach-magnets.md
       - "Schrödinger double slit (spectral)": tutorials/waves-em/schrodinger-double-slit.md
+      - "Sound pulse in a two-layer room (spectral elements)": tutorials/waves-em/spectral-wave-layers-3d.md
     - Multiphysics and coupling:
       - "Thermal barrier coating": tutorials/multiphysics/tied-coating-multiscale.md
       - "Droplets merging (Cahn–Hilliard)": tutorials/multiphysics/droplet-merge-chns-2d.md
@@ -308,6 +309,7 @@ nav:
       - "Adaptivity: h, r and p": tutorials/meshes-solvers/adaptive-l-shape.md
       - "Soft p-enrichment": tutorials/meshes-solvers/soft-enrichment-l-shape.md
       - "Coarse spaces for Schwarz": tutorials/meshes-solvers/coarse-spaces-layered-elasticity.md
+      - "Chladni figures (Argyris element)": tutorials/meshes-solvers/chladni-plate-argyris.md
   - User guide:
     - Domain and geometry: guide/domain-and-geometry.md
     - Operations: guide/operations.md

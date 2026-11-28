@@ -221,6 +221,12 @@ differences, finite volumes and a PINN, plus one problem each for RCWA and PEEC.
 
     A wave packet through two slits: phase as hue, fringes spaced by λL/d.
 
+-   ![](waves-em/spectral_wave_layers_3d_card.png)
+
+    **[Sound pulse in a two-layer room](waves-em/spectral-wave-layers-3d.md)** · spectral elements
+
+    A 3-D pulse on Q5 hexahedra with GLL quadrature: reflection and refraction at a layer, against the exact spherical wave.
+
 </div>
 
 ## Multiphysics and coupling
@@ -450,5 +456,11 @@ differences, finite volumes and a PINN, plus one problem each for RCWA and PEEC.
     **[Coarse spaces for Schwarz](meshes-solvers/coarse-spaces-layered-elasticity.md)** · FEM
 
     GenEO against a stiffness contrast of 10⁴.
+
+-   ![](meshes-solvers/chladni_plate_argyris_card.png)
+
+    **[Chladni figures](meshes-solvers/chladni-plate-argyris.md)** · FEM
+
+    The modes of a free square plate on the C¹ Argyris element, nodal lines drawn as sand; exact against the supported plate.
 
 </div>
