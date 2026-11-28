@@ -4,7 +4,9 @@
 
 This example solves a **Fredholm integral equation of the second kind** — an equation where the unknown function appears both outside and inside an integral.  The exact solution is known, so the trained network's accuracy can be measured directly.
 
-![Left: the network's computed u(x) (solid) overlaid on the analytic sin(pi x) (dashed) on [0,1]; right: pointwise absolute error on a log scale, mostly between 1e-6 and 1e-4.](fredholm_integral_equation.png)
+![The network's u(x) as an orange line during training, against the dashed exact sin(pi x) on [0, 1]: a nearly flat curve at the first epochs that bends into the sine within a few hundred epochs, with the epoch counter running from 0 to 50000.](fredholm_integral_equation.gif)
+
+The network's $u(x)$ during training, on a fine grid (mesh size $0.002$; the network is a continuous function), at epochs spaced logarithmically from 0 to 50 000.
 
 ## Equation
 
@@ -39,54 +41,36 @@ $C$ is a **scalar** independent of $x$.  jno computes it with one `.integrate()`
 ## Step 1: Set up the domain
 
 ```python
-domain = jno.Path(0.0, 0.0).line_to(1.0, 0.0).curve(size=0.01).domain()
-x, _ = domain.variable("interior")
+--8<-- "tutorials/learning/fredholm_integral_equation.py:setup"
 ```
 
 The 1D mesh on $[0,1]$ doubles as the integration mesh.  No separate quadrature rule is needed.
 
-## Step 2: Define the forcing term
+## Step 2: Build the model
 
 ```python
-pi_val = float(jnp.pi)
-f = jno.np.sin(π * x) - x / pi_val
+--8<-- "tutorials/learning/fredholm_integral_equation.py:model"
 ```
 
-## Step 3: Build the model
+## Step 3: Formulate the residual
 
 ```python
-net = jno.nn(
-    foundax.mlp(in_features=1, hidden_dims=64, num_layers=4,
-                activation=jax.nn.tanh, key=jax.random.PRNGKey(0))
-)
-u = net(x)
+--8<-- "tutorials/learning/fredholm_integral_equation.py:residual"
 ```
 
-## Step 4: Formulate the residual
-
-```python
-# C = ∫₀¹ t · u(t) dt  — scalar, the same for every x
-C = (x * u).integrate()
-
-# Pointwise residual  R(xᵢ) = u(xᵢ) − f(xᵢ) − xᵢ · C
-residual = u - f - x * C
-```
-
-`(x * u).integrate()` evaluates the integrand `t · u(t)` at **all mesh nodes** (here `x` is the dummy variable $t$), then reduces to a scalar using nodal volume weights.  Multiplying by the outer `x` broadcasts that scalar back to the collocation grid.
+`(x * u).integrate()` evaluates the integrand `t · u(t)` at **all mesh nodes** (here `x` is the dummy variable $t$), then reduces to a scalar using nodal volume weights.  The residual at a node $x_i$ is $u(x_i) - f(x_i) - x_i C$: multiplying by the outer `x` broadcasts that scalar back to the collocation grid.
 
 Both uses of the network — as the integrand inside `C` and as the outer `u` — go through the **same** shared parameters.  Gradients flow through both paths simultaneously.
 
-## Step 5: Solve
+## Step 4: Solve and check
 
 ```python
-EPOCHS = 50_000
-crux = jno.core([residual.mse])
-crux.solve(EPOCHS)
+--8<-- "tutorials/learning/fredholm_integral_equation.py:solve"
 ```
 
 ## Result
 
-The trained network reproduces the analytic solution $u^*(x)=\sin(\pi x)$ to rel-$L^2\approx1.0\times10^{-4}$; the pointwise error (right) stays below $\sim10^{-4}$ across the interval. No convergence panel is shown: the accuracy here is optimisation-limited (a PINN), not discretisation-limited, so a mesh-refinement sweep would not be meaningful.
+The trained network reproduces the analytic solution $u^*(x)=\sin(\pi x)$ to rel-$L^2 = 9.3\times10^{-5}$ after 50 000 Adam steps (about 20 s on a CPU). The accuracy is optimisation-limited (a PINN), not discretisation-limited, so a mesh-refinement sweep would not be meaningful. The animation retrains the same network from the same seed in chunks and evaluates it on the fine grid at 89 epochs spaced logarithmically (the untrained network, then up to epoch 50 000). The error against $\sin(\pi x)$ falls to 1 % by epoch 300 and then keeps shrinking, which the animation cannot show: the curves are drawn on top of each other.
 
 ## What to notice
 

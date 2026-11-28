@@ -1,111 +1,65 @@
-# --8<-- [start:code]
-"""Fredholm integral equation of the second kind"""
-
+import os
 from pathlib import Path
+
+import numpy as np
+
+# --8<-- [start:code]
+"""Fredholm integral equation of the second kind, u(x) = f(x) + x ∫₀¹ t u(t) dt, solved with a PINN."""
 
 import foundax
 import jax
-import jax.numpy as jnp
 import optax
 
 import jno
 
-π = jno.np.pi
+run = jno.setup(__file__)
+π, sin = jno.np.pi, jno.np.sin
 
-# ── Domain ─────────────────────────────────────────────────────────────────────
-domain = jno.Path(0.0, 0.0).line_to(1.0, 0.0).curve(size=0.01).domain()
-x, _ = domain.variable("interior")
+# --8<-- [start:setup]
+d = jno.Path(0.0, 0.0).line_to(1.0, 0.0).curve(size=0.01).domain()
+x, _ = d.variable("interior")
+f = sin(π * x) - x / π  # chosen so that u = sin(πx) solves it
+# --8<-- [end:setup]
 
-print(jno.info(domain))
+# --8<-- [start:model]
+net = jno.nn(foundax.mlp(in_features=1, hidden_dims=64, num_layers=4, activation=jax.nn.tanh, key=jax.random.PRNGKey(0)))
+net.optimizer(optax.adam(optax.exponential_decay(1e-3, 5_000, 0.5, end_value=1e-5)))
+# --8<-- [end:model]
 
-# ── Forcing term  f(x) = sin(πx) − x/π ───────────────────────────────────────
-pi_val = float(jnp.pi)
-f = jno.np.sin(π * x) - x / pi_val
-
-# ── Model ──────────────────────────────────────────────────────────────────────
-net = jno.nn(
-    foundax.mlp(
-        in_features=1,
-        hidden_dims=64,
-        num_layers=4,
-        activation=jax.nn.tanh,
-        key=jax.random.PRNGKey(0),
-    )
-)
-net.optimizer(
-    optax.adam(
-        optax.exponential_decay(
-            init_value=1e-3,
-            transition_steps=5_000,
-            decay_rate=0.5,
-            end_value=1e-5,
-        )
-    )
-)
-
+# --8<-- [start:residual]
 u = net(x)
-
-# ── Fredholm residual ──────────────────────────────────────────────────────────
-# C = ∫₀¹ t · u(t) dt  — scalar, independent of x.
-# .integrate() evaluates the integrand over all mesh nodes and sums with
-# nodal volume weights.  Here x is the integration variable (dummy variable t).
-C = (x * u).integrate()
-
-# Pointwise residual  R(xᵢ) = u(xᵢ) − f(xᵢ) − xᵢ · C
+C = (x * u).integrate()  # ∫₀¹ t u(t) dt: one number, whatever x is
 residual = u - f - x * C
+# --8<-- [end:residual]
 
-# ── Solve ──────────────────────────────────────────────────────────────────────
-EPOCHS = 50_000
+# --8<-- [start:solve]
 crux = jno.core([residual.mse])
-_history = crux.solve(EPOCHS)
+crux.solve(50_000)
 
-# ── Evaluate ───────────────────────────────────────────────────────────────────
-u_exact = jno.np.sin(π * x)
-u_pred, u_ref = crux.eval([u, u_exact])
-
-rel_l2 = float(jnp.linalg.norm(u_pred - u_ref) / (jnp.linalg.norm(u_ref) + 1e-8))
-print(f"Relative L2 error: {rel_l2:.4e}   (exact solution: u(x) = sin(πx))")
-
-# ── Record result ──────────────────────────────────────────────────────────────
-results_file = Path(__file__).parent.parent.parent / "tutorial_results.txt"
-with open(results_file, "a") as f_out:
-    f_out.write(f"learning/fredholm_integral_equation.py | epochs={EPOCHS} | rel_L2={rel_l2:.6e}\n")
-
-assert rel_l2 < 0.05, f"Relative L2 error too large: {rel_l2:.3e}"
+u_h, u_ref = crux.eval([u, sin(π * x)])
+rel_l2 = float(jax.numpy.linalg.norm(u_h - u_ref) / jax.numpy.linalg.norm(u_ref))  # reference: sin(πx)
+print(f"Relative L2 error: {rel_l2:.4e}")
+assert rel_l2 < 0.05, f"relative L2 error too large: {rel_l2:.3e}"
+# --8<-- [end:solve]
 # --8<-- [end:code]
 
-# ── Figure: computed solution vs analytic u*(x) = sin(pi x) + pointwise error ─
-# (No convergence panel: this is a PINN, so the error is optimisation-limited,
-#  not discretisation-limited — a mesh-refinement line would be meaningless.)
-import matplotlib  # noqa: E402
-
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt  # noqa: E402
-import numpy as np  # noqa: E402
-
-plt.rcParams.update(
-    {"savefig.dpi": 150, "savefig.bbox": "tight", "axes.titleweight": "bold", "axes.titlesize": 10, "figure.dpi": 120}
-)
-
-_x = np.asarray(crux.eval([x])).ravel()
-_up = np.asarray(u_pred).ravel()
-_ur = np.asarray(u_ref).ravel()
-order = np.argsort(_x)
-
-fig, axes = plt.subplots(1, 2, figsize=(11, 4))
-axes[0].plot(_x[order], _up[order], color="#4c72b0", label="jNO")
-axes[0].plot(_x[order], _ur[order], "--", color="k", label=r"exact  $\sin(\pi x)$")
-axes[0].set_xlabel("x")
-axes[0].set_ylabel("u(x)")
-axes[0].set_title("computed vs analytic solution")
-axes[0].legend(fontsize=9)
-axes[0].grid(True, alpha=0.3)
-
-axes[1].plot(_x[order], np.abs(_up[order] - _ur[order]), color="#c44e52")
-axes[1].set_xlabel("x")
-axes[1].set_ylabel("|u − u*|")
-axes[1].set_title(f"pointwise error (rel-L2 = {rel_l2:.2e})")
-axes[1].set_yscale("log")
-axes[1].grid(True, which="both", alpha=0.3)
-
-fig.savefig(Path(__file__).resolve().parent / "fredholm_integral_equation.png")
+# ---- data for the figures (tools/tutorial_figures/fredholm_integral_equation.py), only when asked ----
+if out := os.environ.get("JNO_FIGURE_DATA"):  # the same training again, in chunks, for the animation
+    fine = jno.Path(0.0, 0.0).line_to(1.0, 0.0).curve(size=0.002).domain()
+    single = np.asarray(crux.eval([u], domain=fine)[0]).ravel()  # the single call, on the fine grid
+    net = jno.nn(
+        foundax.mlp(in_features=1, hidden_dims=64, num_layers=4, activation=jax.nn.tanh, key=jax.random.PRNGKey(0))
+    )
+    net.optimizer(optax.adam(optax.exponential_decay(1e-3, 5_000, 0.5, end_value=1e-5)))
+    u = net(x)
+    crux = jno.core([(u - f - x * (x * u).integrate()).mse])
+    epochs = np.unique(np.round(np.geomspace(1, 50_000, 100)).astype(int))
+    frames = [np.asarray(crux.eval([u], domain=fine)[0]).ravel()]  # the untrained network
+    xs = np.asarray(crux.eval([x], domain=fine)[0]).ravel()
+    for done, upto in zip([0, *epochs[:-1]], epochs):
+        crux.solve(int(upto - done), log=False)
+        frames.append(np.asarray(crux.eval([u], domain=fine)[0]).ravel())
+    print(f"chunked run vs single call on the fine grid: max |difference| = {np.abs(frames[-1] - single).max():.2e}")
+    np.savez_compressed(
+        Path(out) / "fredholm_integral_equation.npz", x=xs, u=np.array(frames), epochs=np.array([0, *epochs])
+    )

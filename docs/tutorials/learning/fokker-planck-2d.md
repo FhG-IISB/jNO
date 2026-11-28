@@ -6,7 +6,11 @@ This example solves the **stationary Fokker-Planck equation** for a 2-D Ornstein
 
 ---
 
-![Three panels on the disc: computed stationary density p(x,y) in cividis peaking at ~0.32 at the origin, the analytic Gaussian e^-(x^2+y^2)/pi on the same scale, and their signed difference in red-blue centred at zero with amplitude ~6e-3.](fokker_planck_2d.png)
+![The network's density p(x, y) on a disc of radius 3 in magma colours during training: a faint, uneven glow at the first epochs that condenses into the round Gaussian peak of height about 0.31 at the origin, with the epoch counter running from 0 to 15000.](fokker_planck_2d.gif)
+
+The network's density $p(x,y)$ during training, evaluated on a fine mesh of the disc (mesh size $0.03$, 36 800 nodes; the network is a continuous function) at epochs spaced logarithmically from 0 to 15 000, on the colour range $0$ to the exact peak $1/\pi$. Values below zero are drawn in the lowest colour.
+
+---
 
 ## The stochastic process
 
@@ -61,7 +65,7 @@ The domain is centred at $(0, 0)$ so the Gaussian peak sits at the domain centre
 
 ### Step 2 — Fokker-Planck residual
 
-`jno.np.vector(...)` builds a typed `VectorView` from scalar components without manual `concat`, and `.div(x, y)` reads exactly like the math $\nabla \cdot (\mathbf{b} p)$. The Laplacian $\Delta p$ is computed by `jno.np.laplacian`.
+`jno.np.vector(...)` builds a typed `VectorView` from scalar components without manual `concat`, and `.div(x, y)` reads exactly like the math $\nabla \cdot (\mathbf{b} p)$. The Laplacian is the sum of the bound second derivatives, `p.xx + p.yy`.
 
 ```python
 --8<-- "tutorials/learning/fokker_planck_2d.py:residual"
@@ -82,7 +86,7 @@ The domain is centred at $(0, 0)$ so the Gaussian peak sits at the domain centre
 
 ### Step 4 — Solve
 
-Three losses compete: PDE residual, normalization, and noisy boundary data. The solver balances them using its built-in loss weighting.
+Three losses compete: PDE residual, normalization, and noisy boundary data. The solver balances them using its built-in loss weighting. The last lines check the density against the analytic Gaussian.
 
 The optimizer is an `optax.chain` that prepends `optax.clip_by_global_norm(1.0)` to the Adam step — global-norm gradient clipping caps the occasional huge gradient spikes from the stiff advection–diffusion residual so a single bad batch can't destabilise training.
 
@@ -94,7 +98,7 @@ The optimizer is an `optax.chain` that prepends `optax.clip_by_global_norm(1.0)`
 
 ## Result
 
-The network's stationary density (left) matches the analytic Ornstein-Uhlenbeck Gaussian $p^\infty=e^{-(x^2+y^2)}/\pi$ (centre) to rel-$L^2\approx2.5\times10^{-2}$, recovering the correct peak height $1/\pi\approx0.318$. The signed error (right) is at the $10^{-3}$ level and concentrated near the sharp central peak.
+The network's stationary density matches the analytic Ornstein-Uhlenbeck Gaussian $p^\infty=e^{-(x^2+y^2)}/\pi$ to rel-$L^2 = 2.3\times10^{-2}$ on the mesh nodes after 15 000 Adam steps (about 3 min on a CPU), with a peak of $0.313$ against the exact $1/\pi\approx0.318$. The animation retrains the same network from the same seed in chunks (the noise draws differ, so it agrees to the noise level: $2.3\times10^{-2}$ on the fine mesh) and shows 60 of 86 snapshots. The density is far from the Gaussian for the first thousand epochs (rel-$L^2$ 0.57 at epoch 1000) and the peak forms between epochs 1000 and 5000.
 
 ## What to notice
 

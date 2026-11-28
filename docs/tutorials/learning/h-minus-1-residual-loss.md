@@ -14,14 +14,23 @@ $$
 weights mode $k$ by $1/(1+\lambda_k)$, and the curvature grows like $|k|^2$ instead (SV-PINNs, Marcondes
 2026, arXiv:2605.03542; the Deep Fourier Residual method, Taylor et al. 2022, arXiv:2210.14129).
 
+![Three fields on the unit square in cividis colours, one scale from -3 to 3. Left, the exact solution: a strong positive lobe upper left and a strong negative lobe lower right with weaker oscillations around them. Middle, the network trained on r.mse at step 2000: a smooth tilted blob that misses the lobes. Right, the network trained on the H^-1 loss, which has grown both lobes as the step counter runs from 0 to 2000.](h_minus_1_residual_loss.gif)
+
+The exact solution (left) and the two networks (middle: `r.mse`, right: the $H^{-1}$ loss) over the 2000 Adam steps, evaluated on a fine lattice ($161\times161$ points; the networks are continuous functions), steps spaced logarithmically, one colour scale.
+
 ## One changed line
 
-```python
-r = -u.laplacian(x, y) - f            # the strong residual
+The whole script: the same network, optimiser and step budget trained on the usual loss and on the $H^{-1}$ loss.
 
-jno.core([r.mse])                     # the usual loss
-jno.core([r.norm("H-1") ** 2])        # the same residual in H^-1
+```python
+--8<-- "tutorials/learning/h_minus_1_residual_loss.py:setup"
 ```
+
+```python
+--8<-- "tutorials/learning/h_minus_1_residual_loss.py:train"
+```
+
+The residual is $r = -\Delta u - f$ in `train`; `loss` is `lambda r: r.mse` or `lambda r: r.norm("H-1") ** 2`, the one changed line.
 
 `norm(...) ** 2` is the squared norm (no square root in the gradient). The field is evaluated at every node
 of its region, as `integrate` does.
@@ -67,7 +76,7 @@ per time level, like every constraint; the training loss averages them, as it do
 
 Poisson $-\Delta u = f$ on the unit square with the SV-PINN paper's exact solution
 $u = \sin\pi x \sin\pi y\,[\sin(a(x+y)) + \sin 2\pi x + \cos 3\pi y]$, $a = 10$, the same network (a 4 × 128 tanh MLP), Adam
-schedule (×0.9 every 100 steps) and 2000 steps for both losses, on a 33 × 33 lattice (about 70 s on a CPU):
+schedule (×0.9 every 100 steps) and 2000 steps for both losses, on a 33 × 33 lattice (a few minutes on a CPU):
 
 | loss | rel-$L^2$ error |
 |---|---|

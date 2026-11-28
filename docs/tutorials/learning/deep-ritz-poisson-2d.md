@@ -16,7 +16,9 @@ Method: **Deep Ritz** — E & Yu, *Commun. Math. Stat.* 6:1 (2018), §2 (arXiv:1
 solid-mechanics form is the **Deep Energy Method** (Samaniego et al., *CMAME* 362, 2020;
 Nguyen-Thanh, Zhuang & Rabczuk, *Eur. J. Mech. A/Solids* 80, 2020).
 
-![Deep Ritz solution and pointwise error vs the analytic solution](deep_ritz_poisson_2d.png)
+![The network's u(x, y) on the unit square in inferno colours during training: a faint, uneven field at the first epochs that becomes the single round bump x(1-x)y(1-y) with peak 0.0625, with the epoch counter running from 0 to 4000.](deep_ritz_poisson_2d.gif)
+
+The network's $u(x, y)$ during training, evaluated on a fine mesh (size $0.0125$; the network is a continuous function) at epochs spaced logarithmically from 0 to 4000, on the colour range of the exact solution.
 
 ## The energy as a loss
 
@@ -25,18 +27,11 @@ from the coordinate variable), so the whole method is: build the network trial, 
 density, integrate it, and hand the single scalar to `jno.core` as the loss.
 
 ```python
-xi, yi, _ = dom.variable("interior", split=True)
-net = jnn.nn.wrap(foundax.mlp(2, hidden_dims=48, num_layers=4, activation=jax.nn.tanh, key=key))
+--8<-- "tutorials/learning/deep_ritz_poisson_2d.py:energy"
+```
 
-ansatz = xi * (1 - xi) * yi * (1 - yi)      # hard-BC ansatz: vanishes on ∂Ω  → u ∈ H¹₀
-u  = net(xi, yi) * ansatz
-ux, uy = jnn.grad(u, xi), jnn.grad(u, yi)
-f  = 2.0 * (xi * (1 - xi) + yi * (1 - yi))
-
-energy = (0.5 * (ux**2 + uy**2) - f * u).integrate(quadrature="gauss")   # J[u] = ∫ (½|∇u|² − f u) dx
-
-net.optimizer(optax.adam(3e-3))
-jno.core([energy], domain=dom).solve(4000)             # minimise the (signed) energy directly
+```python
+--8<-- "tutorials/learning/deep_ritz_poisson_2d.py:solve"
 ```
 
 The loss is the **signed** energy — `.integrate()` reduces to a scalar and `jno.core` minimises it as
@@ -73,6 +68,9 @@ energy plateaus at the true minimum within a few hundred epochs and stays there.
 - **Quadrature matters for energy losses.** A fixed nodal rule can be aliased by an expressive
   integrand; `quadrature="gauss"` samples inside each element and resists it. If a loss dips below
   the analytic energy while the error grows, that is the quadrature being exploited.
+- **`jno.np.grad`, not a bound view.** Elsewhere a network field's derivatives are written as
+  `w.scalar.bind(x=x, y=y).x`; inside `.integrate()` that spelling cannot be evaluated yet (git-bug
+  `331326d`), so the energy uses `jno.np.grad(w, x)`, the same derivative.
 
 ## Full script
 

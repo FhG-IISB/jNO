@@ -1,79 +1,72 @@
-# --8<-- [start:code]
-"""Variational PINN (VPINN): the trial is a **neural network**, the test functions are the **FE
-basis**. ``jno.fem`` detects the network trial written into the weak form and test-projects it onto
-the FE test space -- a trainable residual loss, trained through ``jno.core``. No ``init_fem``, no
-``weak.assemble``: a VPINN is authored exactly like any other ``jno.fem`` problem.
+import os
+from pathlib import Path
 
-Poisson  -Δu = f  on the unit square, exact ``u = x(1-x)y(1-y)``  (so ``f = 2[x(1-x)+y(1-y)]``).
-The network trial uses a hard-BC ansatz  ``u = net(x,y) · x(1-x)y(1-y)``  that vanishes on the
-boundary; the Dirichlet condition ``u(boundary) - 0`` tells ``jno.fem`` which test functions vanish
-on the boundary, so their (irreducible ``∂u/∂n``-flux) residual is masked -- without it the loss
-minimum is not the PDE solution and training would diverge from it.
-"""
+import numpy as np
+
+# --8<-- [start:code]
+"""Variational PINN: a network trial function tested against the finite-element basis, -Δu = f on the unit square."""
 
 import foundax
-import jax  # (jax.nn / jax.random for the network)
-import numpy as np
+import jax
 import optax
 
 import jno
-import jno.jnp_ops as jnn
 
 jax.config.update("jax_enable_x64", True)  # the assembler builds in float64
+run = jno.setup(__file__)
 
-# ---- domain, network trial, weak form -------------------------------------------------------
-dom = jno.shape.rect(0, 0, 1, 1, size=0.07).domain()
-u, phi = dom.fem_symbols()
-xi, yi, _ = dom.variable("interior", split=True)
-xb, yb, _ = dom.variable("boundary", split=True)
+# --8<-- [start:setup]
+d = jno.shape.rect(0, 0, 1, 1, size=0.07).domain()
+xi, yi, _ = d.variable("interior", split=True)
+xb, yb, _ = d.variable("boundary", split=True)
+u = d.unknown()  # only to declare the Dirichlet condition: it tells the loss which test functions to drop
+v = u.test()
 
-net = jnn.nn.wrap(foundax.mlp(2, hidden_dims=32, num_layers=3, activation=jax.nn.tanh, key=jax.random.PRNGKey(0)))
-ansatz = xi * (1 - xi) * yi * (1 - yi)  # hard-BC ansatz: vanishes on the [0,1]^2 boundary
-u_net = net(xi, yi) * ansatz  # the network trial
-vi = phi.bind(x=xi, y=yi)  # FE test function
-f = 2.0 * (xi * (1 - xi) + yi * (1 - yi))  # -Δ[x(1-x)y(1-y)]
-
-# weak form with the NETWORK trial + the Dirichlet declaration (masks the boundary test functions)
-pde = jno.fem([jnn.grad(u_net, xi) * jnn.grad(vi, xi) + jnn.grad(u_net, yi) * jnn.grad(vi, yi) - f * vi, u(xb, yb) - 0.0])
-print(f"\nVPINN Poisson 2D: {type(pde).__name__} (test-projected residual); dofs={dom.mesh.points.shape[0]}")
-
-# ---- train the network through jno.core (minimise the test-projected residual) --------------
+net = jno.nn(foundax.mlp(2, hidden_dims=32, num_layers=3, activation=jax.nn.tanh, key=jax.random.PRNGKey(0)))
 net.optimizer(optax.adam(1e-2))
-crux = jno.core([pde.mse], domain=dom)
+
+bubble = xi * (1 - xi) * yi * (1 - yi)
+u_net = net(xi, yi) * bubble  # hard u = 0 on the boundary
+grad = lambda w: jno.np.jacobian(w, [xi, yi])
+f = 2 * (xi * (1 - xi) + yi * (1 - yi))  # -Δ[x(1-x)y(1-y)]
+# --8<-- [end:setup]
+
+# --8<-- [start:weak]
+pde = jno.fem([jno.np.inner(grad(u_net), grad(v)) - f * v, u(xb, yb) - 0.0])  # ∫ ∇u_net·∇v - f v, v in the P1 basis
+# --8<-- [end:weak]
+
+# --8<-- [start:solve]
+crux = jno.core([pde.mse], domain=d)
 crux.solve(2500)
 
-# ---- verify the trained network against the analytic solution (on a fresh grid) ------------
-test_dom = jno.shape.rect(0, 0, 1, 1, size=0.04).domain()
-xt, yt, _ = test_dom.variable("interior", split=True)
-exact_expr = xt * (1 - xt) * yt * (1 - yt)
-pred = np.asarray(crux.eval([net(xt, yt) * exact_expr], domain=test_dom)).reshape(-1)
-exact = np.asarray(crux.eval([exact_expr], domain=test_dom)).reshape(-1)
-rel = float(np.linalg.norm(pred - exact) / np.linalg.norm(exact))
-print(f"  trained VPINN vs analytic x(1-x)y(1-y):  rel-L2 = {rel:.3e}")
-
-assert rel < 1e-2, f"VPINN did not solve Poisson: rel-L2={rel:.3e}"
+fine = jno.shape.rect(0, 0, 1, 1, size=0.04).domain()
+u_h, u_ref = crux.eval([u_net, bubble], domain=fine)  # reference: x(1-x)y(1-y)
+rel_l2 = float(np.linalg.norm(u_h - u_ref) / np.linalg.norm(u_ref))
+print(f"Relative L2 error: {rel_l2:.4e}")
+assert rel_l2 < 1e-2, f"VPINN did not solve Poisson: rel-L2={rel_l2:.3e}"
+# --8<-- [end:solve]
 # --8<-- [end:code]
 
-# ---- plot the learned field and the error (the actual computed prediction) ------------------
-import os  # noqa: E402
-
-os.environ["MPLBACKEND"] = "Agg"
-from pathlib import Path  # noqa: E402
-
-import matplotlib.pyplot as plt  # noqa: E402
-import matplotlib.tri as mtri  # noqa: E402
-
-pts = np.asarray(test_dom.mesh.points)[:, :2]
-tri = mtri.Triangulation(pts[:, 0], pts[:, 1])
-fig, ax = plt.subplots(1, 2, figsize=(9.6, 4.2))
-tp0 = ax[0].tripcolor(tri, pred, cmap="viridis", shading="gouraud")
-ax[0].set_title("VPINN solution  u = net·x(1-x)y(1-y)")
-tp1 = ax[1].tripcolor(tri, np.abs(pred - exact), cmap="magma", shading="gouraud")
-ax[1].set_title("|VPINN − analytic|")
-for a, tp in zip(ax, (tp0, tp1)):
-    fig.colorbar(tp, ax=a, shrink=0.85)
-    a.set_aspect("equal")
-    a.set_xticks([])
-    a.set_yticks([])
-fig.tight_layout()
-fig.savefig(Path(__file__).resolve().parent / "vpinn_poisson_2d.png", dpi=90)
+# ---- data for the figures (tools/tutorial_figures/vpinn_poisson_2d.py), only when asked ----
+if out := os.environ.get("JNO_FIGURE_DATA"):  # the same training again, in chunks, for the animation
+    fine = jno.shape.rect(0, 0, 1, 1, size=0.0125).domain()
+    single = np.asarray(crux.eval([u_net], domain=fine)[0]).ravel()  # the single call, on the fine grid
+    net = jno.nn(foundax.mlp(2, hidden_dims=32, num_layers=3, activation=jax.nn.tanh, key=jax.random.PRNGKey(0)))
+    net.optimizer(optax.adam(1e-2))
+    u_net = net(xi, yi) * bubble
+    crux = jno.core([jno.fem([jno.np.inner(grad(u_net), grad(v)) - f * v, u(xb, yb) - 0.0]).mse], domain=d)
+    epochs = np.unique(np.round(np.geomspace(1, 2500, 100)).astype(int))
+    frames = [np.asarray(crux.eval([u_net], domain=fine)[0]).ravel()]  # the untrained network
+    xs, ys, ref = (np.asarray(crux.eval([c], domain=fine)[0]).ravel() for c in (xi, yi, bubble))
+    for done, upto in zip([0, *epochs[:-1]], epochs):
+        crux.solve(int(upto - done), log=False)
+        frames.append(np.asarray(crux.eval([u_net], domain=fine)[0]).ravel())
+    print(f"chunked run vs single call on the fine grid: max |difference| = {np.abs(frames[-1] - single).max():.2e}")
+    np.savez_compressed(
+        Path(out) / "vpinn_poisson_2d.npz",
+        x=xs,
+        y=ys,
+        u=np.array(frames, dtype=np.float32),
+        exact=ref,
+        epochs=np.array([0, *epochs]),
+    )

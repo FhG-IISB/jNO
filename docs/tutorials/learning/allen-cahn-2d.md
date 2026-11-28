@@ -4,7 +4,9 @@
 
 This example solves a manufactured 2D Allen-Cahn problem and introduces a nonlinear cubic reaction term.
 
-![Time-lapse of the jNO field u(x,y,t) decaying from t=0 to t=1 on a fixed colour scale.](allen_cahn_2d.gif)
+![The trained network's field u(x, y, t) on the unit square in green (the green half of the PiYG map, 0 to 1): a single round bump of peak 1 at t = 0 that fades evenly to a peak of 0.37 at t = 1.](allen_cahn_2d.gif)
+
+The animation shows the **solution in time**, not the training: the trained network $u(x,y,t)$ evaluated on a fine mesh (size $0.0125$, 6500 nodes) at 100 times between $t=0$ and $t=1$ (40 of them drawn), on one fixed colour scale. The network is a continuous function of $(x,y,t)$, so the fine grid in space and time is its own output.
 
 ## Problem setup
 
@@ -15,17 +17,7 @@ The PDE has the Allen-Cahn structure `u_t = epsilon^2 Delta u + u - u^3 + f`, wi
 The exact solution is substituted into the PDE to derive a forcing term that makes validation straightforward.
 
 ```python
-eps = 0.1
-T_end = 1.0
-
-domain = jno.shape.rect(0, 0, 1, 1, size=0.05).domain(time=(0, T_end, 4))
-x, y, t = domain.variable("interior")
-
-S = sin(π * x) * sin(π * y)
-u_exact = exp(-t) * S
-
-coeff  = 2 * eps**2 * π**2 - 2
-source = exp(-t) * S * coeff + exp(-3 * t) * S**3
+--8<-- "tutorials/learning/allen_cahn_2d.py:setup"
 ```
 
 ## Step 2: set up the space-time network
@@ -33,46 +25,29 @@ source = exp(-t) * S * coeff + exp(-3 * t) * S**3
 The model learns a field over space and time while respecting the chosen boundary handling. The optimizer is scaled by `jno.fn.adaptive.dlrs`, a loss-adaptive dynamic learning-rate scheduler that shrinks the step when the stiff Allen-Cahn interface stalls the loss and grows it when the loss can still descend.
 
 ```python
-net = jno.nn(
-    foundax.deeponet(
-        n_sensors=1, coord_dim=2, n_outputs=1,
-        n_layers=3, basis_functions=64, hidden_dim=40,
-        key=jax.random.PRNGKey(42),
-    )
-)
-net.optimizer(optax.adam(1)).scale(jno.fn.adaptive.dlrs(lr0=1e-3, window=10))
-
-xy = jno.np.concat([x, y])
-u  = net(t, xy) * x * (1 - x) * y * (1 - y)
+--8<-- "tutorials/learning/allen_cahn_2d.py:net"
 ```
 
-## Step 3: encode the nonlinear residual
+## Step 3: the nonlinear residual and the initial condition
 
-The key change relative to the heat equation is the nonlinear reaction term `u - u^3`.
+The key change relative to the heat equation is the nonlinear reaction term `u - u**3`. The partial derivatives read as on paper once the field is bound to its coordinates. The initial condition anchors the solution at $t=0$ with an additional loss: the same network and ansatz written at the initial coordinates `x0, y0, t0`.
 
 ```python
-pde = u.d(t) - eps**2 * jno.np.laplacian(u, [x, y]) - u + u**3 - source
+--8<-- "tutorials/learning/allen_cahn_2d.py:residual"
 ```
 
-## Step 4: impose the initial condition
-
-The script uses the same PDE infrastructure but anchors the solution at the initial time with an additional loss.
+## Step 4: train and check
 
 ```python
-u_at_0 = net(0 * t, xy) * x * (1 - x) * y * (1 - y)
-ini     = u_at_0 - sin(π * x) * sin(π * y)
-
-crux    = jno.core([pde.mse, ini.mse])
-history = crux.solve(5000)
+--8<-- "tutorials/learning/allen_cahn_2d.py:solve"
 ```
 
 ## Result
 
-The network's own field is evaluated on a finer time grid and animated above; the single central bump decays like $e^{-t}$, as the manufactured solution prescribes.
-
-![Three panels at t=1: jNO field, exact e^-t sin(pi x) sin(pi y), and their signed error.](allen_cahn_2d.png)
-
-At the final time the prediction matches the manufactured solution to rel-$L^2 \approx 1.5\times10^{-3}$ (signed-error panel, right, centered at 0).
+After 5000 epochs the network matches the manufactured $u^* = e^{-t}\sin(\pi x)\sin(\pi y)$ to relative
+$L^2$ error $1.6\times10^{-3}$ on the collocation points. The initial condition is written with the
+network call at the initial points rather than as `u(*ci)`, because a bound PINN view cannot be evaluated
+at another point set yet (git-bug `c189cd2`).
 
 ## What to notice
 

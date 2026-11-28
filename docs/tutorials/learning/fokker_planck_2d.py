@@ -1,106 +1,83 @@
-# --8<-- [start:code]
-"""2-D Fokker–Planck on a disc  (shape + RAD resampling + residual tracker)"""
-
+import os
 from pathlib import Path
+
+import numpy as np
+
+# --8<-- [start:code]
+"""2-D Fokker-Planck equation of an Ornstein-Uhlenbeck process on a disc, solved with a PINN."""
 
 import foundax
 import jax
-import jax.numpy as jnp
 import optax
 
 import jno
 
-π = jno.np.pi
+run = jno.setup(__file__)
+π, exp = jno.np.pi, jno.np.exp
 
 # --8<-- [start:setup]
-# Disc of radius 3 centred at the origin — captures the Gaussian's effective support.
-domain = jno.shape.disk(0, 0, 3.0, size=0.25).domain()
-x, y, _ = domain.variable("interior")
-xb, yb, _ = domain.variable("boundary")
+d = jno.shape.disk(0, 0, 3.0, size=0.25).domain()  # radius 3 holds the Gaussian's support
+x, y, _ = d.variable("interior")
+xb, yb, _ = d.variable("boundary")
 
-p_exact = jno.np.exp(-(x**2 + y**2)) / π
-p_exact_bc = jno.np.exp(-(xb**2 + yb**2)) / π
+p_exact = exp(-(x**2 + y**2)) / π
 # --8<-- [end:setup]
 
 # --8<-- [start:residual]
 net = jno.nn(foundax.mlp(in_features=2, hidden_dims=64, num_layers=5, key=jax.random.PRNGKey(0)))
-# optax.chain: global-norm clipping in front of Adam — the stiff advection–diffusion
-# residual produces occasional huge gradient spikes; clipping caps their global norm so
-# a single bad batch can't blow up the Adam step and destabilise training.
 net.optimizer(
-    optax.chain(
+    optax.chain(  # clipping caps the occasional gradient spike of the stiff residual
         optax.clip_by_global_norm(1.0),
         optax.adam(optax.exponential_decay(1e-3, 2000, 0.5, end_value=1e-5)),
     )
 )
 
 p = net(x, y).scalar.bind(x=x, y=y)
-prob_flux = jno.np.vector(x * p, y * p)  # OU drift flux as a VectorView
-drift = prob_flux.div(x, y)  # ∇·(b·p)
-diff = 0.5 * (p.xx + p.yy)  # ½ ∆p
-fp = drift + diff  # residual = 0
+drift = jno.np.vector(x * p, y * p).div(x, y)  # ∇·(b p) with drift b = (x, y)
+fp = drift + 0.5 * (p.xx + p.yy)  # = 0
 # --8<-- [end:residual]
 
 # --8<-- [start:constraints]
 norm = p.integrate() - 1.0  # ∬ p dx dy = 1
-p_bc = net(xb, yb) - (p_exact_bc + jno.noise.gaussian(std=1e-4))
+bc = net(xb, yb) - (exp(-(xb**2 + yb**2)) / π + jno.noise.gaussian(std=1e-4))  # noisy boundary data
 # --8<-- [end:constraints]
 
 # --8<-- [start:solve]
-residuals = jno.trackers.residual_stats(interval=1000)
-crux = jno.core([fp.mse, norm.mse, p_bc.mse])
-crux.solve(15_000, callbacks=[residuals])
-# --8<-- [end:solve]
+crux = jno.core([fp.mse, norm.mse, bc.mse])
+crux.solve(15_000)
 
-# --8<-- [start:eval]
-_p, _p_exact = crux.eval([p, p_exact])
-rel_l2 = float(jnp.linalg.norm(_p - _p_exact) / (jnp.linalg.norm(_p_exact) + 1e-8))
+p_h, p_ref = crux.eval([p, p_exact])
+rel_l2 = float(jax.numpy.linalg.norm(p_h - p_ref) / jax.numpy.linalg.norm(p_ref))  # reference: e^-(x²+y²) / π
 print(f"Relative L2 error: {rel_l2:.4e}")
-if residuals.value is not None:
-    print(f"Per-constraint max residuals: {residuals.value['maxes']}")
-# --8<-- [end:eval]
-
-results_file = Path(__file__).parent.parent.parent / "tutorial_results.txt"
-with open(results_file, "a") as f:
-    f.write(f"learning/fokker_planck_2d.py | epochs=15000 | rel_L2={rel_l2:.6e}\n")
-
-# --8<-- [start:assert]
 assert rel_l2 < 3e-1, f"relative L2 error too large: {rel_l2:.3e}"
-# --8<-- [end:assert]
+# --8<-- [end:solve]
 # --8<-- [end:code]
 
-# ── Figure: computed density vs analytic Gaussian + error, on the disc ────────
-import matplotlib  # noqa: E402
-
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt  # noqa: E402
-import numpy as np  # noqa: E402
-
-plt.rcParams.update(
-    {"savefig.dpi": 150, "savefig.bbox": "tight", "axes.titleweight": "bold", "axes.titlesize": 10, "figure.dpi": 120}
-)
-
-_xn, _yn, _pn, _pe = crux.eval([x, y, p, p_exact])
-_xn = np.asarray(_xn).ravel()
-_yn = np.asarray(_yn).ravel()
-_pn = np.asarray(_pn).ravel()
-_pe = np.asarray(_pe).ravel()
-_err = _pn - _pe
-
-fig, axes = plt.subplots(1, 3, figsize=(13, 4))
-vmax = max(float(_pn.max()), float(_pe.max()))
-im0 = axes[0].tripcolor(_xn, _yn, np.clip(_pn, 0.0, None), cmap="cividis", vmin=0.0, vmax=vmax, shading="gouraud")
-axes[0].set_title("computed density  p(x, y)")
-fig.colorbar(im0, ax=axes[0], shrink=0.8)
-im1 = axes[1].tripcolor(_xn, _yn, _pe, cmap="cividis", vmin=0.0, vmax=vmax, shading="gouraud")
-axes[1].set_title(r"analytic  $e^{-(x^2+y^2)}/\pi$")
-fig.colorbar(im1, ax=axes[1], shrink=0.8)
-elim = float(np.abs(_err).max())
-im2 = axes[2].tripcolor(_xn, _yn, _err, cmap="RdBu_r", vmin=-elim, vmax=elim, shading="gouraud")
-axes[2].set_title(f"error  (rel-L2 = {rel_l2:.2e})")
-fig.colorbar(im2, ax=axes[2], shrink=0.8)
-for ax in axes:
-    ax.set_aspect("equal")
-    ax.set_axis_off()
-
-fig.savefig(Path(__file__).resolve().parent / "fokker_planck_2d.png")
+# ---- data for the figures (tools/tutorial_figures/fokker_planck_2d.py), only when asked ----
+if out := os.environ.get("JNO_FIGURE_DATA"):  # the same training again, in chunks, for the animation
+    fine = jno.shape.disk(0, 0, 3.0, size=0.03).domain()
+    single = np.asarray(crux.eval([p], domain=fine)[0]).ravel()  # the single call, on the fine grid
+    net = jno.nn(foundax.mlp(in_features=2, hidden_dims=64, num_layers=5, key=jax.random.PRNGKey(0)))
+    net.optimizer(
+        optax.chain(optax.clip_by_global_norm(1.0), optax.adam(optax.exponential_decay(1e-3, 2000, 0.5, end_value=1e-5)))
+    )
+    p = net(x, y).scalar.bind(x=x, y=y)
+    fp = jno.np.vector(x * p, y * p).div(x, y) + 0.5 * (p.xx + p.yy)
+    bc = net(xb, yb) - (exp(-(xb**2 + yb**2)) / π + jno.noise.gaussian(std=1e-4))
+    crux = jno.core([fp.mse, (p.integrate() - 1.0).mse, bc.mse])
+    epochs = np.unique(np.round(np.geomspace(1, 15_000, 100)).astype(int))
+    frames = [np.asarray(crux.eval([p], domain=fine)[0]).ravel()]  # the untrained network
+    xs, ys = (np.asarray(crux.eval([c], domain=fine)[0]).ravel() for c in (x, y))
+    for done, upto in zip([0, *epochs[:-1]], epochs):
+        crux.solve(int(upto - done), log=False)
+        frames.append(np.asarray(crux.eval([p], domain=fine)[0]).ravel())
+    ref = np.exp(-(xs**2 + ys**2)) / np.pi
+    print(f"chunked run vs single call on the fine grid: max |difference| = {np.abs(frames[-1] - single).max():.2e}")
+    np.savez_compressed(
+        Path(out) / "fokker_planck_2d.npz",
+        x=xs,
+        y=ys,
+        p=np.array(frames, dtype=np.float32),
+        exact=ref,
+        epochs=np.array([0, *epochs]),
+    )
