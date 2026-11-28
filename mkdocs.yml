@@ -280,6 +280,8 @@ nav:
       - "Bimetallic strip (thermo-elasticity)": tutorials/multiphysics/bimetallic-strip.md
       - "Conjugate heat sink (flow + conduction)": tutorials/multiphysics/conjugate-heat-sink.md
       - "Joule-heated fuse (electro-thermal)": tutorials/multiphysics/joule-fuse.md
+      - "Strip footing consolidation (Biot)": tutorials/multiphysics/footing-consolidation.md
+      - "Piezoelectric bimorph (electro-mechanics)": tutorials/multiphysics/piezo-bimorph.md
     - Inverse problems and design:
       - "Inverse parameter (PINN)": tutorials/inverse-design/inverse-parameter.md
       - "Inverse source (FDM)": tutorials/inverse-design/inverse-source-fdm.md

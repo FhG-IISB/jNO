@@ -287,6 +287,18 @@ differences, finite volumes and a PINN, plus one problem each for RCWA and PEEC.
 
     A copper strip heats itself with its own current until the neck melts.
 
+-   ![](multiphysics/footing_consolidation_card.png)
+
+    **[Footing consolidation](multiphysics/footing-consolidation.md)** · FEM
+
+    A footing presses wet soil: the pore pressure jumps, then drains while the ground settles (Terzaghi).
+
+-   ![](multiphysics/piezo_bimorph_card.png)
+
+    **[Piezoelectric bimorph](multiphysics/piezo-bimorph.md)** · FEM
+
+    Two oppositely poled ceramic layers bend a cantilever as the voltage swings.
+
 </div>
 
 ## Inverse problems and design
