@@ -1,9 +1,6 @@
-# Thermal Barrier Coating — two meshes, one solve
+# A thermal barrier coating: two meshes, one solve
 
-<div class="hero-actions" markdown>
-<a class="md-button md-button--primary" href="/jNO/tutorials/multiphysics/tied_coating_multiscale.py" download>Download .py</a>
-<a class="md-button" href="/jNO/tutorials/">All tutorials</a>
-</div>
+<span class="tutorial-tag">FEM</span> [:material-download: `tied_coating_multiscale.py`](tied_coating_multiscale.py){ .tutorial-download download="tied_coating_multiscale.py" }
 
 A thin ceramic coating ($L = 0.05$, $k = 1$) sits on a thick metal substrate ($L = 1.0$, $k = 20$).
 A layer **20× thinner**, of a material **20× less conductive**, carries the *same* temperature drop
@@ -19,6 +16,8 @@ T_\text{top} = T_\text{interface} + \frac{q L_\text{film}}{k_\text{film}} = 0.10
 
 So the coating — 5 % of the thickness — is responsible for **half** the temperature rise. That is
 what makes it a barrier, and it is also what makes it hard to mesh: all the action is inside a sliver.
+
+![Temperature against height. The FEM nodes from both meshes lie on the exact piecewise-linear solution, which kinks at the interface; the shaded coating band spans only 5% of the height but half the temperature range.](tied_coating_multiscale.png)
 
 ## Why two meshes
 
@@ -78,8 +77,6 @@ one more entry in the same list.
 
 ## Result
 
-![Temperature against height. The FEM nodes from both meshes lie on the exact piecewise-linear solution, which kinks at the interface; the shaded coating band spans only 5% of the height but half the temperature range.](tied_coating_multiscale.png)
-
 ```text
 Coating (tied, two mesh resolutions): dofs=620
   T at interface  FEM=0.05000  exact=0.05000
@@ -92,6 +89,8 @@ sides have different node counts. The script asserts both to within 2 %.
 
 ## Full script
 
-```python
---8<-- "tutorials/multiphysics/tied_coating_multiscale.py:code"
-```
+??? example "The whole script, as it runs in the tests"
+
+    ```python
+    --8<-- "tutorials/multiphysics/tied_coating_multiscale.py:code"
+    ```

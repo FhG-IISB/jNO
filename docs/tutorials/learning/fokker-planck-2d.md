@@ -1,15 +1,14 @@
-# Fokker-Planck 2D (Ornstein-Uhlenbeck)
+# Fokker–Planck: the stationary density of an Ornstein–Uhlenbeck process
 
-<div class="hero-actions" markdown>
-<a class="md-button md-button--primary" href="/jNO/tutorials/learning/fokker_planck_2d.py" download>Download .py</a>
-<a class="md-button" href="/jNO/tutorials/">All tutorials</a>
-</div>
+<span class="tutorial-tag">PINN</span> [:material-download: `fokker_planck_2d.py`](fokker_planck_2d.py){ .tutorial-download download="fokker_planck_2d.py" }
 
 This example solves the **stationary Fokker-Planck equation** for a 2-D Ornstein-Uhlenbeck process — a PDE that describes how a probability density evolves under drift and diffusion.  It introduces `jno.noise` to add stochastic measurement uncertainty to the boundary observations, so the network sees freshly-sampled noisy data every training step.
 
 ---
 
-## The Stochastic Process
+![Three panels on the disc: computed stationary density p(x,y) in cividis peaking at ~0.32 at the origin, the analytic Gaussian e^-(x^2+y^2)/pi on the same scale, and their signed difference in red-blue centred at zero with amplitude ~6e-3.](fokker_planck_2d.png)
+
+## The stochastic process
 
 === "SDE"
 
@@ -50,7 +49,7 @@ This example solves the **stationary Fokker-Planck equation** for a 2-D Ornstein
 
 ---
 
-## Code Walkthrough
+## Code walkthrough
 
 ### Step 1 — Domain centred at the origin and analytical boundary
 
@@ -95,11 +94,9 @@ The optimizer is an `optax.chain` that prepends `optax.clip_by_global_norm(1.0)`
 
 ## Result
 
-![Three panels on the disc: computed stationary density p(x,y) in cividis peaking at ~0.32 at the origin, the analytic Gaussian e^-(x^2+y^2)/pi on the same scale, and their signed difference in red-blue centred at zero with amplitude ~6e-3.](fokker_planck_2d.png)
-
 The network's stationary density (left) matches the analytic Ornstein-Uhlenbeck Gaussian $p^\infty=e^{-(x^2+y^2)}/\pi$ (centre) to rel-$L^2\approx2.5\times10^{-2}$, recovering the correct peak height $1/\pi\approx0.318$. The signed error (right) is at the $10^{-3}$ level and concentrated near the sharp central peak.
 
-## What to Notice
+## What to notice
 
 - **Noise on observations, not the physics.** The Fokker-Planck residual is deterministic; only the boundary data carries noise.  This mirrors the real-world setting where the governing equation is known but measurements are uncertain.
 - **The network still converges.** Because $\operatorname{std} = 10^{-4}$ is of the same order as the true boundary values ($\sim 4 \times 10^{-5}$), the signal-to-noise ratio at the boundary is low.  The PDE and normalization constraints compensate and anchor the interior solution.
@@ -108,13 +105,8 @@ The network's stationary density (left) matches the analytic Ornstein-Uhlenbeck 
 
 ---
 
-## Full Script
+## The script
 
 ```python
 --8<-- "tutorials/learning/fokker_planck_2d.py:code"
 ```
-
-<div class="hero-actions" markdown>
-<a class="md-button md-button--primary" href="/jNO/tutorials/learning/fokker_planck_2d.py" download>Download full script</a>
-<a class="md-button" href="/jNO/tutorials/">All tutorials</a>
-</div>

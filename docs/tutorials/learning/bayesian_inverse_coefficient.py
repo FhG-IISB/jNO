@@ -1,5 +1,5 @@
 # --8<-- [start:code]
-"""01 — Bayesian inverse PINN: recover a PDE coefficient with calibrated UQ.
+"""Bayesian inverse PINN: recover a PDE coefficient with calibrated UQ.
 
 Governing physics (steady reaction-diffusion on the unit line, u(0)=u(1)=0):
 
@@ -102,7 +102,7 @@ print(f"[phase 2] rel_k = {rel_k:.4f}   R-hat = {rhat:.4f}   ESS = {ess:.0f}   t
 results_file = Path(__file__).parent.parent.parent / "tutorial_results.txt"
 with open(results_file, "a") as fh:
     fh.write(
-        f"10_bayesian_pinns/01_bayesian_inverse_coefficient.py | fit_epochs=5000 nuts=900 | "
+        f"learning/bayesian_inverse_coefficient.py | fit_epochs=5000 nuts=900 | "
         f"fwd_relL2={fwd_err:.3e} | k={k_mean:.4f}±{k_std:.4f} | rel_k={rel_k:.4f} | "
         f"CI=[{k_lo:.3f},{k_hi:.3f}] | rhat={rhat:.4f} | ess={ess:.0f}\n"
     )

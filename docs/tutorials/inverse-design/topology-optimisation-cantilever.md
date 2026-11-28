@@ -1,9 +1,6 @@
-# Topology Optimisation on a Deformable Mesh
+# Topology optimisation on a deformable mesh
 
-<div class="hero-actions" markdown>
-<a class="md-button md-button--primary" href="/jNO/tutorials/inverse-design/topology_optimisation_cantilever.py" download>Download .py</a>
-<a class="md-button" href="/jNO/tutorials/">All tutorials</a>
-</div>
+<span class="tutorial-tag">FEM</span> [:material-download: `topology_optimisation_cantilever.py`](topology_optimisation_cantilever.py){ .tutorial-download download="topology_optimisation_cantilever.py" }
 
 The classic SIMP cantilever — minimise compliance at a $40\%$ volume fraction — except the **mesh
 is a design variable too**. The optimiser drives one vector $[\rho, d_x, d_y]$: an element density
@@ -11,6 +8,8 @@ per triangle, plus the position of every interior node. The boundary is resolved
 onto it* rather than by refining until the staircase stops mattering. This is the method of
 K. Jung and D.-N. Kim, *Density-based topology optimization using a deformable mesh*,
 Computers & Structures (2025), [doi:10.1016/j.compstruc.2025.107879](https://doi.org/10.1016/j.compstruc.2025.107879).
+
+![Top: the optimised physical density on the deformed mesh, a cantilever truss with thick well-defined members. Middle: the optimised mesh with interior nodes coloured by how far they moved, showing movement concentrated along the structural members. Bottom left: bar chart of compliance on its own mesh, the value expected on a clean mesh after correcting for discretisation, and the value actually measured. Bottom right: histogram of element densities, strongly bimodal at 0 and 1.](topology_optimisation_cantilever.png)
 
 ## Three design variables, one optimiser
 
@@ -169,6 +168,7 @@ behaves the same — so it is not recoverable by reweighting. The practical cons
 ($6T/E\approx5.2$) sits in the regime where the formula is at its *strongest* — it discriminates a
 hinge three times more sharply than the 2-D vertex patch it was designed for — and so transfers
 verbatim. This is the extension Jung, Yun & Kim leave open in their §2.3.2.
+
 ## The objective is an integral
 
 Compliance is the strain energy `C = a(u,u) = ∫ σ(u):ε(u) dΩ`, and it is written as exactly that —
@@ -302,8 +302,6 @@ control is how a load-application bug or a plain refinement effect gets reported
 
 ## Result
 
-![Top: the optimised physical density on the deformed mesh, a cantilever truss with thick well-defined members. Middle: the optimised mesh with interior nodes coloured by how far they moved, showing movement concentrated along the structural members. Bottom left: bar chart of compliance on its own mesh, the value expected on a clean mesh after correcting for discretisation, and the value actually measured. Bottom right: histogram of element densities, strongly bimodal at 0 and 1.](topology_optimisation_cantilever.png)
-
 4,226 elements, 4,408 dofs, 400 iterations, ~3 min on CPU:
 
 | quantity | value |
@@ -383,6 +381,8 @@ gap to $-0.5\%$ with the interpolation-cover enrichment of its 2026 follow-up
 
 ## Full script
 
-```python
---8<-- "tutorials/inverse-design/topology_optimisation_cantilever.py:code"
-```
+??? example "The whole script, as it runs in the tests"
+
+    ```python
+    --8<-- "tutorials/inverse-design/topology_optimisation_cantilever.py:code"
+    ```

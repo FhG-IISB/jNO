@@ -1,17 +1,14 @@
-# Poisson 2D (FDM)
+# Poisson 2-D with finite differences
 
-<div class="hero-actions" markdown>
-<a class="md-button md-button--primary" href="/jNO/tutorials/first-steps/poisson_2d_fdm.py" download>Download .py</a>
-<a class="md-button" href="/jNO/tutorials/">All tutorials</a>
-</div>
+<span class="tutorial-tag">FDM</span> [:material-download: `poisson_2d_fdm.py`](poisson_2d_fdm.py){ .tutorial-download download="poisson_2d_fdm.py" }
 
 The strong-form counterpart of the [Poisson FEM primer](poisson-2d-fem.md):
 $-\Delta u = f$ on the unit square with $u = 0$ on the boundary, solved through `jno.fdm`. Instead of a
 weak form, the strong residual is collocated at the mesh nodes with finite-difference stencils.
 
-## Result
-
 ![Left: the jno.fdm solution u on the unit square (a smooth sine bump). Middle: the signed error u minus the analytic sin(pi x)sin(pi y). Right: a log-log mesh-refinement study of the relative L2 error versus mean element size.](poisson_2d_fdm.png)
+
+## Result
 
 The `jno.fdm` field matches the manufactured $u^\* = \sin(\pi x)\sin(\pi y)$ to
 rel-$L^2 \approx 1.7\times10^{-2}$ on this mesh, and re-solving at four mesh sizes shows the error
@@ -46,6 +43,8 @@ sol = jno.fdm([
 
 ## Full script
 
-```python
---8<-- "tutorials/first-steps/poisson_2d_fdm.py:code"
-```
+??? example "The whole script, as it runs in the tests"
+
+    ```python
+    --8<-- "tutorials/first-steps/poisson_2d_fdm.py:code"
+    ```

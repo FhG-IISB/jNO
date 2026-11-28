@@ -1,9 +1,6 @@
-# Adaptivity — h, r and p on one problem
+# Adaptivity: h, r and p on one problem
 
-<div class="hero-actions" markdown>
-<a class="md-button md-button--primary" href="/jNO/tutorials/meshes-solvers/adaptive_l_shape.py" download>Download .py</a>
-<a class="md-button" href="/jNO/tutorials/">All tutorials</a>
-</div>
+<span class="tutorial-tag">FEM</span> [:material-download: `adaptive_l_shape.py`](adaptive_l_shape.py){ .tutorial-download download="adaptive_l_shape.py" }
 
 jNO adapts a discretisation three ways, all through the same `adapt=` slot on `fem.solve`:
 
@@ -26,7 +23,7 @@ comparison it would otherwise distort.
 ![The solution with its corner and bump; the h-refined mesh; the enriched node set; and all four runs on
 one error-versus-DOF axis.](adaptive_l_shape.png)
 
-## The result
+## Result
 
 | method | error $E_\text{ref}-E$ | active DOFs | |
 |---|---|---|---|
@@ -114,7 +111,7 @@ $r^{2/3}\notin H^2$, and a higher-order space buys its rate from smoothness the 
   *vertex view*, which for a cover field is only the value slots — re-solve on the final space (the loop
   leaves `fem` bound to it) when you need the full coefficient vector.
 
-## Full script
+## The script
 
 ```python
 --8<-- "tutorials/meshes-solvers/adaptive_l_shape.py:code"

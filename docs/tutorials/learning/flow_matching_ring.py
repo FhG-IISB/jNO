@@ -1,5 +1,5 @@
 # --8<-- [start:code]
-"""13 — Conditional flow matching: train a velocity, march it as an ODE
+"""Conditional flow matching: train a velocity, march it as an ODE
 
 The target is a ring of eight Gaussian modes. It is chosen because it fails *loudly* in two
 independent ways: a collapsed velocity puts the sample radius somewhere other than 2, and a

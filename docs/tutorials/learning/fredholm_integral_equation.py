@@ -1,5 +1,5 @@
 # --8<-- [start:code]
-"""06 — Fredholm integral equation of the second kind"""
+"""Fredholm integral equation of the second kind"""
 
 from pathlib import Path
 
@@ -69,7 +69,7 @@ print(f"Relative L2 error: {rel_l2:.4e}   (exact solution: u(x) = sin(πx))")
 # ── Record result ──────────────────────────────────────────────────────────────
 results_file = Path(__file__).parent.parent.parent / "tutorial_results.txt"
 with open(results_file, "a") as f_out:
-    f_out.write(f"06_integration/fredholm_integral_equation.py | epochs={EPOCHS} | rel_L2={rel_l2:.6e}\n")
+    f_out.write(f"learning/fredholm_integral_equation.py | epochs={EPOCHS} | rel_L2={rel_l2:.6e}\n")
 
 assert rel_l2 < 0.05, f"Relative L2 error too large: {rel_l2:.3e}"
 # --8<-- [end:code]

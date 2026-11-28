@@ -1,9 +1,6 @@
-# Stokes 3D — Duct Past a Sphere
+# Stokes flow in a duct past a sphere (3-D)
 
-<div class="hero-actions" markdown>
-<a class="md-button md-button--primary" href="/jNO/tutorials/fluids/stokes_3d_duct_sphere.py" download>Download .py</a>
-<a class="md-button" href="/jNO/tutorials/">All tutorials</a>
-</div>
+<span class="tutorial-tag">FEM</span> [:material-download: `stokes_3d_duct_sphere.py`](stokes_3d_duct_sphere.py){ .tutorial-download download="stokes_3d_duct_sphere.py" }
 
 Creeping flow through a rectangular duct past a sphere, on inf-sup-stable Taylor–Hood
 tetrahedra — P2 velocity over P1 pressure:
@@ -66,6 +63,8 @@ the stress over the surface, because the reaction is exactly conjugate to the co
 
 ## Full script
 
-```python
---8<-- "tutorials/fluids/stokes_3d_duct_sphere.py:code"
-```
+??? example "The whole script, as it runs in the tests"
+
+    ```python
+    --8<-- "tutorials/fluids/stokes_3d_duct_sphere.py:code"
+    ```

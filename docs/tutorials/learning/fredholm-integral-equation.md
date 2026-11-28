@@ -1,11 +1,10 @@
-# Fredholm Integral Equation of the Second Kind
+# A Fredholm integral equation of the second kind
 
-<div class="hero-actions" markdown>
-<a class="md-button md-button--primary" href="/jNO/tutorials/learning/fredholm_integral_equation.py" download>Download .py</a>
-<a class="md-button" href="/jNO/tutorials/">All tutorials</a>
-</div>
+<span class="tutorial-tag">PINN</span> [:material-download: `fredholm_integral_equation.py`](fredholm_integral_equation.py){ .tutorial-download download="fredholm_integral_equation.py" }
 
 This example solves a **Fredholm integral equation of the second kind** — an equation where the unknown function appears both outside and inside an integral.  The exact solution is known, so the trained network's accuracy can be measured directly.
+
+![Left: the network's computed u(x) (solid) overlaid on the analytic sin(pi x) (dashed) on [0,1]; right: pointwise absolute error on a log scale, mostly between 1e-6 and 1e-4.](fredholm_integral_equation.png)
 
 ## Equation
 
@@ -87,8 +86,6 @@ crux.solve(EPOCHS)
 
 ## Result
 
-![Left: the network's computed u(x) (solid) overlaid on the analytic sin(pi x) (dashed) on [0,1]; right: pointwise absolute error on a log scale, mostly between 1e-6 and 1e-4.](fredholm_integral_equation.png)
-
 The trained network reproduces the analytic solution $u^*(x)=\sin(\pi x)$ to rel-$L^2\approx1.0\times10^{-4}$; the pointwise error (right) stays below $\sim10^{-4}$ across the interval. No convergence panel is shown: the accuracy here is optimisation-limited (a PINN), not discretisation-limited, so a mesh-refinement sweep would not be meaningful.
 
 ## What to notice
@@ -98,13 +95,10 @@ The trained network reproduces the analytic solution $u^*(x)=\sin(\pi x)$ to rel
 - **JIT-friendly.** Mesh weights are precomputed at domain creation and embedded as JAX constants.  The integral adds no overhead beyond a single dot-product per step.
 - **Relative L2 error < 5 %** is achievable with a modest 4-layer MLP and 50 000 Adam steps.
 
-## Script
+## Full script
 
-```python
---8<-- "tutorials/learning/fredholm_integral_equation.py:code"
-```
+??? example "The whole script, as it runs in the tests"
 
-<div class="hero-actions" markdown>
-<a class="md-button md-button--primary" href="/jNO/tutorials/learning/fredholm_integral_equation.py" download>Download full script</a>
-<a class="md-button" href="/jNO/tutorials/">All tutorials</a>
-</div>
+    ```python
+    --8<-- "tutorials/learning/fredholm_integral_equation.py:code"
+    ```

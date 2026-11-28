@@ -1,9 +1,6 @@
-# Phase-Field Fracture, SENT — the whole study as a term list
+# Phase-field fracture of a notched specimen (SENT)
 
-<div class="hero-actions" markdown>
-<a class="md-button md-button--primary" href="/jNO/tutorials/solids/phase_field_fracture_sent.py" download>Download .py</a>
-<a class="md-button" href="/jNO/tutorials/">All tutorials</a>
-</div>
+<span class="tutorial-tag">FEM</span> [:material-download: `phase_field_fracture_sent.py`](phase_field_fracture_sent.py){ .tutorial-download download="phase_field_fracture_sent.py" }
 
 A single-edge-notched specimen pulled in tension, with the crack regularized into a damage field
 $d\in[0,1]$. What makes this worth its own tutorial is not the physics — that is the standard
@@ -19,6 +16,8 @@ are all either a term in the list or a slot on `fem.solve`.
 | the energy is non-convex in $(u,d)$ jointly | `nonlinear=jno.solve.staggered([u, dm])` |
 | the load path is not uniform | `tau=jno.solve.adaptive(limit=[(dm, 0.5)])` |
 | the reaction force | `fem.eval(momentum, u_k)[grip]` |
+
+![Damage field at three load levels, initiating ahead of the notch tip and localizing into a band on the crack plane, beside the force–displacement curve with its peak marked and the adaptive load steps shown as vertical rules.](phase_field_fracture_sent.png)
 
 ## The model
 
@@ -70,8 +69,6 @@ an unstable branch needs arc-length (dissipation-controlled) continuation, which
 The alternative to reporting this is grinding to the step floor and returning a plausible-looking path
 that never happened.
 
-![Damage field at three load levels, initiating ahead of the notch tip and localizing into a band on the crack plane, beside the force–displacement curve with its peak marked and the adaptive load steps shown as vertical rules.](phase_field_fracture_sent.png)
-
 ## Notes on the numbers
 
 * The bound is **solved, not clipped** — damage stays in $[0,1]$ through the KKT conditions of the
@@ -93,6 +90,8 @@ space, which the load-path march does not yet carry.
 
 ## Full script
 
-```python
---8<-- "tutorials/solids/phase_field_fracture_sent.py:code"
-```
+??? example "The whole script, as it runs in the tests"
+
+    ```python
+    --8<-- "tutorials/solids/phase_field_fracture_sent.py:code"
+    ```

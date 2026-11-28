@@ -1,9 +1,6 @@
 # Equal-order flow in 3-D: where the stabilised pair pays for itself
 
-<div class="hero-actions" markdown>
-<a class="md-button md-button--primary" href="/jNO/tutorials/fluids/cavity_3d_equal_order.py" download>Download .py</a>
-<a class="md-button" href="/jNO/tutorials/">All tutorials</a>
-</div>
+<span class="tutorial-tag">FEM</span> [:material-download: `cavity_3d_equal_order.py`](cavity_3d_equal_order.py){ .tutorial-download download="cavity_3d_equal_order.py" }
 
 In 2-D, Taylor–Hood costs about **2.9×** the DOFs of stabilised P1/P1 — real, but not decisive. In
 3-D a P2 tetrahedron carries 10 nodes to P1's 4, and the measured ratio is **5.1×**. That is where
@@ -53,7 +50,7 @@ Centreline `u_x`: **max deviation 0.036, i.e. 3.3 %** of the profile range, at a
 - The memory wall is specific to `lu(backend="host")`. An iterative solve with a block/Schur
   preconditioner is the way past it and is not exercised here.
 
-## Full script
+## The script
 
 ```python
 --8<-- "tutorials/fluids/cavity_3d_equal_order.py:code"

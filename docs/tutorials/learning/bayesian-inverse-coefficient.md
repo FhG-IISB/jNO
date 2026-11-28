@@ -1,9 +1,6 @@
-# Bayesian inverse PINN: recover a PDE coefficient
+# Bayesian inverse PINN: a coefficient with its uncertainty
 
-<div class="hero-actions" markdown>
-<a class="md-button md-button--primary" href="/jNO/tutorials/learning/bayesian_inverse_coefficient.py" download>Download .py</a>
-<a class="md-button" href="/jNO/tutorials/learning/bayesian-pinns/">Back to chapter</a>
-</div>
+<span class="tutorial-tag">Bayesian</span> [:material-download: `bayesian_inverse_coefficient.py`](bayesian_inverse_coefficient.py){ .tutorial-download download="bayesian_inverse_coefficient.py" }
 
 **Inverse uncertainty quantification.**  A steady reaction–diffusion system
 `-λ u''(x) + k u(x) = f(x)` on the unit line with a **known** forcing `f` and an
@@ -55,8 +52,10 @@ Yang, L., Meng, X., & Karniadakis, G. E. (2021).  *B-PINNs: Bayesian
 physics-informed neural networks for forward and inverse PDE problems with noisy
 data.*  Journal of Computational Physics, 425, 109913.
 
-## Script
+## Full script
 
-```python
---8<-- "tutorials/learning/bayesian_inverse_coefficient.py:code"
-```
+??? example "The whole script, as it runs in the tests"
+
+    ```python
+    --8<-- "tutorials/learning/bayesian_inverse_coefficient.py:code"
+    ```

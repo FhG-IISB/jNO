@@ -1,9 +1,6 @@
-# Two-Wire Loop — resistance and inductance with nothing meshed
+# A two-wire loop: resistance and inductance with nothing meshed
 
-<div class="hero-actions" markdown>
-<a class="md-button md-button--primary" href="/jNO/tutorials/first-steps/two_wire_loop.py" download>Download .py</a>
-<a class="md-button" href="/jNO/tutorials/">All tutorials</a>
-</div>
+<span class="tutorial-tag">PEEC</span> [:material-download: `two_wire_loop.py`](two_wire_loop.py){ .tutorial-download download="two_wire_loop.py" }
 
 The first thing to know about `jno.peec` is what it does **not** do: it never meshes the air. A
 partial-element method discretises only the metal, and the field between conductors is carried by
@@ -50,6 +47,8 @@ no ends while a 100 mm hairpin has two.
 
 ## Full script
 
-```python
---8<-- "tutorials/first-steps/two_wire_loop.py:code"
-```
+??? example "The whole script, as it runs in the tests"
+
+    ```python
+    --8<-- "tutorials/first-steps/two_wire_loop.py:code"
+    ```

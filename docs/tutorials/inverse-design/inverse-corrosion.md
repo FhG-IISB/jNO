@@ -1,11 +1,9 @@
-# Inverse Corrosion — how much copper is gone?
+# Inverse corrosion: how much copper is gone?
 
-<div class="hero-actions" markdown>
-<a class="md-button md-button--primary" href="/jNO/tutorials/inverse-design/inverse_corrosion.py" download>Download .py</a>
-<a class="md-button" href="/jNO/tutorials/">All tutorials</a>
-</div>
+<span class="tutorial-tag">PEEC</span> [:material-download: `inverse_corrosion.py`](inverse_corrosion.py){ .tutorial-download download="inverse_corrosion.py" }
 
-The first three tutorials run the model forwards — geometry in, circuit out. This one runs it
+The other PEEC tutorials — the [two-wire loop](../first-steps/two-wire-loop.md), the [busbar pair](../waves-em/busbar-frequency.md)
+and the [cored transformer](../waves-em/cored-transformer.md) — run the model forwards: geometry in, circuit out. This one runs it
 backwards. A busbar has corroded over a known stretch, the only measurable quantity is its terminal
 resistance, and the question is how much metal is gone.
 
@@ -86,6 +84,8 @@ evaluating it somewhere arbitrary.
 
 ## Full script
 
-```python
---8<-- "tutorials/inverse-design/inverse_corrosion.py:code"
-```
+??? example "The whole script, as it runs in the tests"
+
+    ```python
+    --8<-- "tutorials/inverse-design/inverse_corrosion.py:code"
+    ```

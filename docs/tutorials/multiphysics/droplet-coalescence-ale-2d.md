@@ -1,9 +1,6 @@
 # Two droplets coalesce: a sharp interface that changes topology
 
-<div class="hero-actions" markdown>
-<a class="md-button md-button--primary" href="/jNO/tutorials/multiphysics/droplet_coalescence_ale_2d.py" download>Download .py</a>
-<a class="md-button" href="/jNO/tutorials/">All tutorials</a>
-</div>
+<span class="tutorial-tag">FEM</span> [:material-download: `droplet_coalescence_ale_2d.py`](droplet_coalescence_ale_2d.py){ .tutorial-download download="droplet_coalescence_ale_2d.py" }
 
 Two drops sit in a void, their rims 0.02 apart. Surface tension pulls them together; they touch, fuse, and
 the merged drop begins to round itself. The [Cahn–Hilliard tutorial](droplet-merge-chns-2d.md) does the same
@@ -17,6 +14,8 @@ $$\mathbf T\mathbf n=-\sigma H\mathbf n \quad\text{on the whole surface},\qquad 
 
 with $\mathbf w$ the **mesh** velocity and $\mathbf D$ the symmetric gradient. There is no Dirichlet condition
 anywhere and no pressure pin: the traction sets the pressure level by itself.
+
+![Two drops merging, speed on the mesh each step ran on](droplet_coalescence_ale_2d.png)
 
 ## The surface is a term, and so is its motion
 
@@ -82,8 +81,6 @@ That is the contact model, not an error in the solver. What the solver owes is c
 topology has settled, and there it holds to **−0.16 %** from just after the merge to the end, across 130
 re-triangulations that each rebuild the problem.
 
-![Two drops merging, speed on the mesh each step ran on](droplet_coalescence_ale_2d.png)
-
 *Speed $|\mathbf u|$ at $t=0$, $0.53\,t_\sigma$ and $1.06\,t_\sigma$, each drawn on the mesh that step ran
 on. The drops start at rest; the flow is fastest near the neck as it opens.*
 
@@ -101,7 +98,7 @@ on. The drops start at rest; the flow is fastest near the neck as it opens.*
     **Reconnection must run every step.** At `every=2` the mesh tangles (after 352 s at $h=0.05$, 224 s at
     $h=0.04$): the neck opens faster than the triangulation is refreshed.
 
-## Scope — what this is not
+## Full script
 
 - **One capillary time, not full relaxation.** The merged drop is still a rounded dumbbell at
   $1.06\,t_\sigma$ (width 0.783 against the final circle's 0.566). Relaxing all the way takes about
@@ -129,11 +126,14 @@ curvature, a rigid rotation, and the pseudo-traction trap), `tests/test_fem_drop
 frequency to −0.4 % and the viscous decay to +4 %), `tests/test_fem_droplets_merge.py` and
 `tests/test_reconnect_alpha.py` (the merge threshold and the alpha filter itself).
 
-```python
---8<-- "tutorials/multiphysics/droplet_coalescence_ale_2d.py:code"
-```
 
 **References.** S. R. Idelsohn, E. Oñate & F. Del Pin, *Int. J. Numer. Methods Eng.* **61** (2004) 964–989
 (PFEM). H. Edelsbrunner & E. P. Mücke, *ACM Trans. Graph.* **13** (1994) 43–72 (alpha shapes). H. Lamb,
 *Hydrodynamics*, 6th ed. (1932), §275 (drop oscillation). E. Bänsch, *Numer. Math.* **88** (2001) 203–235
 (free-surface finite elements).
+
+??? example "The whole script, as it runs in the tests"
+
+    ```python
+    --8<-- "tutorials/multiphysics/droplet_coalescence_ale_2d.py:code"
+    ```

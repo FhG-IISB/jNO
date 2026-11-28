@@ -1,9 +1,6 @@
-# Channel at a Prescribed Flow Rate (constant unknowns)
+# A channel at a prescribed flow rate
 
-<div class="hero-actions" markdown>
-<a class="md-button md-button--primary" href="/jNO/tutorials/fluids/channel_flow_rate.py" download>Download .py</a>
-<a class="md-button" href="/jNO/tutorials/">All tutorials</a>
-</div>
+<span class="tutorial-tag">FEM</span> [:material-download: `channel_flow_rate.py`](channel_flow_rate.py){ .tutorial-download download="channel_flow_rate.py" }
 
 Stokes flow through a channel is usually driven by a pressure you choose. Here the **flow rate** `Q` is
 prescribed instead, and the inlet pressure that delivers it is solved for. That pressure is a single
@@ -47,6 +44,8 @@ needed: the constant is assembled as one extra DOF after the fields.
 
 ## Full script
 
-```python
---8<-- "tutorials/fluids/channel_flow_rate.py:code"
-```
+??? example "The whole script, as it runs in the tests"
+
+    ```python
+    --8<-- "tutorials/fluids/channel_flow_rate.py:code"
+    ```

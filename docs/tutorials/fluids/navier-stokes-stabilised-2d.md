@@ -1,9 +1,6 @@
-# Stabilised Navier–Stokes: equal-order P1/P1 (SUPG + PSPG)
+# Stabilised Navier–Stokes: equal-order P1/P1 with SUPG and PSPG
 
-<div class="hero-actions" markdown>
-<a class="md-button md-button--primary" href="/jNO/tutorials/fluids/navier_stokes_stabilised_2d.py" download>Download .py</a>
-<a class="md-button" href="/jNO/tutorials/">All tutorials</a>
-</div>
+<span class="tutorial-tag">FEM</span> [:material-download: `navier_stokes_stabilised_2d.py`](navier_stokes_stabilised_2d.py){ .tutorial-download download="navier_stokes_stabilised_2d.py" }
 
 Taylor–Hood (P2 velocity / P1 pressure) is inf-sup stable, and it is what the other flow tutorials
 use. It is also expensive: in 3-D a P2 velocity carries roughly four times the DOFs of P1 on the same
@@ -94,6 +91,8 @@ for a PSPG-stabilised equal-order pair.
 
 ## Full script
 
-```python
---8<-- "tutorials/fluids/navier_stokes_stabilised_2d.py:code"
-```
+??? example "The whole script, as it runs in the tests"
+
+    ```python
+    --8<-- "tutorials/fluids/navier_stokes_stabilised_2d.py:code"
+    ```

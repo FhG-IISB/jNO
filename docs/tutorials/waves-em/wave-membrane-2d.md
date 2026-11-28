@@ -1,14 +1,13 @@
-# Vibrating Membrane (2-D wave, second order in time)
+# A vibrating membrane: the wave equation
 
-<div class="hero-actions" markdown>
-<a class="md-button md-button--primary" href="/jNO/tutorials/waves-em/wave_membrane_2d.py" download>Download .py</a>
-<a class="md-button" href="/jNO/tutorials/">All tutorials</a>
-</div>
+<span class="tutorial-tag">FEM</span> [:material-download: `wave_membrane_2d.py`](wave_membrane_2d.py){ .tutorial-download download="wave_membrane_2d.py" }
 
 A square drum head, clamped on all four edges, plucked into its fundamental mode and released:
 $u_{tt}=c^2\Delta u$ with $u=0$ on the boundary. This is the first **second-order-in-time** FEM
 problem — the unknown carries a *second* time derivative `ui.tt`, which `jno.fem` auto-reduces to a
 first-order system in $y=[u,\,v{=}u_t]$.
+
+![Animation of the membrane displacement over one period on a symmetric red-blue scale, the fundamental mode oscillating between positive and negative.](wave_membrane_2d.gif)
 
 ## A second time derivative + two initial conditions
 
@@ -53,8 +52,6 @@ straight from `fem.M` and `fem.operator.A`.
 
 ## Result
 
-![Animation of the membrane displacement over one period on a symmetric red-blue scale, the fundamental mode oscillating between positive and negative.](wave_membrane_2d.gif)
-
 The fundamental mode swings between its positive and negative extremes and back over one period, on a colour scale held fixed and symmetric across every frame.
 
 ![Line plot of the centre-node displacement from jNO versus the analytic cosine over one period; the two curves overlap.](wave_membrane_2d.png)
@@ -63,6 +60,8 @@ The centre antinode tracks the analytic standing wave $\sin(\pi x)\sin(\pi y)\co
 
 ## Full script
 
-```python
---8<-- "tutorials/waves-em/wave_membrane_2d.py:code"
-```
+??? example "The whole script, as it runs in the tests"
+
+    ```python
+    --8<-- "tutorials/waves-em/wave_membrane_2d.py:code"
+    ```

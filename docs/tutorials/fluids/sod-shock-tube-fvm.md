@@ -1,9 +1,6 @@
-# Sod shock tube (FVM)
+# The Sod shock tube
 
-<div class="hero-actions" markdown>
-<a class="md-button md-button--primary" href="/jNO/tutorials/fluids/sod_shock_tube_fvm.py" download>Download .py</a>
-<a class="md-button" href="/jNO/tutorials/">All tutorials</a>
-</div>
+<span class="tutorial-tag">FVM</span> [:material-download: `sod_shock_tube_fvm.py`](sod_shock_tube_fvm.py){ .tutorial-download download="sod_shock_tube_fvm.py" }
 
 The Euler equations of an ideal gas as the flux of a vector unknown $(\rho, \rho u, E)$, with no Euler-specific code.
 
@@ -11,7 +8,7 @@ The Euler equations of an ideal gas as the flux of a vector unknown $(\rho, \rho
 
 At $h = 0.01$ the density $L^1$ error against the exact Riemann solution is $5.7\times10^{-3}$ with Rusanov, $4.6\times10^{-3}$ with HLL and $4.5\times10^{-3}$ with Roe. The mass is constant to $10^{-12}$.
 
-## The code
+## The script
 
 ```python
 --8<-- "tutorials/fluids/sod_shock_tube_fvm.py:code"

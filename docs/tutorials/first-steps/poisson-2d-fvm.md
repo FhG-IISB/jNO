@@ -1,9 +1,6 @@
-# Poisson 2D (FVM)
+# Poisson 2-D with finite volumes
 
-<div class="hero-actions" markdown>
-<a class="md-button md-button--primary" href="/jNO/tutorials/first-steps/poisson_2d_fvm.py" download>Download .py</a>
-<a class="md-button" href="/jNO/tutorials/">All tutorials</a>
-</div>
+<span class="tutorial-tag">FVM</span> [:material-download: `poisson_2d_fvm.py`](poisson_2d_fvm.py){ .tutorial-download download="poisson_2d_fvm.py" }
 
 $-\Delta u = f$ on the unit square with $u = 0$ on the boundary: the constraint list of the [FDM primer](poisson-2d-fdm.md), solved by finite volumes, cell- and vertex-centred.
 
@@ -11,7 +8,7 @@ $-\Delta u = f$ on the unit square with $u = 0$ on the boundary: the constraint 
 
 Both centerings converge at second order. Cell-centred rel-$L^2$ goes from $4.9\times10^{-3}$ to $1.0\times10^{-3}$ from $h = 0.1$ to $0.05$ on triangles, and vertex-centred from $1.2\times10^{-2}$ to $3.1\times10^{-3}$.
 
-## The code
+## The script
 
 ```python
 --8<-- "tutorials/first-steps/poisson_2d_fvm.py:code"

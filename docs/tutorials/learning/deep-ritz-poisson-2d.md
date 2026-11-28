@@ -1,11 +1,8 @@
-# Deep Ritz: solve a PDE by minimising an energy functional
+# Deep Ritz: solve a PDE by minimising an energy
 
-<div class="hero-actions" markdown>
-<a class="md-button md-button--primary" href="/jNO/tutorials/learning/deep_ritz_poisson_2d.py" download>Download .py</a>
-<a class="md-button" href="/jNO/tutorials/">All tutorials</a>
-</div>
+<span class="tutorial-tag">PINN</span> [:material-download: `deep_ritz_poisson_2d.py`](deep_ritz_poisson_2d.py){ .tutorial-download download="deep_ritz_poisson_2d.py" }
 
-A **VPINN** ([previous tutorial](vpinn-poisson-2d.md)) minimises the *weak residual* test-projected
+A **VPINN** ([VPINN tutorial](vpinn-poisson-2d.md)) minimises the *weak residual* test-projected
 onto the FE basis. The **Deep Ritz method** takes the other classical route: it minimises the
 **energy functional** directly — the network *is* the trial, there are no test functions and no
 assembled system. For Poisson $-\Delta u = f$ with $u=0$ on $\partial\Omega$ the governing energy is
@@ -18,6 +15,8 @@ $\Delta u$) and no linear solve, at the price of a non-convex optimisation.
 Method: **Deep Ritz** — E & Yu, *Commun. Math. Stat.* 6:1 (2018), §2 (arXiv:1710.00211); the
 solid-mechanics form is the **Deep Energy Method** (Samaniego et al., *CMAME* 362, 2020;
 Nguyen-Thanh, Zhuang & Rabczuk, *Eur. J. Mech. A/Solids* 80, 2020).
+
+![Deep Ritz solution and pointwise error vs the analytic solution](deep_ritz_poisson_2d.png)
 
 ## The energy as a loss
 
@@ -59,9 +58,7 @@ rel-$L^2 \approx 8\times10^{-5}$, while the nodal rule lets the energy sink past
 the error blows up. (Gauss integration is currently volume-only; boundary integrals use the nodal
 rule.)
 
-## The result
-
-![Deep Ritz solution and pointwise error vs the analytic solution](deep_ritz_poisson_2d.png)
+## Result
 
 The trained network matches the analytic $x(1-x)y(1-y)$ to rel-$L^2 \approx 8\times10^{-5}$. The
 energy plateaus at the true minimum within a few hundred epochs and stays there.
@@ -79,6 +76,8 @@ energy plateaus at the true minimum within a few hundred epochs and stays there.
 
 ## Full script
 
-```python
---8<-- "tutorials/learning/deep_ritz_poisson_2d.py:code"
-```
+??? example "The whole script, as it runs in the tests"
+
+    ```python
+    --8<-- "tutorials/learning/deep_ritz_poisson_2d.py:code"
+    ```

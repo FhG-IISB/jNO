@@ -1,15 +1,16 @@
-# 2D Helmholtz with a PML (complex FEM)
+# Helmholtz with a perfectly matched layer
 
-<div class="hero-actions" markdown>
-<a class="md-button md-button--primary" href="/jNO/tutorials/waves-em/helmholtz_pml_2d.py" download>Download .py</a>
-<a class="md-button" href="/jNO/tutorials/">All tutorials</a>
-</div>
+<span class="tutorial-tag">FEM</span> [:material-download: `helmholtz_pml_2d.py`](helmholtz_pml_2d.py){ .tutorial-download download="helmholtz_pml_2d.py" }
 
 A time-harmonic scattering / radiation problem: a point source radiates outward and a **Perfectly
 Matched Layer (PML)** absorbs the outgoing wave with no reflection, so a truncated box behaves like
 open space. The PML is a **complex coordinate stretch** $s = 1 + i\,\sigma(x)/k$ ($\sigma$ ramps up
 in a frame, $0$ in the physical core) — so the weak form has **complex** coefficients and the
 solution $u$ is complex.
+
+![Re(u) with PML shows clean concentric outgoing wavefronts absorbed at the PML interface; without
+PML the wave reflects off the walls into a standing-wave pattern; |u| decays into the
+frame.](helmholtz_pml_2d.png)
 
 ## Complex weak form via `1j`
 
@@ -27,11 +28,7 @@ fem = jno.fem([weak, u(xb, yb) - 0.0], quad_degree=3)  # detects complex -> real
 u = fem.solve()                                        # complex128 field u_r + i u_i
 ```
 
-## The result
-
-![Re(u) with PML shows clean concentric outgoing wavefronts absorbed at the PML interface; without
-PML the wave reflects off the walls into a standing-wave pattern; |u| decays into the
-frame.](helmholtz_pml_2d.png)
+## Result
 
 Left: $\mathrm{Re}(u)$ **with** the PML — concentric outgoing wavefronts, smoothly absorbed at the
 dashed PML interface. Middle: the same problem **without** the PML ($\sigma=0$, $u=0$ walls) — the
@@ -49,6 +46,8 @@ wave reflects and resonates. Right: $|u|$, decaying into the absorbing frame.
 
 ## Full script
 
-```python
---8<-- "tutorials/waves-em/helmholtz_pml_2d.py:code"
-```
+??? example "The whole script, as it runs in the tests"
+
+    ```python
+    --8<-- "tutorials/waves-em/helmholtz_pml_2d.py:code"
+    ```

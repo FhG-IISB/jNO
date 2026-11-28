@@ -1,9 +1,6 @@
-# Lid-driven cavity (FVM)
+# Lid-driven cavity with finite volumes
 
-<div class="hero-actions" markdown>
-<a class="md-button md-button--primary" href="/jNO/tutorials/fluids/lid_driven_cavity_fvm.py" download>Download .py</a>
-<a class="md-button" href="/jNO/tutorials/">All tutorials</a>
-</div>
+<span class="tutorial-tag">FVM</span> [:material-download: `lid_driven_cavity_fvm.py`](lid_driven_cavity_fvm.py){ .tutorial-download download="lid_driven_cavity_fvm.py" }
 
 Incompressible Navier-Stokes at Re = 100 with the classical constant lid, compared with Ghia, Ghia & Shin (1982).
 
@@ -11,7 +8,7 @@ Incompressible Navier-Stokes at Re = 100 with the classical constant lid, compar
 
 On $32 \times 32$ cells the centre-line velocity is within $3.2\times10^{-3}$ of Ghia et al., and continuity holds to $3\times10^{-13}$.
 
-## The code
+## The script
 
 ```python
 --8<-- "tutorials/fluids/lid_driven_cavity_fvm.py:code"

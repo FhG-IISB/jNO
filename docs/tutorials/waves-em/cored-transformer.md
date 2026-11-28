@@ -1,11 +1,9 @@
-# Cored Transformer — an open secondary and a lossy core
+# A cored transformer: an open secondary and a lossy core
 
-<div class="hero-actions" markdown>
-<a class="md-button md-button--primary" href="/jNO/tutorials/waves-em/cored_transformer.py" download>Download .py</a>
-<a class="md-button" href="/jNO/tutorials/">All tutorials</a>
-</div>
+<span class="tutorial-tag">PEEC</span> [:material-download: `cored_transformer.py`](cored_transformer.py){ .tutorial-download download="cored_transformer.py" }
 
-Everything in the first two tutorials was conductors in air. A region that declares `mu_r` instead
+Everything in the [two-wire loop](../first-steps/two-wire-loop.md) and [busbar](busbar-frequency.md) tutorials was
+conductors in air. A region that declares `mu_r` instead
 of — or as well as — `sigma` is a **magnetic material**, and it is solved for: the core becomes a
 second family of elements on the shared cell grid, carrying magnetisation currents that couple back
 into the circuit.
@@ -69,6 +67,8 @@ only through $j\omega K'$, which vanishes there — and cannot be welded to a `S
 
 ## Full script
 
-```python
---8<-- "tutorials/waves-em/cored_transformer.py:code"
-```
+??? example "The whole script, as it runs in the tests"
+
+    ```python
+    --8<-- "tutorials/waves-em/cored_transformer.py:code"
+    ```

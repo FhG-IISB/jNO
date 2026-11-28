@@ -1,9 +1,6 @@
-# Brittle Fracture — 4th-order Phase-Field on the cheap Morley element (coupled multiphysics)
+# Brittle fracture: a fourth-order phase field on the Morley element
 
-<div class="hero-actions" markdown>
-<a class="md-button md-button--primary" href="/jNO/tutorials/solids/phase_field_fracture_2d.py" download>Download .py</a>
-<a class="md-button" href="/jNO/tutorials/">All tutorials</a>
-</div>
+<span class="tutorial-tag">FEM</span> [:material-download: `phase_field_fracture_2d.py`](phase_field_fracture_2d.py){ .tutorial-download download="phase_field_fracture_2d.py" }
 
 A cracking solid minimizes elastic energy plus fracture (crack-surface) energy. The **variational
 phase-field** model regularizes the sharp crack by a smooth damage field $d\in[0,1]$ (0 = intact, 1 = broken)
@@ -21,6 +18,8 @@ value at the 3 vertices + normal derivative at the 3 edge midpoints). This tutor
 fewer DOF it clears the Argyris construction memory ceiling and scales to the **fine mesh a sharp crack
 needs**. Because Morley is non-conforming, the biharmonic form is the **full-Hessian inner product**
 `inner(hessian(d), hessian(φ))` — the Laplacian form `∫Δd·Δφ` is *singular* for Morley.
+
+![Left: the computed Morley damage profile lies on the 4th-order (1+r/ℓ)e^(−r/ℓ) curve and off the kinked 2nd-order one. Middle: a sharp crack spanning the notched specimen on a fine mesh (nv≈790). Right: brittle rise-to-peak-then-soften force–displacement response.](phase_field_fracture_2d.png)
 
 ## Alternate minimization — two linear solves, coupled by two scalar fields
 
@@ -55,8 +54,6 @@ A single-edge-notched specimen is pulled in tension; the crack initiates at the 
           peak reaction 2.805e-02 at δ=0.071;  final 2.605e-03 (softening)
 ```
 
-![Left: the computed Morley damage profile lies on the 4th-order (1+r/ℓ)e^(−r/ℓ) curve and off the kinked 2nd-order one. Middle: a sharp crack spanning the notched specimen on a fine mesh (nv≈790). Right: brittle rise-to-peak-then-soften force–displacement response.](phase_field_fracture_2d.png)
-
 The controlled profile check (left) confirms that the non-conforming Morley element **captures the smooth
 4th-order profile** to $\text{RMS}\approx10^{-2}$ — an order of magnitude closer than the 2nd-order shape.
 Because Morley is cheap (6 DOF vs Argyris's 21), the coupled solve (middle) runs on a **fine mesh
@@ -76,6 +73,8 @@ $\propto \sum g(d)\,\psi^+\,\mathrm{area}$, so its *shape* is meaningful rather 
 
 ## Full script
 
-```python
---8<-- "tutorials/solids/phase_field_fracture_2d.py:code"
-```
+??? example "The whole script, as it runs in the tests"
+
+    ```python
+    --8<-- "tutorials/solids/phase_field_fracture_2d.py:code"
+    ```

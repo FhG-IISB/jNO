@@ -1,9 +1,6 @@
-# An LES subgrid model, inside a real 3-D solve
+# An LES subgrid model inside a real 3-D solve
 
-<div class="hero-actions" markdown>
-<a class="md-button md-button--primary" href="/jNO/tutorials/fluids/les_subgrid_3d.py" download>Download .py</a>
-<a class="md-button" href="/jNO/tutorials/">All tutorials</a>
-</div>
+<span class="tutorial-tag">FEM</span> [:material-download: `les_subgrid_3d.py`](les_subgrid_3d.py){ .tutorial-download download="les_subgrid_3d.py" }
 
 A large-eddy simulation replaces the scales the mesh cannot carry with an **eddy viscosity**
 $\nu_t(\nabla\mathbf u)$ added to the molecular one. In jNO that needs no API at all: the filter width
@@ -84,3 +81,11 @@ solve, and that they cost little. It is **not validated LES**. That needs a turb
 against DNS — a wall-resolved channel, or decaying isotropic turbulence against Comte-Bellot–Corrsin
 spectra — neither of which has been run here. A triply-periodic case (Taylor–Green) would also need a
 periodic *vector* field, which jNO has no test for today.
+
+## Full script
+
+??? example "The whole script, as it runs in the tests"
+
+    ```python
+    --8<-- "tutorials/fluids/les_subgrid_3d.py"
+    ```

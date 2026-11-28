@@ -1,15 +1,16 @@
-# Transient Navier–Stokes: the lid-driven cavity (nonlinear flow)
+# Lid-driven cavity: transient Navier–Stokes
 
-<div class="hero-actions" markdown>
-<a class="md-button md-button--primary" href="/jNO/tutorials/fluids/navier_stokes_cavity_2d.py" download>Download .py</a>
-<a class="md-button" href="/jNO/tutorials/">All tutorials</a>
-</div>
+<span class="tutorial-tag">FEM</span> [:material-download: `navier_stokes_cavity_2d.py`](navier_stokes_cavity_2d.py){ .tutorial-download download="navier_stokes_cavity_2d.py" }
 
 The canonical viscous-flow benchmark — and a genuinely **nonlinear** one. The fluid starts at rest;
 the top lid is set impulsively in motion and drives a recirculating vortex that spins up to steady
 state, governed by the incompressible Navier–Stokes equations:
 
 $$\partial_t\mathbf u + (\mathbf u\!\cdot\!\nabla)\mathbf u - \nu\,\Delta\mathbf u + \nabla p = 0,\qquad \nabla\!\cdot\mathbf u = 0,\qquad \mathrm{Re}=\tfrac{UL}{\nu}=200.$$
+
+![Animation: from a fluid at rest, the moving lid spins up a single large recirculating vortex whose
+centre sits above and toward the moving-lid side; two small counter-rotating eddies form in the
+bottom corners.](navier_stokes_cavity_2d.gif)
 
 ## The convective term is the whole point
 
@@ -37,11 +38,7 @@ sol  = fem.solve()                                   # the implicit stepping hap
 traj = np.asarray(jno.core([sol.mse]).eval([sol]))   # (n_steps, dofs) over the time grid
 ```
 
-## The result
-
-![Animation: from a fluid at rest, the moving lid spins up a single large recirculating vortex whose
-centre sits above and toward the moving-lid side; two small counter-rotating eddies form in the
-bottom corners.](navier_stokes_cavity_2d.gif)
+## Result
 
 From rest, a primary vortex spins up; at Re=200 its centre sits **off-centre** (a convective effect —
 Stokes flow would be symmetric) and two secondary **corner eddies** appear at the bottom — the
@@ -67,6 +64,8 @@ shown here is the prerequisite for all of that.
 
 ## Full script
 
-```python
---8<-- "tutorials/fluids/navier_stokes_cavity_2d.py:code"
-```
+??? example "The whole script, as it runs in the tests"
+
+    ```python
+    --8<-- "tutorials/fluids/navier_stokes_cavity_2d.py:code"
+    ```

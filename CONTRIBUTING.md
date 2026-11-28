@@ -116,6 +116,20 @@ Two conventions keep the pages readable as they grow:
 Keep paragraphs under ~90 words. Anything enumerable — element families, what a slot supports, which
 forms are parametric — is a table, not prose.
 
+### Tutorials
+
+A tutorial lives in one group folder under `docs/tutorials/` (`first-steps`, `fluids`, `solids`,
+`waves-em`, `multiphysics`, `inverse-design`, `learning`, `meshes-solvers`) as three things with one
+stem: the page `name-of-it.md`, the script `name_of_it.py`, and the figures the script writes next to
+itself (`Path(__file__).resolve().parent / "name_of_it.png"`). The script is the single source of
+truth: it ends with a tolerance `assert` and `tests/test_tutorial_examples.py` runs it.
+
+Every page follows the same order: the title; a line with the method tag and the script download; the
+problem in a paragraph; the main figure (an animation if there is one); the page's own sections; and
+the script last, collapsed (`??? example`), included from the file between its
+`# --8<-- [start:code]` / `[end:code]` markers. Add the page to the gallery (`docs/tutorials/index.md`)
+and the nav in `mkdocs.yml`.
+
 ## CI/CD
 
 Pull requests are checked by `.github/workflows/ci.yml`, which runs `ci-fmt`, `ci-lint`, and `ci-test` via pixi. The CI environment is identical to local — same lock file, same tool versions, no surprises.

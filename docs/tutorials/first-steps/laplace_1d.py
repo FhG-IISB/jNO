@@ -1,5 +1,5 @@
 # --8<-- [start:code]
-"""01 — 1-D Laplace equation (simplest possible PINN)"""
+"""1-D Laplace equation (simplest possible PINN)"""
 
 import foundax
 import jax

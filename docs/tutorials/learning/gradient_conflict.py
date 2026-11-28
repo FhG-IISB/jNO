@@ -1,5 +1,5 @@
 # --8<-- [start:code]
-"""07 — Gradient and sensitivity analysis with u.grad(net)"""
+"""Gradient and sensitivity analysis with u.grad(net)"""
 
 import equinox as eqx
 import foundax

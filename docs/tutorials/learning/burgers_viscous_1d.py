@@ -1,5 +1,5 @@
 # --8<-- [start:code]
-"""04 — 1-D viscous Burgers equation  (manufactured solution)"""
+"""1-D viscous Burgers equation  (manufactured solution)"""
 
 import foundax
 import jax

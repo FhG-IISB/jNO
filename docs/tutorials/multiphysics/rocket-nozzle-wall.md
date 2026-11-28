@@ -1,9 +1,6 @@
-# Rocket nozzle wall (coupled FVM and FEM)
+# A rocket nozzle wall: finite volumes coupled to finite elements
 
-<div class="hero-actions" markdown>
-<a class="md-button md-button--primary" href="/jNO/tutorials/multiphysics/rocket_nozzle_wall.py" download>Download .py</a>
-<a class="md-button" href="/jNO/tutorials/">All tutorials</a>
-</div>
+<span class="tutorial-tag">FVM</span> <span class="tutorial-tag">FEM</span> [:material-download: `rocket_nozzle_wall.py`](rocket_nozzle_wall.py){ .tutorial-download download="rocket_nozzle_wall.py" }
 
 The gas of a converging-diverging nozzle (`jno.fvm`, the axisymmetric Euler equations) heats and presses the
 shell around it (`jno.fem`, transient conduction and thermo-elasticity with the hoop strain). Each problem has its
@@ -15,7 +12,7 @@ In eight coupling windows the nozzle starts (exit Mach 2.6) and the liner warms 
 the wall's radial displacement reaches $5.5\times10^{-2}$. Both conditions are loads on the wall, so every window
 takes a single sweep. It runs in under two minutes on a CPU.
 
-## The code
+## The script
 
 ```python
 --8<-- "tutorials/multiphysics/rocket_nozzle_wall.py:code"

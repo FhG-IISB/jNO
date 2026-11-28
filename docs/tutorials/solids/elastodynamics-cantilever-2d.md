@@ -1,9 +1,6 @@
-# Ringing Cantilever (elastodynamics + modal analysis, 2nd-order time)
+# A ringing cantilever: elastodynamics and modal analysis
 
-<div class="hero-actions" markdown>
-<a class="md-button md-button--primary" href="/jNO/tutorials/solids/elastodynamics_cantilever_2d.py" download>Download .py</a>
-<a class="md-button" href="/jNO/tutorials/">All tutorials</a>
-</div>
+<span class="tutorial-tag">FEM</span> [:material-download: `elastodynamics_cantilever_2d.py`](elastodynamics_cantilever_2d.py){ .tutorial-download download="elastodynamics_cantilever_2d.py" }
 
 The **vector** sibling of the [vibrating membrane](../waves-em/wave-membrane-2d.md): a plane-stress beam clamped
 at the root, obeying Newton's second law for a continuum,
@@ -13,6 +10,8 @@ $$\rho\,u_{tt} = \nabla\!\cdot\sigma(u),\qquad \sigma(u)=\lambda(\nabla\!\cdot u
 The displacement $u=(u_x,u_y)$ carries a *second* time derivative `ui.tt`, so `jno.fem` auto-reduces
 the problem to the first-order system in $y=[u,\,v{=}u_t]$ and integrates it with the
 energy-conserving trapezoidal rule ($\theta=\tfrac12$).
+
+![Tip deflection of the jNO elastodynamics solve overlaid on the analytic modal cosine over two fundamental periods; the two curves coincide.](elastodynamics_cantilever_2d.png)
 
 ## The weak form is the whole problem
 
@@ -66,14 +65,14 @@ densify, or `sigma=` to target interior modes.
 
 ## Result
 
-![Tip deflection of the jNO elastodynamics solve overlaid on the analytic modal cosine over two fundamental periods; the two curves coincide.](elastodynamics_cantilever_2d.png)
-
 The tip rings as the exact modal cosine $\varphi_1\cos(\omega_1 t)$ to rel-$L^2\approx2\times10^{-3}$
 over two periods, the discrete energy is conserved, the clamped root stays fixed to machine
 precision, and the FEM fundamental frequency matches beam theory to ~1%.
 
 ## Full script
 
-```python
---8<-- "tutorials/solids/elastodynamics_cantilever_2d.py:code"
-```
+??? example "The whole script, as it runs in the tests"
+
+    ```python
+    --8<-- "tutorials/solids/elastodynamics_cantilever_2d.py:code"
+    ```

@@ -1,9 +1,6 @@
-# Binary Grating — where the diffraction orders go
+# A binary grating: where the diffraction orders go
 
-<div class="hero-actions" markdown>
-<a class="md-button md-button--primary" href="/jNO/tutorials/first-steps/binary_grating_orders.py" download>Download .py</a>
-<a class="md-button" href="/jNO/tutorials/">All tutorials</a>
-</div>
+<span class="tutorial-tag">RCWA</span> [:material-download: `binary_grating_orders.py`](binary_grating_orders.py){ .tutorial-download download="binary_grating_orders.py" }
 
 A plane wave at normal incidence hits a periodic slab — a high-index ridge filling half of each unit
 cell. The **grating equation** decides which orders escape as propagating waves:
@@ -17,6 +14,8 @@ orders on at $\Lambda=\lambda$ — the **Rayleigh anomaly**. Below it the struct
 only $m=0$ survives and the slab behaves as a homogeneous effective medium, which is the regime
 metasurfaces work in. Above it the ±1 orders open, and the very same slab sends most of what it
 transmits into them.
+
+![Diffraction efficiency against grating period. Through the shaded sub-wavelength region the ±1 orders are flat at exactly zero; at period equal to wavelength they switch on and take most of the transmitted power, while R+T stays pinned at one across the whole sweep.](binary_grating_orders.png)
 
 ## The term list is the whole problem
 
@@ -95,8 +94,6 @@ There is no closed-form field here, but four statements are exact and are assert
 
 ## Result
 
-![Diffraction efficiency against grating period. Through the shaded sub-wavelength region the ±1 orders are flat at exactly zero; at period equal to wavelength they switch on and take most of the transmitted power, while R+T stays pinned at one across the whole sweep.](binary_grating_orders.png)
-
 The $\pm1$ curve is flat at exactly zero through the shaded region and turns on at $\Lambda=\lambda$,
 matching the cutoff to the sweep's resolution; $R+T$ stays at $1$ across all 13 periods. Beyond the
 cutoff the $\pm1$ orders carry up to about 0.6 of the incident power; the sweep's coarse steps pass over
@@ -111,6 +108,8 @@ for polarization, and `sol.aerial()` for imaging.
 
 ## Full script
 
-```python
---8<-- "tutorials/first-steps/binary_grating_orders.py:code"
-```
+??? example "The whole script, as it runs in the tests"
+
+    ```python
+    --8<-- "tutorials/first-steps/binary_grating_orders.py:code"
+    ```

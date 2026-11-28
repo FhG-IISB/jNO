@@ -1,9 +1,6 @@
 # Residual norms: an H⁻¹ PINN loss
 
-<div class="hero-actions" markdown>
-<a class="md-button md-button--primary" href="/jNO/tutorials/learning/h_minus_1_residual_loss.py" download>Download .py</a>
-<a class="md-button" href="/jNO/tutorials/">All tutorials</a>
-</div>
+<span class="tutorial-tag">PINN</span> [:material-download: `h_minus_1_residual_loss.py`](h_minus_1_residual_loss.py){ .tutorial-download download="h_minus_1_residual_loss.py" }
 
 The usual PINN loss is the mean square of the strong residual, `r.mse`. For a second-order operator such
 as $-\Delta$, an error mode of frequency $k$ enters that loss with weight $\sim|k|^4$: gradient descent
@@ -66,7 +63,7 @@ error that says so.
 Batched fields (`n * domain`, operator learning) and time-dependent fields are normed per batch sample and
 per time level, like every constraint; the training loss averages them, as it does for `r.mse`.
 
-## The result
+## Result
 
 Poisson $-\Delta u = f$ on the unit square with the SV-PINN paper's exact solution
 $u = \sin\pi x \sin\pi y\,[\sin(a(x+y)) + \sin 2\pi x + \cos 3\pi y]$, $a = 10$, the same network (a 4 × 128 tanh MLP), Adam
@@ -84,6 +81,8 @@ not by itself make this network and optimiser reliable at $a = 10$.
 
 ## Full script
 
-```python
---8<-- "tutorials/learning/h_minus_1_residual_loss.py:code"
-```
+??? example "The whole script, as it runs in the tests"
+
+    ```python
+    --8<-- "tutorials/learning/h_minus_1_residual_loss.py:code"
+    ```

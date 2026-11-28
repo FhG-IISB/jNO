@@ -1,14 +1,15 @@
-# A 2D pot heated from below — Rayleigh–Bénard convection (heat + flow)
+# Rayleigh–Bénard convection: a pot heated from below
 
-<div class="hero-actions" markdown>
-<a class="md-button md-button--primary" href="/jNO/tutorials/fluids/rayleigh_benard_2d.py" download>Download .py</a>
-<a class="md-button" href="/jNO/tutorials/">All tutorials</a>
-</div>
+<span class="tutorial-tag">FEM</span> [:material-download: `rayleigh_benard_2d.py`](rayleigh_benard_2d.py){ .tutorial-download download="rayleigh_benard_2d.py" }
 
 Heat a layer of fluid from below and, above a critical temperature difference, it stops merely
 conducting: hot fluid becomes buoyant and rises, cold fluid sinks, and the layer organises into
 **rolling convection cells**. This is the canonical multiphysics problem — incompressible flow coupled
 to heat transport — and it falls out of one `jno.fem([...])`.
+
+![A rectangular pot, temperature shown hot (red) at the floor to cold (blue) at the lid, with the
+computed velocity arrows forming counter-rotating convection rolls — hot plumes rising, cold plumes
+sinking.](rayleigh_benard_2d.gif)
 
 ## The Boussinesq model — three fields, two-way coupling
 
@@ -53,11 +54,7 @@ forward trajectory; we watch the rolls grow from rest.
 The all-component vector `u=0` Dirichlet and initial condition both exercise multifield BC/IC paths
 that this work completed (a vector field's BC/IC no longer has to be spelled out per component).
 
-## The result
-
-![A rectangular pot, temperature shown hot (red) at the floor to cold (blue) at the lid, with the
-computed velocity arrows forming counter-rotating convection rolls — hot plumes rising, cold plumes
-sinking.](rayleigh_benard_2d.gif)
+## Result
 
 Temperature is the colour (hot floor → cold lid); the arrows are the **computed** velocity. From rest,
 the conductive layer is unstable: small perturbations grow into rising hot plumes and sinking cold
@@ -75,6 +72,8 @@ solution** — nothing painted in.
 
 ## Full script
 
-```python
---8<-- "tutorials/fluids/rayleigh_benard_2d.py:code"
-```
+??? example "The whole script, as it runs in the tests"
+
+    ```python
+    --8<-- "tutorials/fluids/rayleigh_benard_2d.py:code"
+    ```

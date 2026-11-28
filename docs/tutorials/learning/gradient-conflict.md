@@ -1,11 +1,10 @@
-# Gradient and Sensitivity Analysis
+# Gradient and sensitivity analysis of a PINN
 
-<div class="hero-actions" markdown>
-<a class="md-button md-button--primary" href="/jNO/tutorials/learning/gradient_conflict.py" download>Download .py</a>
-<a class="md-button" href="/jNO/tutorials/">All tutorials</a>
-</div>
+<span class="tutorial-tag">PINN</span> [:material-download: `gradient_conflict.py`](gradient_conflict.py){ .tutorial-download download="gradient_conflict.py" }
 
 This tutorial shows how to use `u.grad(net)` — the **parameter Jacobian** — to monitor what a PINN is learning *during* training. The key technique is computing the **cosine similarity** between domain regions as a `.tracker()`, so you can spot gradient conflict before the solve finishes.
+
+![Left: the trained network's solution lies on the exact sin(πx)/π² curve (rel L² ≈ 3×10⁻⁴). Right: the Neural Tangent Kernel eigenvalue spectrum decays over ~14 orders of magnitude, an effective rank near 1 — the ill-conditioning that makes some spatial modes converge far slower than others.](gradient_conflict.png)
 
 ## Concepts
 
@@ -49,7 +48,7 @@ J = u.grad(u_net.mask(output_mask))   # traced; shape (N, P_out) at eval time
 
 ---
 
-## Problem Setup
+## Problem setup
 
 We solve the familiar 1D Poisson equation:
 
@@ -72,7 +71,7 @@ pde  = -u_xx - jno.np.sin(π * x)
 
 ---
 
-## Step 1: Build the Sparse Mask
+## Step 1: build the sparse mask
 
 ```python
 import equinox as eqx, jax
@@ -88,7 +87,7 @@ J = u.grad(u_net.mask(output_mask))
 
 ---
 
-## Step 2: Define the Cosine Similarity as a Tracker
+## Step 2: the cosine similarity as a tracker
 
 Wrap the cosine similarity calculation in a plain JAX function and use `jnn.function` to lift it into the symbolic graph, then attach it as a non-loss tracker:
 
@@ -107,7 +106,7 @@ cos_tracker = jno.np.function(_cos_sim_halves, [J]).tracker(200)
 
 ---
 
-## Step 3: Solve
+## Step 3: solve
 
 ```python
 crux = jno.core([pde.mse, cos_tracker])
@@ -124,7 +123,7 @@ A value that drops toward zero or turns negative during training is a warning: t
 
 ---
 
-## Step 4: Post-training Analysis
+## Step 4: post-training analysis
 
 After solving, evaluate the Jacobian directly. When `crux.eval` receives a **single expression**, it returns the raw array without a batch dimension:
 
@@ -147,7 +146,7 @@ print(f"cos_sim (left vs right) = {cos_sim:.4f}")
 
 ---
 
-## Step 5: Neural Tangent Kernel (Full Jacobian)
+## Step 5: the neural tangent kernel (full Jacobian)
 
 For a deeper analysis, evaluate the **full** Jacobian (all parameters) after training:
 
@@ -168,7 +167,7 @@ The **effective rank** (participation ratio) tells you how many independent lear
 
 ---
 
-## Step 6: Scale Analysis — Units and Non-Dimensionalization
+## Step 6: scale analysis, units and non-dimensionalisation
 
 Gradient conflict has a twin: **scale conflict**. When the additive terms of a *single* residual differ in magnitude by orders, the loss is ill-conditioned no matter how well the collocation points align. `jno.units` exposes that structure: annotate the coordinates and the field with `.unit(...)` / `.scale(...)`, and it audits dimensional consistency and reports — then rewrites away — the dimensionless group each term carries (the Fourier / Péclet-type numbers you would otherwise derive by hand).
 
@@ -211,13 +210,11 @@ u_physical = rescaler.to_physical(u_hat)       # map the O(1) field back to phys
 
 ## Result
 
-![Left: the trained network's solution lies on the exact sin(πx)/π² curve (rel L² ≈ 3×10⁻⁴). Right: the Neural Tangent Kernel eigenvalue spectrum decays over ~14 orders of magnitude, an effective rank near 1 — the ill-conditioning that makes some spatial modes converge far slower than others.](gradient_conflict.png)
-
 The trained network matches the analytic $\sin(\pi x)/\pi^2$ to rel-$L^2\approx3\times10^{-4}$ (left). The **NTK eigenvalue spectrum** (right) is the model's own $K=JJ^\top$ after training: it collapses over ~14 orders of magnitude to an effective rank near 1, so a handful of modes dominate learning while the rest are almost frozen — the quantitative face of the gradient conflict.
 
 ---
 
-## What To Notice
+## What to notice
 
 - The cosine similarity **during training** lets you catch gradient conflict early — long before the loss plateaus.
 - A sparse mask (output layer only) makes the tracker cheap enough to run every 200 epochs even on large networks.
@@ -225,13 +222,10 @@ The trained network matches the analytic $\sin(\pi x)/\pi^2$ to rel-$L^2\approx3
 - A low effective rank (close to 1) means the network is learning in a near-1D subspace — widen the network or increase collocation points.
 - Cosine similarity $< 0.3$ between two groups that should behave similarly is a warning: consider adding more collocation points or using adaptive resampling.
 
-<div class="hero-actions" markdown>
-<a class="md-button md-button--primary" href="/jNO/tutorials/learning/gradient_conflict.py" download>Download full script</a>
-<a class="md-button" href="/jNO/tutorials/">All tutorials</a>
-</div>
+## Full script
 
-## Script Snippet
+??? example "The whole script, as it runs in the tests"
 
-```python
---8<-- "tutorials/learning/gradient_conflict.py:code"
-```
+    ```python
+    --8<-- "tutorials/learning/gradient_conflict.py:code"
+    ```

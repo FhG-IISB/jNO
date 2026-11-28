@@ -1,18 +1,15 @@
-# Differentiable Inverse (FDM)
+# Recover a source through a finite-difference solve
 
-<div class="hero-actions" markdown>
-<a class="md-button md-button--primary" href="/jNO/tutorials/inverse-design/inverse_source_fdm.py" download>Download .py</a>
-<a class="md-button" href="/jNO/tutorials/">All tutorials</a>
-</div>
+<span class="tutorial-tag">FDM</span> [:material-download: `inverse_source_fdm.py`](inverse_source_fdm.py){ .tutorial-download download="inverse_source_fdm.py" }
 
 When the constraint list carries a trainable `jno.np.parameter`, `jno.fdm([...]).solve()` returns a
 differentiable **trace node** — exactly as `fem.solve()` does — so it composes straight into
 `jno.core`. We recover the unknown amplitude $s$ of a source $s\,f_{\text{base}}$ from an observed
 steady field, letting the parameter's own optimizer drive the fit.
 
-## Result
-
 ![Left: the observed field u* (the synthetic data, a forward solve at true s=1). Middle: the fit residual at the recovered amplitude, at the 1e-8 level. Right: the recovered scalar's error |s-1| falling geometrically over gradient steps.](inverse_source_fdm.png)
+
+## Result
 
 The recovered quantity is a single scalar amplitude (the source $s\,f_{\text{base}}$ shares the known
 basis $f_{\text{base}}$), so the recovery shows up as the fit, not a spatial field. From the wrong
@@ -46,6 +43,8 @@ crux.solve(150)
 
 ## Full script
 
-```python
---8<-- "tutorials/inverse-design/inverse_source_fdm.py:code"
-```
+??? example "The whole script, as it runs in the tests"
+
+    ```python
+    --8<-- "tutorials/inverse-design/inverse_source_fdm.py:code"
+    ```

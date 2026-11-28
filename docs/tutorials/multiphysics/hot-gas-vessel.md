@@ -1,9 +1,6 @@
-# Hot gas in a thick-walled vessel (three interface conditions)
+# Hot gas in a thick-walled vessel
 
-<div class="hero-actions" markdown>
-<a class="md-button md-button--primary" href="/jNO/tutorials/multiphysics/hot_gas_vessel.py" download>Download .py</a>
-<a class="md-button" href="/jNO/tutorials/">All tutorials</a>
-</div>
+<span class="tutorial-tag">FVM</span> <span class="tutorial-tag">FEM</span> [:material-download: `hot_gas_vessel.py`](hot_gas_vessel.py){ .tutorial-download download="hot_gas_vessel.py" }
 
 A hot gas at rest in a long cylinder (`jno.fvm`: the Euler equations with heat conduction) cools into the thick
 wall around it (`jno.fem`: transient conduction and plane-strain thermo-elasticity). The two meet on the bore
@@ -17,7 +14,7 @@ warms to 1.18 at the bore (nondimensional) and the bore moves out by $2.7\times1
 is the heat the gas gave out to 0.3 %. The temperature and flux conditions are a Dirichlet-Neumann pair, iterated
 seven to eleven times per window; the pressure is a load. It runs in under two minutes on a CPU.
 
-## The code
+## The script
 
 ```python
 --8<-- "tutorials/multiphysics/hot_gas_vessel.py:code"

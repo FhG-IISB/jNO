@@ -1,9 +1,6 @@
-# Full-Waveform Inversion: recover a wave speed (2nd-order time)
+# Full-waveform inversion: recover a wave speed
 
-<div class="hero-actions" markdown>
-<a class="md-button md-button--primary" href="/jNO/tutorials/inverse-design/inverse_wave_speed_2d.py" download>Download .py</a>
-<a class="md-button" href="/jNO/tutorials/">All tutorials</a>
-</div>
+<span class="tutorial-tag">FEM</span> [:material-download: `inverse_wave_speed_2d.py`](inverse_wave_speed_2d.py){ .tutorial-download download="inverse_wave_speed_2d.py" }
 
 The inverse sibling of the [vibrating membrane](../waves-em/wave-membrane-2d.md). A wave
 
@@ -12,6 +9,8 @@ $$u_{tt} = c^2\,\Delta u,\qquad u = 0 \text{ on } \partial\Omega,\qquad u(0)=\si
 travels through a medium whose speed $c^2$ is **unknown**. Given the observed displacement history
 $u_\text{obs}(t)$ — a "seismogram" — we recover $c^2$ by differentiating the **time integration
 itself**.
+
+![Receiver seismogram: the observed displacement history for the true wave speed, the (too slow) history at the wrong starting speed, and the recovered history, which coincides with the observed one.](inverse_wave_speed_2d.png)
 
 ## The parameter rides the weak form; `fem.solve()` differentiates the march
 
@@ -45,14 +44,14 @@ crux.solve(220)                                       # fit c² to the seismogra
 
 ## Result
 
-![Receiver seismogram: the observed displacement history for the true wave speed, the (too slow) history at the wrong starting speed, and the recovered history, which coincides with the observed one.](inverse_wave_speed_2d.png)
-
 The wave at the wrong starting speed (dotted) oscillates too slowly; after fitting through the
 differentiable `fem.solve()`, the recovered trajectory (dashed) coincides with the observed
 seismogram (solid) and $c^2$ is recovered to $\approx0\%$.
 
 ## Full script
 
-```python
---8<-- "tutorials/inverse-design/inverse_wave_speed_2d.py:code"
-```
+??? example "The whole script, as it runs in the tests"
+
+    ```python
+    --8<-- "tutorials/inverse-design/inverse_wave_speed_2d.py:code"
+    ```

@@ -1,14 +1,13 @@
-# Inverse: Recover a Diffusivity Field (differentiable FEM)
+# Recover a diffusivity field through a finite-element solve
 
-<div class="hero-actions" markdown>
-<a class="md-button md-button--primary" href="/jNO/tutorials/inverse-design/inverse_diffusivity_field.py" download>Download .py</a>
-<a class="md-button" href="/jNO/tutorials/">All tutorials</a>
-</div>
+<span class="tutorial-tag">FEM</span> [:material-download: `inverse_diffusivity_field.py`](inverse_diffusivity_field.py){ .tutorial-download download="inverse_diffusivity_field.py" }
 
 An inverse problem: recover the entire spatially-varying diffusivity field $k(x)$ in
 $-\nabla\!\cdot(k\nabla u)=f$ — a hidden high-conductivity inclusion — from the measured
 response $u$, by **differentiating the FEM solve end to end**. This is the FEM flavour of
 parameter-field identification / diffuse tomography.
+
+![Left: the true diffusivity field with a Gaussian inclusion. Middle: the recovered field on a shared colour scale. Right: the signed difference between recovered and true fields.](inverse_diffusivity_field.png)
 
 ## A nodal field parameter + smoothness prior
 
@@ -33,12 +32,12 @@ rec = np.asarray(crux.eval([k])).reshape(-1)     # the recovered field (do not i
 
 ## Result
 
-![Left: the true diffusivity field with a Gaussian inclusion. Middle: the recovered field on a shared colour scale. Right: the signed difference between recovered and true fields.](inverse_diffusivity_field.png)
-
 The differentiable solve recovers the hidden high-conductivity inclusion (middle) from the measured response, matching the true field (left) to rel-$L^2\approx6\times10^{-2}$; the residual (right) shows the H1 prior smooths the peak of the inclusion slightly.
 
 ## Full script
 
-```python
---8<-- "tutorials/inverse-design/inverse_diffusivity_field.py:code"
-```
+??? example "The whole script, as it runs in the tests"
+
+    ```python
+    --8<-- "tutorials/inverse-design/inverse_diffusivity_field.py:code"
+    ```

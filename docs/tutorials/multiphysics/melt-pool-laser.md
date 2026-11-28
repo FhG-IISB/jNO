@@ -1,9 +1,6 @@
-# A laser melt pool: melting, thermal stress, and the distortion left behind
+# A laser melt pool: melting, thermal stress and distortion
 
-<div class="hero-actions" markdown>
-<a class="md-button md-button--primary" href="/jNO/tutorials/multiphysics/melt_pool_laser.py" download>Download .py</a>
-<a class="md-button" href="/jNO/tutorials/">All tutorials</a>
-</div>
+<span class="tutorial-tag">FEM</span> [:material-download: `melt_pool_laser.py`](melt_pool_laser.py){ .tutorial-download download="melt_pool_laser.py" }
 
 A laser crosses a steel plate at 0.15 m/s. Metal melts behind it, the pool travels with the beam, and
 once the beam leaves the pool freezes — locking in a stress that was never relieved. This tutorial is
@@ -139,3 +136,11 @@ keyhole. No evaporation and no recoil pressure.
     The failure is at least *legible*: a transient march now reports the step it failed at
     (`step 37 of 120, t = 0.00038` — the instant the first cell melts), instead of returning a finite,
     plausible trajectory.
+
+## Full script
+
+??? example "The whole script, as it runs in the tests"
+
+    ```python
+    --8<-- "tutorials/multiphysics/melt_pool_laser.py"
+    ```

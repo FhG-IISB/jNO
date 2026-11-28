@@ -1,9 +1,6 @@
-# Time-harmonic 2D Maxwell — in-plane vector $E$ (complex vector FEM)
+# Time-harmonic Maxwell: an in-plane vector field
 
-<div class="hero-actions" markdown>
-<a class="md-button md-button--primary" href="/jNO/tutorials/waves-em/maxwell_2d_vector.py" download>Download .py</a>
-<a class="md-button" href="/jNO/tutorials/">All tutorials</a>
-</div>
+<span class="tutorial-tag">FEM</span> [:material-download: `maxwell_2d_vector.py`](maxwell_2d_vector.py){ .tutorial-download download="maxwell_2d_vector.py" }
 
 Frequency-domain Maxwell for the in-plane electric field $E = (E_x, E_y)$ (TE polarisation) is the
 **curl–curl** equation
@@ -12,6 +9,9 @@ $$ \nabla\times(\nabla\times E) \;-\; k^2\,E \;=\; J, \qquad k^2 = \omega^2\mu\v
 
 with $E$ **complex-valued** ($k^2$ is complex in a lossy medium). This is the genuine *vector* complex
 problem — not a scalar Helmholtz.
+
+![Left: |E|, the computed magnitude, a smooth cellular pattern. Right: the computed Re(E) vector
+field, a rotational (curl-type) field.](maxwell_2d_vector.png)
 
 ## A complex field is one symbol — `complex=True`
 
@@ -47,10 +47,7 @@ curl–curl:
   penalty vanishes at the solution. With it, P1 converges $\sim\!\mathcal{O}(h^2)$ and **P2 is
   essentially exact**.
 
-## The result
-
-![Left: |E|, the computed magnitude, a smooth cellular pattern. Right: the computed Re(E) vector
-field, a rotational (curl-type) field.](maxwell_2d_vector.png)
+## Result
 
 Left: $|E| = \sqrt{|E_x|^2 + |E_y|^2}$ (computed). Right: the computed $\mathrm{Re}(E)$ as a vector
 field — the rotational, divergence-free structure of a curl eigenmode. Both panels are the **actual
@@ -68,6 +65,8 @@ finite-element solution**, nothing painted in.
 
 ## Full script
 
-```python
---8<-- "tutorials/waves-em/maxwell_2d_vector.py:code"
-```
+??? example "The whole script, as it runs in the tests"
+
+    ```python
+    --8<-- "tutorials/waves-em/maxwell_2d_vector.py:code"
+    ```

@@ -1,15 +1,14 @@
-# Flow Matching — eight-mode ring
+# Flow matching on an eight-mode ring
 
-<div class="hero-actions" markdown>
-<a class="md-button md-button--primary" href="/jNO/tutorials/learning/flow_matching_ring.py" download>Download .py</a>
-<a class="md-button" href="/jNO/tutorials/">All tutorials</a>
-</div>
+<span class="tutorial-tag">generative</span> [:material-download: `flow_matching_ring.py`](flow_matching_ring.py){ .tutorial-download download="flow_matching_ring.py" }
 
 Train a generative model by **conditional flow matching**, then sample from it by marching the trained network as an ODE. The whole training objective is one `.mse` term, and sampling is one call to `Model.flow`.
 
 The target is a ring of eight Gaussian modes. It is chosen because it fails *loudly* in two independent ways: a collapsed velocity puts the sample radius somewhere other than 2, and a mode-dropping one leaves visible gaps around the circle.
 
 Method: Lipman et al., ["Flow Matching for Generative Modeling"](https://arxiv.org/abs/2210.02747), ICLR 2023 — §3, the conditional objective.
+
+![Left: the eight-mode ring dataset. Middle: marched trajectories carrying prior draws to the data. Right: 2000 generated samples](flow_matching_ring.png)
 
 ## The idea
 
@@ -72,8 +71,6 @@ samples = path[-1]
 
 ## Result
 
-![Left: the eight-mode ring dataset. Middle: marched trajectories carrying prior draws to the data. Right: 2000 generated samples](flow_matching_ring.png)
-
 Measured on this run:
 
 | | |
@@ -84,7 +81,7 @@ Measured on this run:
 
 **The loss is supposed to plateau around O(1).** Conditional flow matching has an *irreducible* loss: given $x_t$ and $t$ you cannot recover which $(x_0, x_1)$ pair produced them, so the regression target is genuinely stochastic. A loss near zero here is a **bug signal**, not convergence — it means the prior draw and the path time have stopped being independent, which looks like excellent training and produces samples that diverge to infinity.
 
-## What To Notice
+## What to notice
 
 - **The objective is one term.** No sampler loop, no noise schedule object, no separate training script — the probability path is written as the formula it is, and `jno.core` compiles it.
 - **`points=` is the right axis for a dataset.** Asking for `batchsize` larger than the sample count now raises and names `solve(points=N)`; it used to sample with replacement and evaluate duplicate copies of the same full point set at N times the cost, returning the full-batch loss with nothing said.
@@ -95,13 +92,10 @@ Measured on this run:
 
 Heun's method, fixed step, explicit. **No log-density** — that needs the divergence of $v$ with respect to the *state*, which `jno.np.divergence` (defined over coordinate `Variable`s) does not provide, so likelihood-based training and exact density evaluation are out of reach for now. Dropout must be off, since the march passes no PRNG key. Reverse mode stores every step, so a march *inside* a training loss costs its step count in both compute and activation memory — `core.solve(checkpoint_gradients=True)` trades roughly 30 % compute back for the memory.
 
-<div class="hero-actions" markdown>
-<a class="md-button md-button--primary" href="/jNO/tutorials/learning/flow_matching_ring.py" download>Download full script</a>
-<a class="md-button" href="/jNO/tutorials/">All tutorials</a>
-</div>
+## Full script
 
-## Script Snippet
+??? example "The whole script, as it runs in the tests"
 
-```python
---8<-- "tutorials/learning/flow_matching_ring.py:code"
-```
+    ```python
+    --8<-- "tutorials/learning/flow_matching_ring.py:code"
+    ```

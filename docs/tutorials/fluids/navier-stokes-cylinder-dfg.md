@@ -1,9 +1,6 @@
-# Navier–Stokes — Cylinder (DFG benchmark 2D-1)
+# Flow past a cylinder (DFG 2D-1)
 
-<div class="hero-actions" markdown>
-<a class="md-button md-button--primary" href="/jNO/tutorials/fluids/navier_stokes_cylinder_dfg.py" download>Download .py</a>
-<a class="md-button" href="/jNO/tutorials/">All tutorials</a>
-</div>
+<span class="tutorial-tag">FEM</span> [:material-download: `navier_stokes_cylinder_dfg.py`](navier_stokes_cylinder_dfg.py){ .tutorial-download download="navier_stokes_cylinder_dfg.py" }
 
 Steady Navier–Stokes past a cylinder at $Re = 20$, checked against **published reference values**
 rather than against a manufactured solution or against jNO itself:
@@ -66,6 +63,8 @@ meshes that happen to land a node on the point, 0.3–0.7 % otherwise.
 
 ## Full script
 
-```python
---8<-- "tutorials/fluids/navier_stokes_cylinder_dfg.py:code"
-```
+??? example "The whole script, as it runs in the tests"
+
+    ```python
+    --8<-- "tutorials/fluids/navier_stokes_cylinder_dfg.py:code"
+    ```

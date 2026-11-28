@@ -1,5 +1,5 @@
 # --8<-- [start:code]
-"""05 — Inverse parameter identification"""
+"""Inverse parameter identification"""
 
 from pathlib import Path
 
@@ -39,7 +39,7 @@ rel_l2_c = float(jax.numpy.linalg.norm(_c - C_true) / (jax.numpy.linalg.norm(C_t
 results_file = Path(__file__).parent.parent.parent / "tutorial_results.txt"
 with open(results_file, "a") as f:
     f.write(
-        f"05_coupled_and_inverse/inverse_parameter.py | epochs=30000"
+        f"inverse-design/inverse_parameter.py | epochs=30000"
         f" | rel_L2_a={rel_l2_a:.6e} | rel_L2_b={rel_l2_b:.6e} | rel_L2_c={rel_l2_c:.6e}\n"
     )
 

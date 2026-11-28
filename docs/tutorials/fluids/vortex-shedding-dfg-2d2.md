@@ -1,9 +1,6 @@
-# DFG 2D-2: vortex shedding at Re = 100
+# Vortex shedding at Re = 100 (DFG 2D-2)
 
-<div class="hero-actions" markdown>
-<a class="md-button md-button--primary" href="/jNO/tutorials/fluids/vortex_shedding_dfg_2d2.py" download>Download .py</a>
-<a class="md-button" href="/jNO/tutorials/">All tutorials</a>
-</div>
+<span class="tutorial-tag">FEM</span> [:material-download: `vortex_shedding_dfg_2d2.py`](vortex_shedding_dfg_2d2.py){ .tutorial-download download="vortex_shedding_dfg_2d2.py" }
 
 The [2D-1 tutorial](navier-stokes-cylinder-dfg.md) solves the *steady* cylinder at Re = 20. Drive it
 three times harder and the wake goes unstable: a von Kármán street, shedding at a frequency the
@@ -89,7 +86,7 @@ has not been measured.
 - `linear=jno.solve.lu(backend="host")` is not cosmetic: the device sparse factorisation ran out of
   cuSolver memory at 4,512 DOFs on an 8 GB card, and the host route was also **3.8× faster** here.
 
-## Full script
+## The script
 
 ```python
 --8<-- "tutorials/fluids/vortex_shedding_dfg_2d2.py:code"

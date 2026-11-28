@@ -1,9 +1,6 @@
-# Soft p-enrichment — where to raise the order, by gradient
+# Soft p-enrichment: where to raise the order, by gradient
 
-<div class="hero-actions" markdown>
-<a class="md-button md-button--primary" href="/jNO/tutorials/meshes-solvers/soft_enrichment_l_shape.py" download>Download .py</a>
-<a class="md-button" href="/jNO/tutorials/">All tutorials</a>
-</div>
+<span class="tutorial-tag">FEM</span> [:material-download: `soft_enrichment_l_shape.py`](soft_enrichment_l_shape.py){ .tutorial-download download="soft_enrichment_l_shape.py" }
 
 `jno.solve.enrich()` ([adaptivity tutorial](adaptive-l-shape.md)) switches a node's interpolation cover
 on or off with a boolean mask. A boolean carries no gradient, so *where* to enrich is invisible to
@@ -50,7 +47,7 @@ XLA programs; the greedy loop, which re-lowers whenever the mask changes, compil
     The weights live in `jno.utils.solver.fem_soft_cover`, which is not exposed through `jno.solve`;
     the script imports it directly. It covers one `space="cover"` field, steady and linear.
 
-## Full script
+## The script
 
 ```python
 --8<-- "tutorials/meshes-solvers/soft_enrichment_l_shape.py:code"

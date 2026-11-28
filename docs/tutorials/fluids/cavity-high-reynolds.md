@@ -1,14 +1,13 @@
 # How far the stabilised pair goes: the cavity to Re = 5000
 
-<div class="hero-actions" markdown>
-<a class="md-button md-button--primary" href="/jNO/tutorials/fluids/cavity_high_reynolds.py" download>Download .py</a>
-<a class="md-button" href="/jNO/tutorials/">All tutorials</a>
-</div>
+<span class="tutorial-tag">FEM</span> [:material-download: `cavity_high_reynolds.py`](cavity_high_reynolds.py){ .tutorial-download download="cavity_high_reynolds.py" }
 
 The [stabilised-flow tutorial](navier-stokes-stabilised-2d.md) verifies equal-order P1/P1 against a
 closed form at **Re = 20**. Stabilisation exists for convection-dominated flow, so that is a
 correctness check, not an envelope. This run measures the envelope, and checks the answer against the
 inf-sup-**stable** pair rather than against itself.
+
+![Speed with streamlines at Re = 100, 1000 and 5000.](cavity_high_reynolds.png)
 
 ## Two things carry the run
 
@@ -39,8 +38,6 @@ the geometric centre while the corner eddies grow.](cavity_high_reynolds.gif)
 
 Every rung of the continuation ladder, in order. The three that the table below quotes, side by side
 for direct comparison:
-
-![Speed with streamlines at Re = 100, 1000 and 5000.](cavity_high_reynolds.png)
 
 48×48 structured mesh, 7,203 DOFs. The primary vortex strengthens monotonically with Re — the classic
 cavity signature, and the vortex centre migrates toward the middle as the corner eddies grow:
@@ -85,6 +82,8 @@ P1's 4.
 
 ## Full script
 
-```python
---8<-- "tutorials/fluids/cavity_high_reynolds.py:code"
-```
+??? example "The whole script, as it runs in the tests"
+
+    ```python
+    --8<-- "tutorials/fluids/cavity_high_reynolds.py:code"
+    ```

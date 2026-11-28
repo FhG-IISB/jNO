@@ -1,5 +1,5 @@
 # --8<-- [start:code]
-"""11 — DeepONet 2D for parametric Poisson"""
+"""DeepONet 2D for parametric Poisson"""
 
 import foundax
 import jax

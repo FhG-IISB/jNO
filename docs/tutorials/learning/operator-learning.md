@@ -1,5 +1,7 @@
 # Operator learning
 
+<span class="tutorial-tag">overview</span>
+
 Operator learning trains a network to map **inputs** (parameters, forcing functions, initial conditions) to **outputs** (PDE solutions) for an entire family of problems, instead of solving a single instance. jNO supports two complementary patterns:
 
 - **PDE-residual operator learning** — the network sees one parametric instance per batch sample; the PDE residual is enforced at the collocation points. The network never sees ground-truth solutions, only the physics. Closest to "PINN with a parameter".

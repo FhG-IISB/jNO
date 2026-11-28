@@ -1,9 +1,6 @@
-# Variational PINN: Poisson with a network trial
+# Variational PINN: a network trial against the FEM test space
 
-<div class="hero-actions" markdown>
-<a class="md-button md-button--primary" href="/jNO/tutorials/learning/vpinn_poisson_2d.py" download>Download .py</a>
-<a class="md-button" href="/jNO/tutorials/">All tutorials</a>
-</div>
+<span class="tutorial-tag">PINN</span> <span class="tutorial-tag">FEM</span> [:material-download: `vpinn_poisson_2d.py`](vpinn_poisson_2d.py){ .tutorial-download download="vpinn_poisson_2d.py" }
 
 A **variational PINN** keeps the FEM *test* space but replaces the *trial* with a **neural network**:
 instead of solving a linear system for FE coefficients, you minimise the weak-form residual
@@ -12,6 +9,8 @@ instead of solving a linear system for FE coefficients, you minimise the weak-fo
 
 We solve Poisson $-\Delta u = f$ on the unit square with exact $u = x(1-x)y(1-y)$
 (so $f = 2[x(1-x)+y(1-y)]$).
+
+![VPINN solution and pointwise error vs the analytic solution](vpinn_poisson_2d.png)
 
 ## A network trial in the weak form
 
@@ -44,9 +43,7 @@ $\partial u/\partial n$ flux — an **irreducible** term that makes the loss min
 solution, so training would diverge from it. With the declaration the residual is tested on the
 interior only and the network converges.
 
-## The result
-
-![VPINN solution and pointwise error vs the analytic solution](vpinn_poisson_2d.png)
+## Result
 
 The trained network matches the analytic $x(1-x)y(1-y)$ to rel-$L^2 \approx 7\times10^{-4}$.
 
@@ -61,6 +58,8 @@ The trained network matches the analytic $x(1-x)y(1-y)$ to rel-$L^2 \approx 7\ti
 
 ## Full script
 
-```python
---8<-- "tutorials/learning/vpinn_poisson_2d.py:code"
-```
+??? example "The whole script, as it runs in the tests"
+
+    ```python
+    --8<-- "tutorials/learning/vpinn_poisson_2d.py:code"
+    ```

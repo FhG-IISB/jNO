@@ -1,9 +1,6 @@
-# Mixed Boundary Conditions (FDM)
+# Mixed boundary conditions
 
-<div class="hero-actions" markdown>
-<a class="md-button md-button--primary" href="/jNO/tutorials/first-steps/mixed_bc_fdm.py" download>Download .py</a>
-<a class="md-button" href="/jNO/tutorials/">All tutorials</a>
-</div>
+<span class="tutorial-tag">FDM</span> [:material-download: `mixed_bc_fdm.py`](mixed_bc_fdm.py){ .tutorial-download download="mixed_bc_fdm.py" }
 
 Dirichlet, Neumann, and Robin conditions on the same problem — steady conduction on the unit square
 with the manufactured field $u^\* = y^2$ (so $-\Delta u = -2$):
@@ -14,9 +11,9 @@ with the manufactured field $u^\* = y^2$ (so $-\Delta u = -2$):
 | top ($y=1$)    | Robin $\partial_n u + (u - 3) = 0$                |
 | left / right   | Neumann $\partial_n u = 0$ (insulated)           |
 
-## Result
-
 ![Left: the jno.fdm solution, a linear-in-y-squared field rising from 0 at the bottom to 1 at the top. Middle: the absolute error against u* = y-squared, concentrated near the boundaries. Right: a log-log mesh-refinement sweep of the relative L2 error, trending downward but with scatter.](mixed_bc_fdm.png)
+
+## Result
 
 The recovered field matches $u^\* = y^2$ to rel-$L^2 \approx 5.7\times10^{-3}$ on the working mesh.
 Because the interior field is a quadratic (so the interior FD residual is essentially exact), the
@@ -52,6 +49,8 @@ ut.d(nt) + 1.0 * (ut - 3.0)      # Robin:   du/dn + (u - 3) = 0
 
 ## Full script
 
-```python
---8<-- "tutorials/first-steps/mixed_bc_fdm.py:code"
-```
+??? example "The whole script, as it runs in the tests"
+
+    ```python
+    --8<-- "tutorials/first-steps/mixed_bc_fdm.py:code"
+    ```

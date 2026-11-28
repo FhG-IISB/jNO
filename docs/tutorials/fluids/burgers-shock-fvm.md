@@ -1,9 +1,6 @@
-# Burgers shock (FVM)
+# A Burgers shock
 
-<div class="hero-actions" markdown>
-<a class="md-button md-button--primary" href="/jNO/tutorials/fluids/burgers_shock_fvm.py" download>Download .py</a>
-<a class="md-button" href="/jNO/tutorials/">All tutorials</a>
-</div>
+<span class="tutorial-tag">FVM</span> [:material-download: `burgers_shock_fvm.py`](burgers_shock_fvm.py){ .tutorial-download download="burgers_shock_fvm.py" }
 
 An inviscid Burgers shock from $u = 1 \mid 0$, marched with `jno.solve.erk("ssprk3", cfl=0.5)`.
 
@@ -11,7 +8,7 @@ An inviscid Burgers shock from $u = 1 \mid 0$, marched with `jno.solve.erk("sspr
 
 The shock is at $x_0 + t/2$, the Rankine-Hugoniot position, to within one cell, and the solution stays within $[0, 1]$.
 
-## The code
+## The script
 
 ```python
 --8<-- "tutorials/fluids/burgers_shock_fvm.py:code"

@@ -1,5 +1,5 @@
 # --8<-- [start:code]
-"""03 — 2-D Allen–Cahn equation (manufactured-solution verification)"""
+"""2-D Allen–Cahn equation (manufactured-solution verification)"""
 
 import foundax
 import jax

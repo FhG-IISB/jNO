@@ -1,13 +1,12 @@
-# Linear-Elastic Cantilever Beam (vector FEM)
+# An elastic cantilever beam
 
-<div class="hero-actions" markdown>
-<a class="md-button md-button--primary" href="/jNO/tutorials/solids/linear_elasticity_cantilever.py" download>Download .py</a>
-<a class="md-button" href="/jNO/tutorials/">All tutorials</a>
-</div>
+<span class="tutorial-tag">FEM</span> [:material-download: `linear_elasticity_cantilever.py`](linear_elasticity_cantilever.py){ .tutorial-download download="linear_elasticity_cantilever.py" }
 
 A real solid-mechanics solve: a slender cantilever (length $L=10$, height $H=1$) clamped at the
 root and loaded by a downward shear traction on the tip. The unknown is the **vector**
 displacement $u=(u_x,u_y)$.
+
+![Top: the cantilever mesh deformed under the tip load (displacement exaggerated x2) coloured by displacement magnitude, with the undeformed outline behind it. Bottom: bar chart comparing the FEM tip deflection to the Euler-Bernoulli value.](linear_elasticity_cantilever.png)
 
 ## Vector field + traction + isotropic elasticity
 
@@ -38,12 +37,12 @@ read with `.reshape(-1, 2)` (`[:, 0]` = $u_x$, `[:, 1]` = $u_y$), aligned with `
 
 ## Result
 
-![Top: the cantilever mesh deformed under the tip load (displacement exaggerated x2) coloured by displacement magnitude, with the undeformed outline behind it. Bottom: bar chart comparing the FEM tip deflection to the Euler-Bernoulli value.](linear_elasticity_cantilever.png)
-
 The tip bends downward under the end shear (top, displacement shown $\times2$ for visibility, coloured by $|u|$). The computed tip deflection is $0.4031$ against the Euler-Bernoulli prediction $0.4000$ — a ratio of $1.008$, i.e. the P2 solve matches slender-beam theory to $\sim1\%$.
 
 ## Full script
 
-```python
---8<-- "tutorials/solids/linear_elasticity_cantilever.py:code"
-```
+??? example "The whole script, as it runs in the tests"
+
+    ```python
+    --8<-- "tutorials/solids/linear_elasticity_cantilever.py:code"
+    ```

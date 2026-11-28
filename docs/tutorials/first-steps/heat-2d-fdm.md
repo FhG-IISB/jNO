@@ -1,17 +1,14 @@
-# Transient Heat 2D (FDM)
+# Transient heat with finite differences
 
-<div class="hero-actions" markdown>
-<a class="md-button md-button--primary" href="/jNO/tutorials/first-steps/heat_2d_fdm.py" download>Download .py</a>
-<a class="md-button" href="/jNO/tutorials/">All tutorials</a>
-</div>
+<span class="tutorial-tag">FDM</span> [:material-download: `heat_2d_fdm.py`](heat_2d_fdm.py){ .tutorial-download download="heat_2d_fdm.py" }
 
 The heat equation $u_t = \nu\,\Delta u$ on the unit square with $u = 0$ on the boundary and
 $u_0 = \sin(\pi x)\sin(\pi y)$, whose exact solution decays as
 $u = e^{-2\nu\pi^2 t}\sin(\pi x)\sin(\pi y)$. Solved through `jno.fdm` by the method of lines.
 
-## Result
-
 ![Animation of the sine bump decaying towards zero over time on the unit square.](heat_2d_fdm.gif)
+
+## Result
 
 ![Left: the jno.fdm field at t=0.5. Middle: the signed error against the analytic decay. Right: a log-log spatial-refinement study of the relative L2 error at the final time.](heat_2d_fdm.png)
 
@@ -50,6 +47,8 @@ traj = jno.fdm([
 
 ## Full script
 
-```python
---8<-- "tutorials/first-steps/heat_2d_fdm.py:code"
-```
+??? example "The whole script, as it runs in the tests"
+
+    ```python
+    --8<-- "tutorials/first-steps/heat_2d_fdm.py:code"
+    ```

@@ -1,9 +1,6 @@
-# Advection-diffusion and limiters (FVM)
+# Advection–diffusion and limiters
 
-<div class="hero-actions" markdown>
-<a class="md-button md-button--primary" href="/jNO/tutorials/fluids/advection_diffusion_fvm.py" download>Download .py</a>
-<a class="md-button" href="/jNO/tutorials/">All tutorials</a>
-</div>
+<span class="tutorial-tag">FVM</span> [:material-download: `advection_diffusion_fvm.py`](advection_diffusion_fvm.py){ .tutorial-download download="advection_diffusion_fvm.py" }
 
 A boundary layer at a cell Péclet number of 2.5: $u' - 0.01u'' = 0$, $u(0) = 0$, $u(1) = 1$, with the numerical fluxes and limiters of `jno.fv`.
 
@@ -11,7 +8,7 @@ A boundary layer at a cell Péclet number of 2.5: $u' - 0.01u'' = 0$, $u(0) = 0$
 
 The unlimited second-order reconstruction undershoots to $-0.09$. First order, van Albada, minmod and HLL with van Leer all stay in $[0, 1]$.
 
-## The code
+## The script
 
 ```python
 --8<-- "tutorials/fluids/advection_diffusion_fvm.py:code"

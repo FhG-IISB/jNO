@@ -1,5 +1,7 @@
 # Bayesian PINNs
 
+<span class="tutorial-tag">overview</span>
+
 A worked example of Bayesian Physics-Informed Neural Networks
 (B-PINNs) in jNO: recovering an unknown PDE coefficient from noisy data
 with a **calibrated** posterior.  Training is driven through

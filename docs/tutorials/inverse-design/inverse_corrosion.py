@@ -1,9 +1,9 @@
 # --8<-- [start:code]
 """An inverse problem: how much copper has the busbar lost?
 
-The first three tutorials run the model forwards -- geometry in, circuit out. This one runs it
-backwards. A busbar has corroded over a known stretch, the only thing that can be measured is its
-terminal resistance, and the question is how much metal is gone.
+The other PEEC tutorials (two-wire loop, busbar pair, cored transformer) run the model forwards --
+geometry in, circuit out. This one runs it backwards. A busbar has corroded over a known stretch, the
+only thing that can be measured is its terminal resistance, and the question is how much metal is gone.
 
 That is the shape every inverse problem has: a **parameter** nobody can see, a **measurement**
 everybody can, and a forward model connecting them. What makes it cheap here is that ``jno.peec`` is

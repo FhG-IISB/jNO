@@ -1,9 +1,6 @@
-# Two droplets merge: a diffuse-interface flow (Cahn–Hilliard–Navier–Stokes)
+# Two droplets merge: Cahn–Hilliard–Navier–Stokes
 
-<div class="hero-actions" markdown>
-<a class="md-button md-button--primary" href="/jNO/tutorials/multiphysics/droplet_merge_chns_2d.py" download>Download .py</a>
-<a class="md-button" href="/jNO/tutorials/">All tutorials</a>
-</div>
+<span class="tutorial-tag">FEM</span> [:material-download: `droplet_merge_chns_2d.py`](droplet_merge_chns_2d.py){ .tutorial-download download="droplet_merge_chns_2d.py" }
 
 Two liquid drops sit side by side, their rims 0.08 apart. Surface tension pulls them together; they
 touch, fuse into one, and the merged drop relaxes toward a circle. That is a **change of topology** —
@@ -19,6 +16,8 @@ $$\partial_t\phi+\mathbf u\!\cdot\!\nabla\phi=\nabla\!\cdot(M\nabla\mu),\qquad \
 
 The chemical potential $\mu$ is the variational derivative of the interface energy, and $\mu\nabla\phi$
 is the capillary force it exerts on the fluid.
+
+![Phase field at t = 0, 0.30 and 0.60](droplet_merge_chns_2d.png)
 
 ## The model is the term list
 
@@ -61,8 +60,6 @@ resolution to where a feature *is going*; it cannot recover what a coarse first 
 | width / height of the liquid | 2.28 | 0.99 (a circle) |
 | liquid area $\int(1+\phi)/2$ | 0.22006 | 0.22185 (**+0.81 %**) |
 
-![Phase field at t = 0, 0.30 and 0.60](droplet_merge_chns_2d.png)
-
 *The computed $\phi$ at $t = 0$, $0.30$ and $0.60$, each drawn on the adapted mesh that step ran on — the
 fine band tracks the interface as the drops fuse. The colour saturates at $\pm1$; the bulk itself sits at
 $\pm1.03$, the known Cahn–Hilliard shift for a curved interface.*
@@ -80,7 +77,7 @@ diffuse-interface error that shrinks with $\varepsilon$ — and its chemical pot
 Gibbs–Thomson value $\sigma/2R$ to +4.3 %, while the spurious currents die away to $3\times10^{-6}$ of the
 capillary velocity $\sigma/\eta$.
 
-## Scope — what this is not
+## Full script
 
 - **Planar 2-D.** A planar liquid thread cannot pinch off, so *breakup* needs an axisymmetric or 3-D run.
 - **Matched density and viscosity.** A density ratio enters through $\rho(\phi)$ as a state-dependent
@@ -90,9 +87,12 @@ capillary velocity $\sigma/\eta$.
   and a drop slowly shrinks by the Cahn–Hilliard bulk shift. The rims start about 1.4 interface widths
   apart, so the first contact is helped by diffusion across the gap, not by flow alone.
 
-```python
---8<-- "tutorials/multiphysics/droplet_merge_chns_2d.py:code"
-```
 
 **References.** D. Jacqmin, *J. Comput. Phys.* **155** (1999) 96–127. P. Yue, J. J. Feng, C. Liu &
 J. Shen, *J. Fluid Mech.* **515** (2004) 293–317.
+
+??? example "The whole script, as it runs in the tests"
+
+    ```python
+    --8<-- "tutorials/multiphysics/droplet_merge_chns_2d.py:code"
+    ```

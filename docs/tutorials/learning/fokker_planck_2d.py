@@ -1,5 +1,5 @@
 # --8<-- [start:code]
-"""07 — 2-D Fokker–Planck on a disc  (shape + RAD resampling + residual tracker)"""
+"""2-D Fokker–Planck on a disc  (shape + RAD resampling + residual tracker)"""
 
 from pathlib import Path
 
@@ -62,7 +62,7 @@ if residuals.value is not None:
 
 results_file = Path(__file__).parent.parent.parent / "tutorial_results.txt"
 with open(results_file, "a") as f:
-    f.write(f"07_stochastic/fokker_planck_2d.py | epochs=15000 | rel_L2={rel_l2:.6e}\n")
+    f.write(f"learning/fokker_planck_2d.py | epochs=15000 | rel_L2={rel_l2:.6e}\n")
 
 # --8<-- [start:assert]
 assert rel_l2 < 3e-1, f"relative L2 error too large: {rel_l2:.3e}"

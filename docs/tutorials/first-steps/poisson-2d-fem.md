@@ -1,14 +1,13 @@
-# Poisson 2D (FEM)
+# Poisson 2-D with finite elements
 
-<div class="hero-actions" markdown>
-<a class="md-button md-button--primary" href="/jNO/tutorials/first-steps/poisson_2d_fem.py" download>Download .py</a>
-<a class="md-button" href="/jNO/tutorials/">All tutorials</a>
-</div>
+<span class="tutorial-tag">FEM</span> [:material-download: `poisson_2d_fem.py`](poisson_2d_fem.py){ .tutorial-download download="poisson_2d_fem.py" }
 
 A pure finite-element solve of $-\Delta u = f$ on the unit square with $u = 0$ on the boundary,
 assembled through `jno.fem`. It is the primer for the API: write the weak form as a list of
 residual terms — the volume physics plus the essential boundary condition as `u(region) - g` —
 and solve the assembled `A u = b`.
+
+![Left: computed Poisson solution on the unit square. Middle: signed nodal error versus the manufactured exact field. Right: relative L2 error against DOFs on a log-log axis from five real re-solves.](poisson_2d_fem.png)
 
 ## The weak form
 
@@ -35,12 +34,12 @@ u_fem = jnp.asarray(fem.solve(linear=jno.solve.cg(), precond=jno.precond.jacobi(
 
 ## Result
 
-![Left: computed Poisson solution on the unit square. Middle: signed nodal error versus the manufactured exact field. Right: relative L2 error against DOFs on a log-log axis from five real re-solves.](poisson_2d_fem.png)
-
 The computed field (left) matches the manufactured $u^\*=x(1-x)y(1-y)$ to rel-$L^2\approx8.6\times10^{-3}$ (middle, signed error). Re-solving on five successively finer meshes (right) shows the error falling as the mesh is refined.
 
 ## Full script
 
-```python
---8<-- "tutorials/first-steps/poisson_2d_fem.py:code"
-```
+??? example "The whole script, as it runs in the tests"
+
+    ```python
+    --8<-- "tutorials/first-steps/poisson_2d_fem.py:code"
+    ```

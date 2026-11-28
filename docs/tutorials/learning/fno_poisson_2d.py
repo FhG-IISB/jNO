@@ -1,5 +1,5 @@
 # --8<-- [start:code]
-"""11 — Fourier Neural Operator 2D for Poisson operator learning"""
+"""Fourier Neural Operator 2D for Poisson operator learning"""
 
 import foundax
 import jax

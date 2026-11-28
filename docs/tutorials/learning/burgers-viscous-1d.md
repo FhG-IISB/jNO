@@ -1,19 +1,18 @@
-# Burgers Viscous 1D
+# Viscous Burgers with adaptive resampling
 
-<div class="hero-actions" markdown>
-<a class="md-button md-button--primary" href="/jNO/tutorials/learning/burgers_viscous_1d.py" download>Download .py</a>
-<a class="md-button" href="/jNO/tutorials/">All tutorials</a>
-</div>
+<span class="tutorial-tag">PINN</span> [:material-download: `burgers_viscous_1d.py`](burgers_viscous_1d.py){ .tutorial-download download="burgers_viscous_1d.py" }
 
 This example solves the viscous Burgers equation with a manufactured exact solution and demonstrates **RAD adaptive resampling** — a technique that concentrates collocation points in high-residual regions to accelerate convergence.
 
-## Problem Setup
+![Left: predicted u(x) (solid) overlaid on the manufactured e^-t sin(pi x) (dashed) at t = 0, 0.33, 0.67, 1.0; right: pointwise absolute error at each time level, of order 1e-3.](burgers_viscous_1d.png)
+
+## Problem setup
 
 The PDE has the form `u_t + u u_x = ν u_xx + f`, with manufactured solution `u_exact = e^{-t} sin(πx)` and the corresponding forcing term `f`.
 
 The domain `[0,1] × [0,1]` is discretised as a 2D rectangle with `x` (space) and `t` (time) treated as two spatial coordinates — the standard PINN formulation that makes full adaptive resampling available.
 
-## Step 1: Define the Resampling Strategy
+## Step 1: define the resampling strategy
 
 RAD fires every 200 epochs (starting at epoch 500 once the network has formed a rough solution), replacing 20 % of working-set points with draws from the full 513-node mesh pool, biased toward regions of high PDE residual.
 
@@ -28,7 +27,7 @@ strategy = sampler.rad(
 )
 ```
 
-## Step 2: Build the Space-Time Domain
+## Step 2: build the space-time domain
 
 `mesh_size=0.05` on `[0,1]²` gives 513 interior nodes in the candidate pool. With `sample=(60, None)`, the network trains on a 60-point working set — an **8× pool-to-sample ratio** that gives RAD substantial room to move points into high-residual regions.
 
@@ -42,7 +41,7 @@ vars_bot = domain.variable("bottom", sample=(20, None))
 x0, t0 = vars_bot[0], vars_bot[1]
 ```
 
-## Step 3: Define the Network and PDE
+## Step 3: define the network and the PDE
 
 An MLP with 2 inputs `(x, t)` takes both coordinates directly. The `x*(1-x)` factor hard-encodes the Dirichlet BCs `u(0,t) = u(1,t) = 0`.
 
@@ -58,7 +57,7 @@ u_xx = u_x.d(x)
 pde  = u_t + u * u_x - ν * u_xx - source
 ```
 
-## Step 4: Train and Evaluate
+## Step 4: train and evaluate
 
 ```python
 u_0 = net(x0, t0) * x0 * (1 - x0)
@@ -73,11 +72,9 @@ rel_l2 = float(jax.numpy.linalg.norm(_u - _u_exact) / (jax.numpy.linalg.norm(_u_
 
 ## Result
 
-![Left: predicted u(x) (solid) overlaid on the manufactured e^-t sin(pi x) (dashed) at t = 0, 0.33, 0.67, 1.0; right: pointwise absolute error at each time level, of order 1e-3.](burgers_viscous_1d.png)
-
 The trained network reproduces the manufactured travelling profile at every time level, matching the exact solution $u^*=e^{-t}\sin(\pi x)$ to rel-$L^2\approx9.5\times10^{-4}$. The pointwise error (right) stays around $10^{-3}$ across the domain, with RAD keeping the residual balanced near the moving front.
 
-## What To Notice
+## What to notice
 
 - **Adaptive resampling**: the `interior` variable is sampled with `jno.sampler.rad(...)`, so after the warm-up phase RAD progressively relocates interior collocation points toward the steep, high-residual moving front.
 - The nonlinear term `u u_x` creates residuals that are largest near `x = 0.5` (the maximum of `sin(πx)`). After the warm-up phase, RAD progressively moves interior points toward that region.
@@ -85,13 +82,10 @@ The trained network reproduces the manufactured travelling profile at every time
 - The initial-condition boundary (`t = 0`, sampled via `"bottom"`) is kept fixed — only interior points are resampled.
 - For the classic inviscid-limit Burgers benchmark (`ν = 0.01/π`, no forcing, IC `u(x,0) = -sin(πx)`), the steep gradient forms near `x = 0` at late times and RAD provides the largest gains. See [`adaptive/resampling.md`](../../ml/resampling.md) for that setup.
 
-<div class="hero-actions" markdown>
-<a class="md-button md-button--primary" href="/jNO/tutorials/learning/burgers_viscous_1d.py" download>Download full script</a>
-<a class="md-button" href="/jNO/tutorials/">All tutorials</a>
-</div>
+## Full script
 
-## Script Snippet
+??? example "The whole script, as it runs in the tests"
 
-```python
---8<-- "tutorials/learning/burgers_viscous_1d.py:code"
-```
+    ```python
+    --8<-- "tutorials/learning/burgers_viscous_1d.py:code"
+    ```

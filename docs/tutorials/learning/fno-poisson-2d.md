@@ -1,17 +1,16 @@
-# FNO2D — supervised Poisson 2D
+# A Fourier neural operator trained on solution data
 
-<div class="hero-actions" markdown>
-<a class="md-button md-button--primary" href="/jNO/tutorials/learning/fno_poisson_2d.py" download>Download .py</a>
-<a class="md-button" href="/jNO/tutorials/learning/operator-learning/">Back to chapter</a>
-</div>
+<span class="tutorial-tag">operator</span> [:material-download: `fno_poisson_2d.py`](fno_poisson_2d.py){ .tutorial-download download="fno_poisson_2d.py" }
 
 Train a Fourier Neural Operator to learn the Poisson solution operator from a precomputed dataset of `(f, u)` pairs. **Data-driven** — no PDE residual is computed at training time; the network is supervised on solution targets.
 
-## Problem Setup
+![FNO prediction, ground-truth solution, and pointwise error for a held-out forcing on the unit square](fno_poisson_2d.png)
+
+## Problem setup
 
 Solve `−∇²u = f` on `[0,1]²` with `u = 0` on the boundary. The forcing `f` is sampled from a truncated sinusoidal basis (`generate_poisson_data` in `poisson_data.py`, shipped alongside the tutorial script); the analytic solution `u` is computed in closed form on the same basis.
 
-## Step 1: Generate the Dataset
+## Step 1: generate the dataset
 
 ```python
 from poisson_data import build_domain_from_arrays, generate_poisson_data
@@ -25,7 +24,7 @@ _u = domain.variable("_u")
 
 `forcing` and `solution` are `(256, 16, 16, 1)` arrays. The domain attaches them as named tensors so the symbolic expression can reference them directly.
 
-## Step 2: FNO2D Architecture
+## Step 2: the FNO architecture
 
 ```python
 u = jno.nn(
@@ -50,7 +49,7 @@ u.optimizer(optax.chain(
 
 Each FNO layer lifts the input to a hidden channel, transforms to Fourier space, mixes the lowest-`n_modes` coefficients via a learnable linear map, transforms back, combines with a residual conv, and normalises. The spectral mixing is what makes FNO efficient on smooth solutions of elliptic PDEs.
 
-## Step 3: Supervised Loss + Solve
+## Step 3: supervised loss and solve
 
 ```python
 crux = jno.core([(_u - u(_f)).mse])
@@ -61,23 +60,18 @@ The loss is a pure supervised MSE between the network's prediction `u(_f)` and t
 
 ## Result
 
-![FNO prediction, ground-truth solution, and pointwise error for a held-out forcing on the unit square](fno_poisson_2d.png)
-
 On eight held-out forcings drawn from an unseen RNG seed, the trained FNO reproduces the ground-truth Poisson solutions to a mean rel-$L^2 \approx 0.10$; the representative sample shown above sits at rel-$L^2 \approx 0.099$. All three panels are the operator's own output on data it never trained on.
 
-## What To Notice
+## What to notice
 
 - **Data-driven, not physics-driven.** FNO's strength is that it generalises to new forcing functions *without retraining* — once the operator is learnt, evaluating `u(f_new)` for any in-distribution `f_new` is a single forward pass.
 - **Spectral mixing is a strong prior** for elliptic / parabolic PDEs whose solutions are smooth in Fourier space. For problems with sharp gradients or discontinuities, the spectral cutoff (`n_modes=6` here) becomes the dominant approximation error.
 - **Resolution independence** in principle — the same FNO trained at `GRID=16` can be evaluated at higher resolutions without architecture changes, because Fourier modes are mesh-agnostic. In practice the modes per axis (`n_modes`) needs to be matched to the target resolution.
 
-<div class="hero-actions" markdown>
-<a class="md-button md-button--primary" href="/jNO/tutorials/learning/fno_poisson_2d.py" download>Download full script</a>
-<a class="md-button" href="/jNO/tutorials/learning/operator-learning/">Back to 11 Operator Learning</a>
-</div>
+## Full script
 
-## Script Snippet
+??? example "The whole script, as it runs in the tests"
 
-```python
---8<-- "tutorials/learning/fno_poisson_2d.py:code"
-```
+    ```python
+    --8<-- "tutorials/learning/fno_poisson_2d.py:code"
+    ```

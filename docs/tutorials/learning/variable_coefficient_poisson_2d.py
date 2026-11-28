@@ -1,5 +1,5 @@
 # --8<-- [start:code]
-"""02 — 2-D variable-coefficient Poisson  (shape domain + named partials + tracker)"""
+"""2-D variable-coefficient Poisson  (shape domain + named partials + tracker)"""
 
 from pathlib import Path
 
@@ -48,7 +48,7 @@ if grad_norms.value is not None:
 
 results_file = Path(__file__).parent.parent.parent / "tutorial_results.txt"
 with open(results_file, "a") as f:
-    f.write(f"02_elliptic/variable_coefficient_poisson_2d.py | epochs=5000 | rel_L2={rel_l2:.6e}\n")
+    f.write(f"learning/variable_coefficient_poisson_2d.py | epochs=5000 | rel_L2={rel_l2:.6e}\n")
 
 # --8<-- [start:assert]
 assert rel_l2 < 1e-1, f"relative L2 error too large: {rel_l2:.3e}"

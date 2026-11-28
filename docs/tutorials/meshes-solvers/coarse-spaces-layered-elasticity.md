@@ -1,9 +1,6 @@
-# Coarse Spaces for Schwarz (layered elasticity)
+# Coarse spaces for Schwarz: layered elasticity
 
-<div class="hero-actions" markdown>
-<a class="md-button md-button--primary" href="/jNO/tutorials/meshes-solvers/coarse_spaces_layered_elasticity.py" download>Download .py</a>
-<a class="md-button" href="/jNO/tutorials/">All tutorials</a>
-</div>
+<span class="tutorial-tag">FEM</span> [:material-download: `coarse_spaces_layered_elasticity.py`](coarse_spaces_layered_elasticity.py){ .tutorial-download download="coarse_spaces_layered_elasticity.py" }
 
 Overlapping Schwarz solves the problem on many small subdomains at once. Information travels one
 subdomain per iteration, so the CG iteration count grows with the number of subdomains. A **coarse space**
@@ -15,6 +12,8 @@ the coarse space that does: GenEO.
 The problem is plane-strain elasticity on a $4\times1$ block, clamped on the left and loaded by its own
 weight. It is made of four layers whose stiffness alternates between $E=10^4$ and $E=10^4/c$. A contrast
 $c=1$ is a homogeneous block.
+
+![Top: the block's mesh coloured by the 64 METIS subdomains, with black lines at the layer interfaces; the subdomains cut across every interface. Bottom: CG iterations against 4, 16 and 64 subdomains for one-level Schwarz (dashed), Schwarz with the rigid-body coarse space (solid) and with GenEO (dotted, squares), for the homogeneous block (blue) and contrast 1e4 (red).](coarse_spaces_layered_elasticity.png)
 
 ## One value for the rigid-body modes
 
@@ -62,8 +61,6 @@ that vanishes entirely is dropped and logged.
 
 ## Result
 
-![Top: the block's mesh coloured by the 64 METIS subdomains, with black lines at the layer interfaces; the subdomains cut across every interface. Bottom: CG iterations against 4, 16 and 64 subdomains for one-level Schwarz (dashed), Schwarz with the rigid-body coarse space (solid) and with GenEO (dotted, squares), for the homogeneous block (blue) and contrast 1e4 (red).](coarse_spaces_layered_elasticity.png)
-
 METIS cuts the block into compact subdomains with no regard for the layers (top), so most subdomains hold
 both materials. Without a coarse space the iterations grow steadily with the number of subdomains
 (dashed). The rigid-body modes flatten that growth for both materials (solid), but the high-contrast
@@ -74,6 +71,8 @@ every form a space can take and every way to combine `coarse` with another preco
 
 ## Full script
 
-```python
---8<-- "tutorials/meshes-solvers/coarse_spaces_layered_elasticity.py:code"
-```
+??? example "The whole script, as it runs in the tests"
+
+    ```python
+    --8<-- "tutorials/meshes-solvers/coarse_spaces_layered_elasticity.py:code"
+    ```
