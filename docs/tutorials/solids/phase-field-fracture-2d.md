@@ -19,10 +19,13 @@ fewer DOF it clears the Argyris construction memory ceiling and scales to the **
 needs**. Because Morley is non-conforming, the biharmonic form is the **full-Hessian inner product**
 `ddot(hess(di), hess(qi))`; the Laplacian form $\int\Delta d\,\Delta\varphi$ is *singular* for Morley.
 
-![The damage field of a square specimen pulled in tension, in greys from white (intact) to black (broken): a dark band grows from the notch on the left edge towards the right edge. It is shown for the load step at which the d = 0.5 contour first spans the specimen; the animation steps through all 60 load steps.](phase_field_fracture_2d.gif)
+![The damage field of a square plate with three round holes and a notch cut into its left side, pulled in tension, in greys from white (intact) to black (broken). A dark band starts at the notch tip, bends towards the first hole, passes it and runs on to the right edge beside the third hole, so that the plate ends in two pieces; the holes are white discs with a thin outline.](phase_field_fracture_2d.gif)
 
-Each frame is the damage solved at one of 60 load steps, drawn on the mesh itself: the vertex values of the
-Morley damage field (clipped to $[0,1]$ as in the solve), refined along the crack path $y=0.5$.
+The specimen is a unit square with a notch cut into its left side (a real slit, 0.25 long and 0.02 wide, not a
+seeded damage) and three round holes (radii 0.09, 0.09 and 0.07), clamped at the bottom and pulled at the top
+by an imposed displacement $\delta$. Each frame is the damage solved at one load step, drawn on the mesh
+itself: the vertex values of the Morley damage field (clipped to $[0,1]$ as in the solve). The thin grey line is
+the edge of the plate: outer sides, notch and holes. The animation runs until the plate is broken through.
 
 ## Alternate minimization: two linear solves, coupled by two scalar fields
 
@@ -61,29 +64,43 @@ compiles **once** (eager re-assembly in a Python loop is ~100× slower); the spa
     block, so this tutorial keeps its own Python loop over the load steps and the tensile energy as a few
     lines of numpy. The gap is filed as a git-bug issue.
 
+## The load path, and when the plate is broken
+
+The load steps are adaptive, written as a plain loop: a step is halved and repeated when the damage jumps by
+more than 0.03 anywhere, and doubled (up to 0.005) when it moves by less than 0.01, so the steps are small
+exactly where the crack runs. The loop ends when the plate is **separated**: the vertices with $d>0.5$ contain
+a connected path from the notch tip to the right edge (a connected-components test on the mesh edges), and the
+reaction has fallen below a tenth of its peak.
+
+```python
+def separated(dvals):  # a connected set of vertices with d > 0.5 runs from the notch tip to the right edge
+    dead = (dvals > 0.5)[edges].all(1)
+    label = connected_components(coo_matrix((np.ones(dead.sum()), tuple(edges[dead].T)), shape=(nv, nv)), directed=False)[1]
+    tip = (np.abs(nodes[:, 1] - 0.5) < 0.05) & (np.abs(nodes[:, 0] - 0.25) < 0.05) & (dvals > 0.5)
+    return bool(set(label[tip]) & set(label[(nodes[:, 0] > 1 - 1e-9) & (dvals > 0.5)]))
+```
+
 ## Result
 
-A square specimen with a seeded notch is pulled in tension; the crack initiates at the notch and propagates
-across. The mesh has 2925 vertices and 5714 triangles (11 563 damage DOFs), graded from $h=0.008$ on the crack
-path ($h/\ell=0.10$) to $0.04$ far from it; the 60 load steps take about 5 minutes.
+The mesh has 8749 vertices and 17 098 triangles (34 598 damage DOFs), graded from $h=0.008$ in the band where
+the crack may run ($h/\ell=0.13$) to $0.05$ far from it; the 68 load steps take about 14 minutes.
 
 ```
-phase-field fracture, Morley: nv=2925 nc=5714 damage dofs=11563  ell=0.08  h_min/ell=0.10
-  profile RMS vs 4th-order 0.004, vs 2nd-order 0.136  (33.2x better)
-  crack front x: 0.41 -> 1.00  (2153/2925 damaged)
-  peak reaction 2.950e-02 at delta=0.073; final 2.576e-03 (softening)
+fracture of a plate with holes, Morley: nv=8749 nc=17098 damage dofs=34598  ell=0.06  h_min/ell=0.13
+  profile RMS vs 4th-order 0.001, vs 2nd-order 0.193  (156.1x better)
+  68 load steps to delta=0.100; peak reaction 3.349e-02 at delta=0.073; final 3.002e-03
+  plate separated by the crack: True  (2603/8749 damaged)
 ```
 
-A controlled profile check confirms that the non-conforming Morley element **captures the smooth 4th-order
-profile**: with $d=1$ and $\partial_n d=0$ pinned on one edge and no source, the computed damage lies on
-$(1+r/\ell)e^{-r/\ell}$ to $\text{RMS}\approx4\times10^{-3}$, more than 30 times closer than the kinked
-2nd-order shape. Because Morley is cheap (6 DOF vs Argyris's 21), the coupled solve runs on a fine mesh that the
-conforming $C^1$ element cannot reach (its construction runs out of memory there), and the crack band is set
-by $\ell$ rather than by the mesh. The reaction force shows the textbook brittle response: a peak at
-$\delta=0.073$ as the crack advances, then softening (the reaction is an energy-based proxy
+Two checks stay from the single-notch version. The **profile**: with $d=1$ and $\partial_n d=0$ pinned on one
+edge of a strip and no source, the computed damage lies on $(1+r/\ell)e^{-r/\ell}$ to $\text{RMS}\approx
+10^{-3}$, over 150 times closer than the kinked 2nd-order shape: the non-conforming Morley element captures the
+smooth 4th-order profile. And the **separation**: the crack runs from the notch through the plate to the free
+edge, so the plate is in two pieces and the reaction has fallen to 9 % of its peak (not to zero: the
+degradation floor $\eta$ keeps a little stiffness). The reaction force is the textbook brittle response: a
+peak at $\delta=0.073$ as the crack leaves the notch, then softening (it is an energy-based proxy
 $\propto \sum g(d)\,\psi^+\,\mathrm{area}$, so its *shape* is meaningful rather than its calibrated
-magnitude). The "damaged" count in the log is the number of vertices with $d>0.5$ at the last load step, after
-the crack has spanned the specimen.
+magnitude). The "damaged" count is the number of vertices with $d>0.5$ at the last load step.
 
 !!! note "References"
     L.S.D. Morley, *The triangular equilibrium element in the solution of plate bending problems*, Aeronautical

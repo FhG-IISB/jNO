@@ -22,6 +22,7 @@ misc/
 !docs/assets/
 !docs/assets/*
 !docs/tutorials/*/*.png
+docs/tutorials/*/*.msh
 !assets/*
 runs/
 traces/

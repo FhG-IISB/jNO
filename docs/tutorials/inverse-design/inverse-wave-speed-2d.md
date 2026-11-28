@@ -57,7 +57,7 @@ for _ in range(110):
   informative** — the optimizer has a clean gradient to follow.
 - The recovered trajectory lands back on top of the data; $c^2$ is recovered to $0.00\,\%$ (the printed
   digits; the last of the path is $1.999999$).
-- Second-order **soft modes need float64** (see the [ringing cantilever](../solids/elastodynamics-cantilever-2d.md));
+- Second-order **soft modes need float64** (see the [ringing bridge](../solids/ringing-bridge.md));
   `jno.fem` warns if a `u_tt` form is assembled without `jax_enable_x64`.
 
 ## Result

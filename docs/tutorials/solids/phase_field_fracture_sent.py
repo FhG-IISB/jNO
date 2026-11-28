@@ -88,11 +88,10 @@ print(f"  tighter limit (0.25): {verdict}")
 # --8<-- [end:code]
 
 if out := os.environ.get("JNO_FIGURE_DATA"):
-    iu, K = fem.block_index(u), 46  # the first K points of the uniform path reach tau = 0.75, past the run-through
+    iu = fem.block_index(u)
     # every frame of the animation is a load step the solver really took: replay an explicit, uniform load path
-    # (a schedule must end at tau = 1; the last point is not drawn)
-    tau = np.linspace(0.0, 1.0, NOUT)[:K]
-    frames = np.asarray(fem.solve(nonlinear=alt, tau=np.append(tau, 1.0)))[:K]
+    tau = np.linspace(0.0, 1.0, NOUT)
+    frames = np.asarray(fem.solve(nonlinear=alt, tau=tau))
     np.savez_compressed(
         Path(out) / "phase_field_fracture_sent.npz",
         points=pts,

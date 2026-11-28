@@ -17,12 +17,13 @@ are all either a term in the list or a slot on `fem.solve`.
 | the load path is not uniform | `tau=jno.solve.adaptive(limit=[(dm, 0.5)])` |
 | the reaction force | `fem.eval(momentum, u_k)[grip]` |
 
-![The damage field of a notched square specimen pulled at its top edge, in bone from white (intact) to black (broken), on the deformed shape (displacement times 20, undeformed outline in grey). The slit opens, damage grows from its tip, and at the end of the load path a band runs across the specimen to the right edge.](phase_field_fracture_sent.gif)
+![The damage field of a notched square specimen pulled at its top edge, in bone from white (intact) to black (broken), on the deformed shape (displacement times 20, undeformed outline in grey). The slit opens, damage grows from its tip, and at the end of the load path a band runs across the specimen to the right edge and the specimen is cut through.](phase_field_fracture_sent.gif)
 
-Each frame is one load step of an explicit, uniform load path (the first 46 points of a 61-point grid: grip
-displacement 0 to 0.0105), drawn on the mesh itself, with the displacement multiplied by 20 so that the
+Each frame is one load step of an explicit, uniform load path (61 points: grip displacement 0 to 0.014, the
+whole path, so the crack is seen to cross the specimen and the band to fill), drawn on the mesh itself, with the displacement multiplied by 20 so that the
 opening of the slit is visible; the thin grey line is the undeformed specimen. Nothing is interpolated between
-frames. The still is the last frame.
+frames. The still is the last frame: from the 43rd step on, the specimen is cut through and the damage in the band
+settles at $d=0.95$.
 
 ## The model
 
@@ -114,8 +115,8 @@ SENT: 3287 nodes, 9861 dofs, h_min/ell = 0.17, 10 adaptive load steps
 ```
 
 The mesh has 3287 nodes and 9861 degrees of freedom; the adaptive march takes about 50 seconds, the refused
-solve about three minutes, and the replay of the explicit path for the animation another ten (a whole run
-is about 15 minutes on the CPU). The damage stays in $[0,1]$ exactly, grows monotonically, peaks at the notch
+solve about three minutes, and the replay of the explicit 61-point path for the animation another twenty or so (a whole run
+is about 27 minutes on the CPU). The damage stays in $[0,1]$ exactly, grows monotonically, peaks at the notch
 tip, and the reaction softens after its peak (0.8936 to 0.5430 at the end of the path).
 
 ## Full script
