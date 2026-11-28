@@ -11,47 +11,51 @@ differences, finite volumes and a PINN, plus one problem each for RCWA and PEEC.
 
 <div class="grid cards tutorial-cards" markdown>
 
--   ![](first-steps/laplace_1d.png)
+-   ![](first-steps/laplace_1d_card.png)
 
     **[Laplace 1-D](first-steps/laplace-1d.md)** · PINN
 
     The smallest complete example: a network with a hard boundary ansatz.
 
--   ![](first-steps/poisson_2d_fem.png)
+-   ![](first-steps/poisson_2d_fem_card.png)
 
     **[Poisson 2-D](first-steps/poisson-2d-fem.md)** · FEM
 
     The weak form as a list of terms, assembled and solved.
 
--   ![](first-steps/poisson_2d_fdm.png)
+-   ![](first-steps/poisson_2d_fdm_card.png)
 
     **[Poisson 2-D](first-steps/poisson-2d-fdm.md)** · FDM
 
     The same problem in strong form, collocated at the nodes.
 
--   **[Poisson 2-D](first-steps/poisson-2d-fvm.md)** · FVM
+-   ![](first-steps/poisson_2d_fvm_card.png)
+
+    **[Poisson 2-D](first-steps/poisson-2d-fvm.md)** · FVM
 
     The same constraint list, solved by cell- and vertex-centred finite volumes.
 
--   ![](first-steps/heat_2d_fdm.gif)
+-   ![](first-steps/heat_2d_fdm_card.png)
 
     **[Transient heat](first-steps/heat-2d-fdm.md)** · FDM
 
     A time derivative in the term list turns the solve into a march.
 
--   ![](first-steps/mixed_bc_fdm.png)
+-   ![](first-steps/mixed_bc_fdm_card.png)
 
     **[Mixed boundary conditions](first-steps/mixed-bc-fdm.md)** · FDM
 
     Dirichlet, Neumann and Robin conditions on one problem.
 
--   ![](first-steps/binary_grating_orders.png)
+-   ![](first-steps/binary_grating_orders_card.png)
 
     **[Binary grating](first-steps/binary-grating-orders.md)** · RCWA
 
     Where the diffraction orders go, from the Helmholtz term list.
 
--   **[Two-wire loop](first-steps/two-wire-loop.md)** · PEEC
+-   ![](first-steps/two_wire_loop_card.png)
+
+    **[Two-wire loop](first-steps/two-wire-loop.md)** · PEEC
 
     Resistance and inductance of a conductor, with no air meshed.
 
@@ -61,71 +65,87 @@ differences, finite volumes and a PINN, plus one problem each for RCWA and PEEC.
 
 <div class="grid cards tutorial-cards" markdown>
 
--   ![](fluids/navier_stokes_cavity_2d.gif)
+-   ![](fluids/navier_stokes_cavity_2d_card.png)
 
     **[Lid-driven cavity](fluids/navier-stokes-cavity-2d.md)** · FEM
 
     Transient, nonlinear Navier–Stokes from rest to steady recirculation.
 
--   ![](fluids/navier_stokes_cylinder_dfg.png)
+-   ![](fluids/navier_stokes_cylinder_dfg_card.png)
 
     **[Cylinder, DFG 2D-1](fluids/navier-stokes-cylinder-dfg.md)** · FEM
 
     Drag and lift against the published benchmark values.
 
--   ![](fluids/vortex_shedding_dfg_2d2.gif)
+-   ![](fluids/vortex_shedding_dfg_2d2_card.png)
 
     **[Vortex shedding, DFG 2D-2](fluids/vortex-shedding-dfg-2d2.md)** · FEM
 
     A von Kármán street at Re = 100 and its Strouhal number.
 
--   **[Stabilised P1/P1 flow](fluids/navier-stokes-stabilised-2d.md)** · FEM
+-   ![](fluids/navier_stokes_stabilised_2d_card.png)
+
+    **[Stabilised P1/P1 flow](fluids/navier-stokes-stabilised-2d.md)** · FEM
 
     Equal-order velocity and pressure with SUPG and PSPG as two terms.
 
--   ![](fluids/cavity_high_reynolds.gif)
+-   ![](fluids/cavity_high_reynolds_card.png)
 
     **[Cavity to Re = 5000](fluids/cavity-high-reynolds.md)** · FEM
 
     Continuation in the Reynolds number, checked against Ghia et al.
 
--   **[Equal-order flow in 3-D](fluids/cavity-3d-equal-order.md)** · FEM
+-   ![](fluids/cavity_3d_equal_order_card.png)
+
+    **[Equal-order flow in 3-D](fluids/cavity-3d-equal-order.md)** · FEM
 
     Where the stabilised pair pays for itself.
 
--   ![](fluids/stokes_3d_duct_sphere.png)
+-   ![](fluids/stokes_3d_duct_sphere_card.png)
 
     **[Stokes past a sphere](fluids/stokes-3d-duct-sphere.md)** · FEM
 
     Creeping flow in a CSG duct; the drag as a reaction.
 
--   **[Channel at a prescribed flow rate](fluids/channel-flow-rate.md)** · FEM
+-   ![](fluids/channel_flow_rate_card.png)
+
+    **[Channel at a prescribed flow rate](fluids/channel-flow-rate.md)** · FEM
 
     The inlet pressure that delivers a set flow rate, as a constant unknown.
 
--   **[LES subgrid models](fluids/les-subgrid-3d.md)** · FEM
+-   ![](fluids/les_subgrid_3d_card.png)
+
+    **[LES subgrid models](fluids/les-subgrid-3d.md)** · FEM
 
     An eddy viscosity inside a real 3-D solve.
 
--   ![](fluids/rayleigh_benard_2d.gif)
+-   ![](fluids/rayleigh_benard_2d_card.png)
 
     **[Rayleigh–Bénard convection](fluids/rayleigh-benard-2d.md)** · FEM
 
     A layer heated from below rolls into convection cells.
 
--   **[Advection–diffusion](fluids/advection-diffusion-fvm.md)** · FVM
+-   ![](fluids/advection_diffusion_fvm_card.png)
+
+    **[Advection–diffusion](fluids/advection-diffusion-fvm.md)** · FVM
 
     Numerical fluxes and limiters on a boundary layer.
 
--   **[Burgers shock](fluids/burgers-shock-fvm.md)** · FVM
+-   ![](fluids/burgers_shock_fvm_card.png)
+
+    **[Burgers shock](fluids/burgers-shock-fvm.md)** · FVM
 
     An inviscid shock marched with an SSP Runge–Kutta scheme.
 
--   **[Sod shock tube](fluids/sod-shock-tube-fvm.md)** · FVM
+-   ![](fluids/sod_shock_tube_fvm_card.png)
+
+    **[Sod shock tube](fluids/sod-shock-tube-fvm.md)** · FVM
 
     The Euler equations as the flux of a vector unknown.
 
--   **[Lid-driven cavity](fluids/lid-driven-cavity-fvm.md)** · FVM
+-   ![](fluids/lid_driven_cavity_fvm_card.png)
+
+    **[Lid-driven cavity](fluids/lid-driven-cavity-fvm.md)** · FVM
 
     Incompressible flow by finite volumes, against Ghia et al.
 
@@ -135,25 +155,25 @@ differences, finite volumes and a PINN, plus one problem each for RCWA and PEEC.
 
 <div class="grid cards tutorial-cards" markdown>
 
--   ![](solids/linear_elasticity_cantilever.png)
+-   ![](solids/linear_elasticity_cantilever_card.png)
 
     **[Elastic cantilever](solids/linear-elasticity-cantilever.md)** · FEM
 
     A vector field, a traction and a clamped root.
 
--   ![](solids/elastodynamics_cantilever_2d.png)
+-   ![](solids/elastodynamics_cantilever_2d_card.png)
 
     **[Ringing cantilever](solids/elastodynamics-cantilever-2d.md)** · FEM
 
     Elastodynamics, second order in time, checked against the modal frequency.
 
--   ![](solids/phase_field_fracture_2d.png)
+-   ![](solids/phase_field_fracture_2d_card.png)
 
     **[Brittle fracture](solids/phase-field-fracture-2d.md)** · FEM
 
     A fourth-order phase field on the Morley element.
 
--   ![](solids/phase_field_fracture_sent.png)
+-   ![](solids/phase_field_fracture_sent_card.png)
 
     **[Phase-field fracture, SENT](solids/phase-field-fracture-sent.md)** · FEM
 
@@ -165,29 +185,33 @@ differences, finite volumes and a PINN, plus one problem each for RCWA and PEEC.
 
 <div class="grid cards tutorial-cards" markdown>
 
--   ![](waves-em/wave_membrane_2d.gif)
+-   ![](waves-em/wave_membrane_2d_card.png)
 
     **[Vibrating membrane](waves-em/wave-membrane-2d.md)** · FEM
 
     The wave equation, second order in time.
 
--   ![](waves-em/helmholtz_pml_2d.png)
+-   ![](waves-em/helmholtz_pml_2d_card.png)
 
     **[Helmholtz with a PML](waves-em/helmholtz-pml-2d.md)** · FEM
 
     A radiating source and an absorbing layer, in complex arithmetic.
 
--   ![](waves-em/maxwell_2d_vector.png)
+-   ![](waves-em/maxwell_2d_vector_card.png)
 
     **[Time-harmonic Maxwell](waves-em/maxwell-2d-vector.md)** · FEM
 
     A complex vector electric field in the plane.
 
--   **[Busbar pair at frequency](waves-em/busbar-frequency.md)** · PEEC
+-   ![](waves-em/busbar_frequency_card.png)
+
+    **[Busbar pair at frequency](waves-em/busbar-frequency.md)** · PEEC
 
     Skin and proximity effect across a frequency sweep.
 
--   **[Cored transformer](waves-em/cored-transformer.md)** · PEEC
+-   ![](waves-em/cored_transformer_card.png)
+
+    **[Cored transformer](waves-em/cored-transformer.md)** · PEEC
 
     An open secondary and a lossy magnetic core.
 
@@ -197,33 +221,39 @@ differences, finite volumes and a PINN, plus one problem each for RCWA and PEEC.
 
 <div class="grid cards tutorial-cards" markdown>
 
--   ![](multiphysics/tied_coating_multiscale.png)
+-   ![](multiphysics/tied_coating_multiscale_card.png)
 
     **[Thermal barrier coating](multiphysics/tied-coating-multiscale.md)** · FEM
 
     A thin coating and a thick substrate on two meshes, tied in one solve.
 
--   ![](multiphysics/droplet_merge_chns_2d.png)
+-   ![](multiphysics/droplet_merge_chns_2d_card.png)
 
     **[Droplets merging](multiphysics/droplet-merge-chns-2d.md)** · FEM
 
     Diffuse-interface flow: Cahn–Hilliard coupled to Navier–Stokes.
 
--   ![](multiphysics/droplet_coalescence_ale_2d.png)
+-   ![](multiphysics/droplet_coalescence_ale_2d_card.png)
 
     **[Droplets coalescing](multiphysics/droplet-coalescence-ale-2d.md)** · FEM
 
     A sharp interface on a moving mesh that changes topology.
 
--   **[Laser melt pool](multiphysics/melt-pool-laser.md)** · FEM
+-   ![](multiphysics/melt_pool_laser_card.png)
+
+    **[Laser melt pool](multiphysics/melt-pool-laser.md)** · FEM
 
     Melting, thermal stress and the distortion left behind.
 
--   **[Rocket nozzle wall](multiphysics/rocket-nozzle-wall.md)** · FVM + FEM
+-   ![](multiphysics/rocket_nozzle_wall_card.png)
+
+    **[Rocket nozzle wall](multiphysics/rocket-nozzle-wall.md)** · FVM + FEM
 
     Axisymmetric gas flow heating and loading a solid wall.
 
--   **[Hot gas in a vessel](multiphysics/hot-gas-vessel.md)** · FVM + FEM
+-   ![](multiphysics/hot_gas_vessel_card.png)
+
+    **[Hot gas in a vessel](multiphysics/hot-gas-vessel.md)** · FVM + FEM
 
     A gas cooling into a thick wall through three interface conditions.
 
@@ -233,35 +263,37 @@ differences, finite volumes and a PINN, plus one problem each for RCWA and PEEC.
 
 <div class="grid cards tutorial-cards" markdown>
 
--   ![](inverse-design/inverse_parameter.png)
+-   ![](inverse-design/inverse_parameter_card.png)
 
     **[Inverse parameter](inverse-design/inverse-parameter.md)** · PINN
 
     Unknown coefficients learned from the residual.
 
--   ![](inverse-design/inverse_source_fdm.png)
+-   ![](inverse-design/inverse_source_fdm_card.png)
 
     **[Inverse source](inverse-design/inverse-source-fdm.md)** · FDM
 
     The solve as a node inside a differentiable graph.
 
--   ![](inverse-design/inverse_diffusivity_field.png)
+-   ![](inverse-design/inverse_diffusivity_field_card.png)
 
     **[Diffusivity field](inverse-design/inverse-diffusivity-field.md)** · FEM
 
     A whole nodal field recovered through the solve.
 
--   ![](inverse-design/inverse_wave_speed_2d.png)
+-   ![](inverse-design/inverse_wave_speed_2d_card.png)
 
     **[Full-waveform inversion](inverse-design/inverse-wave-speed-2d.md)** · FEM
 
     A wave speed recovered from a transient record.
 
--   **[Inverse corrosion](inverse-design/inverse-corrosion.md)** · PEEC
+-   ![](inverse-design/inverse_corrosion_card.png)
+
+    **[Inverse corrosion](inverse-design/inverse-corrosion.md)** · PEEC
 
     How much copper is gone, from the terminal resistance.
 
--   ![](inverse-design/topology_optimisation_cantilever.png)
+-   ![](inverse-design/topology_optimisation_cantilever_card.png)
 
     **[Topology optimisation](inverse-design/topology-optimisation-cantilever.md)** · FEM
 
@@ -273,53 +305,55 @@ differences, finite volumes and a PINN, plus one problem each for RCWA and PEEC.
 
 <div class="grid cards tutorial-cards" markdown>
 
--   ![](learning/variable_coefficient_poisson_2d.png)
+-   ![](learning/variable_coefficient_poisson_2d_card.png)
 
     **[Variable-coefficient Poisson](learning/variable-coefficient-poisson-2d.md)** · PINN
 
     A PINN with a spatially varying conductivity.
 
--   ![](learning/allen_cahn_2d.gif)
+-   ![](learning/allen_cahn_2d_card.png)
 
     **[Allen–Cahn](learning/allen-cahn-2d.md)** · PINN
 
     A nonlinear reaction term in space and time.
 
--   ![](learning/burgers_viscous_1d.png)
+-   ![](learning/burgers_viscous_1d_card.png)
 
     **[Viscous Burgers](learning/burgers-viscous-1d.md)** · PINN
 
     Adaptive resampling of the collocation points.
 
--   ![](learning/fredholm_integral_equation.png)
+-   ![](learning/fredholm_integral_equation_card.png)
 
     **[Fredholm integral equation](learning/fredholm-integral-equation.md)** · PINN
 
     The unknown inside and outside an integral.
 
--   ![](learning/fokker_planck_2d.png)
+-   ![](learning/fokker_planck_2d_card.png)
 
     **[Fokker–Planck](learning/fokker-planck-2d.md)** · PINN
 
     A stationary density under drift and diffusion.
 
--   ![](learning/gradient_conflict.png)
+-   ![](learning/gradient_conflict_card.png)
 
     **[Gradient and sensitivity analysis](learning/gradient-conflict.md)** · PINN
 
     Watching what a PINN learns while it trains.
 
--   ![](learning/vpinn_poisson_2d.png)
+-   ![](learning/vpinn_poisson_2d_card.png)
 
     **[Variational PINN](learning/vpinn-poisson-2d.md)** · PINN + FEM
 
     A network trial against the finite-element test space.
 
--   **[An H⁻¹ residual loss](learning/h-minus-1-residual-loss.md)** · PINN
+-   ![](learning/h_minus_1_residual_loss_card.png)
+
+    **[An H⁻¹ residual loss](learning/h-minus-1-residual-loss.md)** · PINN
 
     One changed line: the residual measured in a weaker norm.
 
--   ![](learning/deep_ritz_poisson_2d.png)
+-   ![](learning/deep_ritz_poisson_2d_card.png)
 
     **[Deep Ritz](learning/deep-ritz-poisson-2d.md)** · PINN
 
@@ -329,13 +363,13 @@ differences, finite volumes and a PINN, plus one problem each for RCWA and PEEC.
 
     Learning a solution operator from physics or from data.
 
--   ![](learning/deeponet_poisson_2d.png)
+-   ![](learning/deeponet_poisson_2d_card.png)
 
     **[DeepONet](learning/deeponet-poisson-2d.md)** · operator
 
     A parametric Poisson family from the residual alone.
 
--   ![](learning/fno_poisson_2d.png)
+-   ![](learning/fno_poisson_2d_card.png)
 
     **[FNO](learning/fno-poisson-2d.md)** · operator
 
@@ -345,7 +379,7 @@ differences, finite volumes and a PINN, plus one problem each for RCWA and PEEC.
 
     Posterior sampling for PINNs, and how to read a chain.
 
--   ![](learning/bayesian_inverse_coefficient.png)
+-   ![](learning/bayesian_inverse_coefficient_card.png)
 
     **[Bayesian inverse coefficient](learning/bayesian-inverse-coefficient.md)** · Bayesian
 
@@ -363,17 +397,19 @@ differences, finite volumes and a PINN, plus one problem each for RCWA and PEEC.
 
 <div class="grid cards tutorial-cards" markdown>
 
--   ![](meshes-solvers/adaptive_l_shape.gif)
+-   ![](meshes-solvers/adaptive_l_shape_card.png)
 
     **[Adaptivity: h, r and p](meshes-solvers/adaptive-l-shape.md)** · FEM
 
     Three ways to adapt, on one singular problem.
 
--   **[Soft p-enrichment](meshes-solvers/soft-enrichment-l-shape.md)** · FEM
+-   ![](meshes-solvers/soft_enrichment_l_shape_card.png)
+
+    **[Soft p-enrichment](meshes-solvers/soft-enrichment-l-shape.md)** · FEM
 
     Where to raise the order, chosen by gradient.
 
--   ![](meshes-solvers/coarse_spaces_layered_elasticity.png)
+-   ![](meshes-solvers/coarse_spaces_layered_elasticity_card.png)
 
     **[Coarse spaces for Schwarz](meshes-solvers/coarse-spaces-layered-elasticity.md)** · FEM
 

@@ -312,6 +312,8 @@ def scale_L(ax, length=None, unit: str = "", *, gap: float = 0.03, text=None):
         color=INK,
         clip_on=False,
     )
+    ax.set_xlim(x0, x1)  # the L sits outside the field: it must not widen the field's limits
+    ax.set_ylim(y0, y1)
     return length
 
 

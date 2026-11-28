@@ -76,29 +76,29 @@ through the solve.
 
 <div class="grid cards tutorial-cards" markdown>
 
--   ![](tutorials/fluids/vortex_shedding_dfg_2d2.gif)
+-   ![](tutorials/fluids/vortex_shedding_dfg_2d2_card.png)
 
     **[Vortex shedding](tutorials/fluids/vortex-shedding-dfg-2d2.md)** · FEM
 
--   ![](tutorials/fluids/rayleigh_benard_2d.gif)
+-   ![](tutorials/waves-em/wave_membrane_2d_card.png)
+
+    **[A struck drum](tutorials/waves-em/wave-membrane-2d.md)** · FEM
+
+-   ![](tutorials/inverse-design/topology_optimisation_cantilever_card.png)
+
+    **[Topology optimisation](tutorials/inverse-design/topology-optimisation-cantilever.md)** · FEM
+
+-   ![](tutorials/fluids/rayleigh_benard_2d_card.png)
 
     **[Rayleigh–Bénard convection](tutorials/fluids/rayleigh-benard-2d.md)** · FEM
 
--   ![](tutorials/multiphysics/droplet_merge_chns_2d.png)
+-   ![](tutorials/multiphysics/droplet_coalescence_ale_2d_card.png)
 
-    **[Droplets merging](tutorials/multiphysics/droplet-merge-chns-2d.md)** · FEM
+    **[Droplets coalescing](tutorials/multiphysics/droplet-coalescence-ale-2d.md)** · FEM
 
--   ![](tutorials/waves-em/wave_membrane_2d.gif)
+-   ![](tutorials/learning/flow_matching_ring_card.png)
 
-    **[Vibrating membrane](tutorials/waves-em/wave-membrane-2d.md)** · FEM
-
--   ![](tutorials/meshes-solvers/adaptive_l_shape.gif)
-
-    **[h, r and p adaptivity](tutorials/meshes-solvers/adaptive-l-shape.md)** · FEM
-
--   ![](tutorials/learning/allen_cahn_2d.gif)
-
-    **[Allen–Cahn](tutorials/learning/allen-cahn-2d.md)** · PINN
+    **[Flow matching](tutorials/learning/flow-matching-ring.md)** · generative
 
 </div>
 

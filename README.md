@@ -31,13 +31,13 @@ from a forward solve.
 <table>
   <tr>
     <td align="center" width="33%"><a href="https://fhg-iisb.github.io/jNO/tutorials/fluids/vortex-shedding-dfg-2d2/"><img src="https://raw.githubusercontent.com/FhG-IISB/jNO/main/docs/tutorials/fluids/vortex_shedding_dfg_2d2.gif" alt="Vortex shedding"/></a><br/><sub>Vortex shedding</sub></td>
-    <td align="center" width="33%"><a href="https://fhg-iisb.github.io/jNO/tutorials/fluids/rayleigh-benard-2d/"><img src="https://raw.githubusercontent.com/FhG-IISB/jNO/main/docs/tutorials/fluids/rayleigh_benard_2d.gif" alt="Rayleigh–Bénard convection"/></a><br/><sub>Rayleigh–Bénard convection</sub></td>
-    <td align="center" width="33%"><a href="https://fhg-iisb.github.io/jNO/tutorials/multiphysics/droplet-merge-chns-2d/"><img src="https://raw.githubusercontent.com/FhG-IISB/jNO/main/docs/tutorials/multiphysics/droplet_merge_chns_2d.png" alt="Droplets merging"/></a><br/><sub>Droplets merging</sub></td>
+    <td align="center" width="33%"><a href="https://fhg-iisb.github.io/jNO/tutorials/waves-em/wave-membrane-2d/"><img src="https://raw.githubusercontent.com/FhG-IISB/jNO/main/docs/tutorials/waves-em/wave_membrane_2d.gif" alt="A struck drum"/></a><br/><sub>A struck drum</sub></td>
+    <td align="center" width="33%"><a href="https://fhg-iisb.github.io/jNO/tutorials/inverse-design/topology-optimisation-cantilever/"><img src="https://raw.githubusercontent.com/FhG-IISB/jNO/main/docs/tutorials/inverse-design/topology_optimisation_cantilever.gif" alt="Topology optimisation"/></a><br/><sub>Topology optimisation</sub></td>
   </tr>
   <tr>
-    <td align="center" width="33%"><a href="https://fhg-iisb.github.io/jNO/tutorials/fluids/cavity-high-reynolds/"><img src="https://raw.githubusercontent.com/FhG-IISB/jNO/main/docs/tutorials/fluids/cavity_high_reynolds.png" alt="Cavity to Re = 5000"/></a><br/><sub>Cavity to Re = 5000</sub></td>
-    <td align="center" width="33%"><a href="https://fhg-iisb.github.io/jNO/tutorials/waves-em/helmholtz-pml-2d/"><img src="https://raw.githubusercontent.com/FhG-IISB/jNO/main/docs/tutorials/waves-em/helmholtz_pml_2d.png" alt="Helmholtz with a PML"/></a><br/><sub>Helmholtz with a PML</sub></td>
-    <td align="center" width="33%"><a href="https://fhg-iisb.github.io/jNO/tutorials/meshes-solvers/adaptive-l-shape/"><img src="https://raw.githubusercontent.com/FhG-IISB/jNO/main/docs/tutorials/meshes-solvers/adaptive_l_shape.gif" alt="h, r and p adaptivity"/></a><br/><sub>h, r and p adaptivity</sub></td>
+    <td align="center" width="33%"><a href="https://fhg-iisb.github.io/jNO/tutorials/fluids/rayleigh-benard-2d/"><img src="https://raw.githubusercontent.com/FhG-IISB/jNO/main/docs/tutorials/fluids/rayleigh_benard_2d.gif" alt="Rayleigh–Bénard convection"/></a><br/><sub>Rayleigh–Bénard convection</sub></td>
+    <td align="center" width="33%"><a href="https://fhg-iisb.github.io/jNO/tutorials/multiphysics/droplet-coalescence-ale-2d/"><img src="https://raw.githubusercontent.com/FhG-IISB/jNO/main/docs/tutorials/multiphysics/droplet_coalescence_ale_2d.gif" alt="Droplets coalescing"/></a><br/><sub>Droplets coalescing</sub></td>
+    <td align="center" width="33%"><a href="https://fhg-iisb.github.io/jNO/tutorials/learning/flow-matching-ring/"><img src="https://raw.githubusercontent.com/FhG-IISB/jNO/main/docs/tutorials/learning/flow_matching_ring.gif" alt="Flow matching"/></a><br/><sub>Flow matching</sub></td>
   </tr>
 </table>
 
