@@ -3551,7 +3551,7 @@ class core:
                 # This is correct for SAEM-style joint inference but
                 # is NOT the same as running K independent
                 # head+body solves.  Documented in
-                # docs/training/bayesian.md (Pattern B section); the
+                # docs/ml/bayesian.md (Pattern B section); the
                 # warning here makes the trade-off visible at
                 # solve-start so users can decide whether it matches
                 # their inference goal.

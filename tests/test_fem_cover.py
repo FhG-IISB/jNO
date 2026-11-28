@@ -476,7 +476,7 @@ def test_an_inhomogeneous_dirichlet_trace_is_only_piecewise_linear():
 
     A Dirichlet condition pins the covers to zero, so the boundary trace is the P1 interpolant of
     ``g``. With a quadratic ``g`` the quadratic is therefore NOT recovered, even though it lies in
-    the space. Documented in docs/fem.md; asserted here so the day someone fixes it, this test
+    the space. Documented in docs/methods/fem/index.md; asserted here so the day someone fixes it, this test
     fails and tells them to update the docs."""
     d, fem, u, phi, X = _poisson("cover", 0.3, bc=lambda cw: cw[0] ** 2 - cw[1] ** 2)
     val, vpts = _values(fem, d, _dense_solve(fem))

@@ -1,7 +1,7 @@
 """Axisymmetric VECTOR forms, written by hand — the hoop strain is the part that has no 2-D counterpart.
 
 ``tests/test_fem_axisymmetric.py`` pins the scalar case: multiply the Cartesian integrand by ``2πr`` and
-the form is complete. For a vector field that is not enough, and `docs/fem/limitations.md` lists it as one
+the form is complete. For a vector field that is not enough, and `docs/methods/fem/limitations.md` lists it as one
 of only two SILENT limits: a displacement ``u = (u_r, u_z)`` on a meridian also strains the hoop direction,
 
     eps_rr = d u_r/dr,   eps_zz = d u_z/dz,   eps_rz = (d u_r/dz + d u_z/dr)/2,   eps_qq = u_r / r

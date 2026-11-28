@@ -1203,7 +1203,7 @@ def fdm_schwarz(*, coarse: bool = True) -> _FDMSchwarz:
     Thomas, Numer. Math. 6, 1964; Lottes & Fischer, J. Sci. Comput. 24, 2005), ``O(k^(d+1))`` per cell like an
     apply; the cells' corrections are added. ``coarse=True`` adds the Q1 Galerkin coarse correction on the mesh
     vertices (two-level additive Schwarz). Symmetric, so ``jno.solve.cg()`` may use it. Rebuilt at every Newton
-    iterate. See ``jno/utils/solver/sem_precond.py`` and docs/spectral.md."""
+    iterate. See ``jno/utils/solver/sem_precond.py`` and docs/methods/spectral.md."""
     return _FDMSchwarz(coarse)
 
 

@@ -4,7 +4,7 @@ The assembled ``M`` and ``A`` are partitioned on their nonzero axis and passed i
 arguments; the state stays replicated, so each step's Krylov solve is unchanged. Checked here on
 simulated CPU devices (in a subprocess: ``XLA_FLAGS`` must precede JAX's start), against a one-device
 march, and on the compiled program -- answers alone cannot show a partition that silently gathers the
-operator back onto every device (``docs/fem/inverse.md`` records two such traps). No speed is asserted.
+operator back onto every device (``docs/methods/fem/inverse.md`` records two such traps). No speed is asserted.
 """
 
 from __future__ import annotations

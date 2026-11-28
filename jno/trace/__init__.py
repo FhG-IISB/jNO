@@ -1570,7 +1570,7 @@ class Placeholder:
 
         The residual must be written in the standard variational orientation ``a(u,v) - L(v)`` (the
         gradient of an energy), which is what fixes the sign of the multiplier above. A form written
-        with the opposite sign states a different inequality — see ``docs/fem/boundary-conditions.md``."""
+        with the opposite sign states a different inequality — see ``docs/methods/fem/boundary-conditions.md``."""
         return BoundConstraint(self, lo, hi)
 
     def evolves(self, formula, *, region=None) -> "StateUpdate":
@@ -5903,7 +5903,7 @@ class FemLinearSystem:
         values, :meth:`evaluate` forms ``A(θ), b(θ)``, and ``solve_fn`` solves them.
         Gradients flow back to the parameters through ``solve_fn`` — so an inverse
         problem is just ``crux([(fem.solve() - u_obs).mse])`` where ``fem = jno.fem([...])``
-        (the domain is inferred from the solve node; see ``docs/inverse-problems.md``).
+        (the domain is inferred from the solve node; see ``docs/methods/inverse-problems.md``).
 
         ``solve_fn`` is **your** solver: any ``(A, b) -> u`` callable. jNO writes no
         solver code and imposes no library — the default is the differentiable sparse-direct

@@ -2938,7 +2938,7 @@ class FEM:
         """Per-field DOF ``slice``s into the flat solution (``None`` without block structure).
 
         The structural handle block preconditioners build on: ``jno.precond.block_diag`` /
-        ``triangular`` resolve their field arguments to these slices (see ``docs/solvers.md``).
+        ``triangular`` resolve their field arguments to these slices (see ``docs/methods/solvers.md``).
         These always slice the FULL solution. When a periodic tie, slip ``n·u = 0`` or hanging-node
         constraint makes the solve run on the reduced ``P^T A P``, a preconditioner is handed the
         per-field slices of that reduced system instead (``PrecondContext.blocks``)."""
@@ -3267,7 +3267,7 @@ class FEM:
         linear transient march, and a NONLINEAR solve or march -- which has no operator to partition, so
         its cells are split instead (one all-reduce per residual or ``J.v``). Sparse-direct branches
         (periodic, 1-D, fused-complex, ``lu``) cannot; ``adapt=``, moving geometry and a deferred node
-        evaluated by ``crux`` are not wired. ``docs/fem/inverse.md`` has the full table.
+        evaluated by ``crux`` are not wired. ``docs/methods/fem/inverse.md`` has the full table.
 
         ``profile=True`` runs the (eager, non-parametric) solve inside a JAX Perfetto trace, prints the DOF
         count + wall time, and writes the trace to ``./jno_traces`` — like ``jno.core.solve(profile=True)``.
@@ -3602,7 +3602,7 @@ class FEM:
         linear transient march, and a NONLINEAR solve or march -- which has no operator to partition, so
         its cells are split instead (one all-reduce per residual or ``J.v``). Sparse-direct branches
         (periodic, 1-D, fused-complex, ``lu``) cannot; ``adapt=``, moving geometry and a deferred node
-        evaluated by ``crux`` are not wired. ``docs/fem/inverse.md`` has the full table.
+        evaluated by ``crux`` are not wired. ``docs/methods/fem/inverse.md`` has the full table.
 
         ``profile=True`` runs the (eager, non-parametric) solve inside a JAX Perfetto trace, prints the DOF
         count + wall time, and writes the trace to ``./jno_traces`` — like ``jno.core.solve(profile=True)``.
@@ -3836,7 +3836,7 @@ class FEM:
             # caller to raise to. `block_until_ready` first: the callback fires while the compiled
             # program runs, so an un-materialised result may not have recorded yet. Only on a
             # CONCRETE result -- under an outer jit/grad/vmap the solve returns a tracer, nothing has
-            # run, and there is nothing to drain (the limitation is documented in docs/solvers.md).
+            # run, and there is nothing to drain (the limitation is documented in docs/methods/solvers.md).
             if not any(isinstance(v, jax.core.Tracer) for v in jax.tree_util.tree_leaves(result)):
                 try:
                     jax.block_until_ready(result)  # an asynchronous failure surfaces here
@@ -8354,7 +8354,7 @@ def fem(
             ``k`` with the Gauss-Lobatto-Legendre rule at its own nodes (``k + 1`` points per axis, exact to
             degree ``2k - 1``): the spectral-element rule, under which the mass matrix is diagonal (exact
             lumping) and the stiffness of an affine cell stays exact. ``None`` (the default) is the Gauss rule
-            of ``quad_degree``. See docs/spectral.md.
+            of ``quad_degree``. See docs/methods/spectral.md.
         matrix_free: ``True`` applies a steady linear operator through its element residual and never stores
             it: ``fem.operator`` is ``(A, b)`` with ``A`` a matvec (``A @ v``, ``A.diag()``, ``A.T``), solved by
             Jacobi-preconditioned BiCGStab or the Krylov slot you pass (``linear=jno.solve.cg()``). On a
@@ -8510,7 +8510,7 @@ def _fem_impl(
             ``k`` with the Gauss-Lobatto-Legendre rule at its own nodes (``k + 1`` points per axis, exact to
             degree ``2k - 1``): the spectral-element rule, under which the mass matrix is diagonal (exact
             lumping) and the stiffness of an affine cell stays exact. ``None`` (the default) is the Gauss rule
-            of ``quad_degree``. See docs/spectral.md.
+            of ``quad_degree``. See docs/methods/spectral.md.
         matrix_free: ``True`` applies a steady linear operator through its element residual and never stores
             it: ``fem.operator`` is ``(A, b)`` with ``A`` a matvec (``A @ v``, ``A.diag()``, ``A.T``), solved by
             Jacobi-preconditioned BiCGStab or the Krylov slot you pass (``linear=jno.solve.cg()``). On a

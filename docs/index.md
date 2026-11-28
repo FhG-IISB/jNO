@@ -52,11 +52,11 @@ through the solve.
 
 <div class="grid cards" markdown>
 
--   :material-download-box-outline: **[Install](Installation.md)**
+-   :material-download-box-outline: **[Install](getting-started/installation.md)**
 
     Pip, Pixi, or Docker — under 30 seconds. CPU out of the box, GPU one extra away.
 
--   :material-rocket-launch-outline: **[Getting Started](Getting-Started.md)**
+-   :material-rocket-launch-outline: **[Getting Started](getting-started/quickstart.md)**
 
     A 2-D Poisson problem end to end: domain, residual, solve, evaluate.
 
@@ -64,7 +64,7 @@ through the solve.
 
     45 worked examples — PINN, operator learning, FEM, FDM, Bayesian, RCWA, and generative.
 
--   :material-language-python: **[API Reference](API.md)**
+-   :material-language-python: **[API Reference](reference/api.md)**
 
     Auto-generated from the docstrings: `jno.core`, `jno.domain`, `jno.np`,
     `jno.solve`, `jno.precond`, and more.
@@ -81,43 +81,43 @@ Maturity is stated per capability; each link goes to the page that documents it.
 
 | Capability | Maturity | Notes |
 |------------|----------|-------|
-| **FEM, nodal** — `jno.fem` | [stable](fem/index.md) | Lagrange P1 / P2 / P3+, **2-D & 3-D**; steady (linear + Newton), transient (θ-method), **second-order-in-time** (wave / elastodynamics), complex, periodic, coupled multifield |
-| **FEM, non-nodal** — H(div) / H(curl) / C¹ | [experimental](fem/elements.md) | **Raviart–Thomas** (H(div)) and **Nédélec edge** (H(curl) — Maxwell, eddy currents) elements; **C¹ Hermite / Argyris / Morley** (plates, biharmonic) |
-| **Quadrilateral & hexahedral cells** | [beta](fem/elements.md) | Tensor-product cells with local refinement and hanging nodes |
-| **FDM** — `jno.fdm` | [stable](fdm.md) | Strong-form collocation from a term list; **structured grids + geometric multigrid**; unstructured meshes; periodic, coupled, flux BCs; **vector unknowns** (Navier–Stokes, elasticity); stencils chosen with `jno.fd(order=, points=, upwind=, fit=, …)`; 2-D & 3-D |
-| **Spectral / RCWA** — `jno.rcwa` | [stable](rcwa.md) | Vector-Maxwell RCWA, anisotropic media, Jones / polarization readout |
-| **Linear & nonlinear solvers** — `jno.solve` / `jno.precond` | [stable](solvers.md) | Sparse-direct LU, Jacobi-BiCGStab, GMRES, CG, MINRES, Chebyshev, geometric multigrid, optional GPU **AMG** — matrix-free and differentiable |
-| **Generalized eigenproblems** — `fem.eigs` | [beta](API.md#solvers-and-preconditioners) | `K x = λ M x`, differentiable, M-orthonormal; **photonic band structure** through a Bloch tie; **contour integration** for every mode in a region of the complex plane, differentiable through the eigenvectors |
-| **Time integration** | [stable](fdm.md) | θ-method (backward-Euler / Crank–Nicolson), BDF2, SDIRK, Rosenbrock, exponential integrators, adaptive step size, all through `fem.solve(time=…)`; `jno.fdm` takes the same slot (tested there: θ, BDF2, adaptive; the exponential integrator is refused) |
-| **Adaptive & moving meshes** | [beta](fem/geometry.md) | Hessian-metric remeshing (AFEM), r-adaptivity, moving meshes stated in the term list |
-| **Differentiable inverse / PDE-constrained** | [stable](inverse-problems.md) | Recover a scalar, a field `k(x)`, the geometry, or a **neural coefficient** through any solve — the gradient flows through the whole march |
-| **Geometry** — `jno.shape` / `jno.Path` | [stable](Domain-and-Geometry.md) | CSG via gmsh-OCC; conforming multi-material regions |
+| **FEM, nodal** — `jno.fem` | [stable](methods/fem/index.md) | Lagrange P1 / P2 / P3+, **2-D & 3-D**; steady (linear + Newton), transient (θ-method), **second-order-in-time** (wave / elastodynamics), complex, periodic, coupled multifield |
+| **FEM, non-nodal** — H(div) / H(curl) / C¹ | [experimental](methods/fem/elements.md) | **Raviart–Thomas** (H(div)) and **Nédélec edge** (H(curl) — Maxwell, eddy currents) elements; **C¹ Hermite / Argyris / Morley** (plates, biharmonic) |
+| **Quadrilateral & hexahedral cells** | [beta](methods/fem/elements.md) | Tensor-product cells with local refinement and hanging nodes |
+| **FDM** — `jno.fdm` | [stable](methods/fdm.md) | Strong-form collocation from a term list; **structured grids + geometric multigrid**; unstructured meshes; periodic, coupled, flux BCs; **vector unknowns** (Navier–Stokes, elasticity); stencils chosen with `jno.fd(order=, points=, upwind=, fit=, …)`; 2-D & 3-D |
+| **Spectral / RCWA** — `jno.rcwa` | [stable](methods/rcwa.md) | Vector-Maxwell RCWA, anisotropic media, Jones / polarization readout |
+| **Linear & nonlinear solvers** — `jno.solve` / `jno.precond` | [stable](methods/solvers.md) | Sparse-direct LU, Jacobi-BiCGStab, GMRES, CG, MINRES, Chebyshev, geometric multigrid, optional GPU **AMG** — matrix-free and differentiable |
+| **Generalized eigenproblems** — `fem.eigs` | [beta](reference/api.md#solvers-and-preconditioners) | `K x = λ M x`, differentiable, M-orthonormal; **photonic band structure** through a Bloch tie; **contour integration** for every mode in a region of the complex plane, differentiable through the eigenvectors |
+| **Time integration** | [stable](methods/fdm.md) | θ-method (backward-Euler / Crank–Nicolson), BDF2, SDIRK, Rosenbrock, exponential integrators, adaptive step size, all through `fem.solve(time=…)`; `jno.fdm` takes the same slot (tested there: θ, BDF2, adaptive; the exponential integrator is refused) |
+| **Adaptive & moving meshes** | [beta](methods/fem/geometry.md) | Hessian-metric remeshing (AFEM), r-adaptivity, moving meshes stated in the term list |
+| **Differentiable inverse / PDE-constrained** | [stable](methods/inverse-problems.md) | Recover a scalar, a field `k(x)`, the geometry, or a **neural coefficient** through any solve — the gradient flows through the whole march |
+| **Geometry** — `jno.shape` / `jno.Path` | [stable](guide/domain-and-geometry.md) | CSG via gmsh-OCC; conforming multi-material regions |
 
 ### Pillar 2 — Scientific machine learning
 
 | Capability | Maturity | Notes |
 |------------|----------|-------|
-| Forward PINNs (residual minimisation) | [stable](tutorials/01-basics/laplace-1d.md) | Hard or soft BC enforcement |
-| Variational PINNs (weak-form losses) | [stable](tutorials/08-fem-and-varpinns/vpinn-poisson-2d.md) | Network trial functions against the FEM weak form |
-| Residual norms (`r.norm("H-1")`, L2, H^s losses) | [beta](tutorials/08-fem-and-varpinns/h-minus-1-residual-loss.md) | Grid (any s) or P1 mesh (s = ±1) backend, picked from the domain |
-| Operator learning (DeepONet, FNO, U-Net, PROSE via [foundax](https://github.com/FhG-IISB/foundax)) | [stable](tutorials/11-operator-learning/index.md) | PDE-residual or data-driven |
-| Adaptive resampling (RAD, RARD, CR3, R3, pinnfluence) | [stable](adaptive/resampling.md) | |
-| Stochastic PDEs & noise nodes (gaussian / uniform / laplace) | [stable](tutorials/07-stochastic/fokker-planck-2d.md) | Fokker–Planck, stochastic forcing |
-| Generative modelling (flow matching) | [beta](tutorials/13-generative/flow-matching-ring.md) | `Model.flow` marches a network as an ODE velocity; the training objective is one term. Heun fixed-step, no log-density |
-| Bayesian PINNs (NUTS, HMC, MALA, SGLD, SGHMC, VI) | [stable](training/bayesian.md) | `model.bayesian(kernel_factory)` mirrors `.optimizer()` — per-parameter, mixed freely |
-| Parameter-efficient fine-tuning (LoRA, DoRA, rsLoRA, PiSSA, VeRA, LoKr, OFT, IA3) | [stable](model-controls/lora.md) | Chain `.lora(...)` on any wrapped model |
-| Training explainability (gradient conflict, NTK, Hessian, loss landscape, input sensitivity) | [stable](training/explainability.md) | |
-| Foundation-model integration ([foundax](https://github.com/FhG-IISB/foundax) MLPs, transformers, DeepONet, FNO, PROSE) | [stable](foundation_models/index.md) | Wrap any Equinox module via `jno.nn(...)` |
-| Hybrid data + model parallelism | [stable](training/parallelism.md) | `jno.core(..., mesh=(batch, model))` |
-| Hyperparameter / architecture search | [beta](Hyperparameter-Tuning.md) | Grid + Nevergrad |
-| W&B logging + Orbax checkpointing | [stable](misc/wandb.md) | |
-| IREE / MLIR compiled inference for deployment | [stable](model-controls/iree.md) | |
+| Forward PINNs (residual minimisation) | [stable](tutorials/first-steps/laplace-1d.md) | Hard or soft BC enforcement |
+| Variational PINNs (weak-form losses) | [stable](tutorials/learning/vpinn-poisson-2d.md) | Network trial functions against the FEM weak form |
+| Residual norms (`r.norm("H-1")`, L2, H^s losses) | [beta](tutorials/learning/h-minus-1-residual-loss.md) | Grid (any s) or P1 mesh (s = ±1) backend, picked from the domain |
+| Operator learning (DeepONet, FNO, U-Net, PROSE via [foundax](https://github.com/FhG-IISB/foundax)) | [stable](tutorials/learning/operator-learning.md) | PDE-residual or data-driven |
+| Adaptive resampling (RAD, RARD, CR3, R3, pinnfluence) | [stable](ml/resampling.md) | |
+| Stochastic PDEs & noise nodes (gaussian / uniform / laplace) | [stable](tutorials/learning/fokker-planck-2d.md) | Fokker–Planck, stochastic forcing |
+| Generative modelling (flow matching) | [beta](tutorials/learning/flow-matching-ring.md) | `Model.flow` marches a network as an ODE velocity; the training objective is one term. Heun fixed-step, no log-density |
+| Bayesian PINNs (NUTS, HMC, MALA, SGLD, SGHMC, VI) | [stable](ml/bayesian.md) | `model.bayesian(kernel_factory)` mirrors `.optimizer()` — per-parameter, mixed freely |
+| Parameter-efficient fine-tuning (LoRA, DoRA, rsLoRA, PiSSA, VeRA, LoKr, OFT, IA3) | [stable](ml/lora.md) | Chain `.lora(...)` on any wrapped model |
+| Training explainability (gradient conflict, NTK, Hessian, loss landscape, input sensitivity) | [stable](ml/explainability.md) | |
+| Foundation-model integration ([foundax](https://github.com/FhG-IISB/foundax) MLPs, transformers, DeepONet, FNO, PROSE) | [stable](ml/models.md) | Wrap any Equinox module via `jno.nn(...)` |
+| Hybrid data + model parallelism | [stable](ml/parallelism.md) | `jno.core(..., mesh=(batch, model))` |
+| Hyperparameter / architecture search | [beta](ml/hyperparameter-tuning.md) | Grid + Nevergrad |
+| W&B logging + Orbax checkpointing | [stable](ml/wandb.md) | |
+| IREE / MLIR compiled inference for deployment | [stable](ml/iree.md) | |
 
 ---
 
 ## Common terminology
 
-A few jNO-specific terms appear throughout the docs. See the [Glossary](Glossary.md)
+A few jNO-specific terms appear throughout the docs. See the [Glossary](getting-started/glossary.md)
 for full definitions:
 
 - **Trace / tracing system** — the unified symbolic graph that holds domain points,
@@ -142,16 +142,16 @@ jNO; jump straight to FEM or FDM if you arrived for the solvers.
 
 | Group | Count | Covers |
 |-------|-------|--------|
-| [PINN](tutorials/01-basics/laplace-1d.md) | 8 | Laplace 1-D, variable-coefficient Poisson, Allen–Cahn, viscous Burgers, inverse parameter, Fredholm integral equation, gradient conflict, Fokker–Planck |
-| [Operator learning](tutorials/11-operator-learning/index.md) | 3 | Overview, DeepONet on a parametric Poisson, FNO2D supervised |
-| [FEM](tutorials/08-fem-and-varpinns/poisson-2d-fem.md) | 29 | Poisson, VPINN, Deep Ritz, Helmholtz + PML, elasticity, coarse spaces for Schwarz, Navier–Stokes (2-D and 3-D, stabilised, high Re, vortex shedding), droplets, LES subgrid models, laser melt pool, tied two-mesh coating, Rayleigh–Bénard, phase-field fracture, wave & elastodynamics, full-waveform inversion, inverse diffusivity field, adaptive refinement, topology optimisation, 2-D Maxwell |
-| [FDM](tutorials/09-fdm/poisson-2d-fdm.md) | 4 | Poisson, heat, mixed BC, inverse source |
-| [Bayesian](tutorials/10-bayesian-pinns/index.md) | 2 | Overview and an inverse coefficient with uncertainty |
-| [RCWA](tutorials/12-rcwa/binary-grating-orders.md) | 1 | Binary-grating diffraction orders |
-| [Generative](tutorials/13-generative/flow-matching-ring.md) | 1 | Conditional flow matching on an eight-mode ring |
+| [PINN](tutorials/first-steps/laplace-1d.md) | 8 | Laplace 1-D, variable-coefficient Poisson, Allen–Cahn, viscous Burgers, inverse parameter, Fredholm integral equation, gradient conflict, Fokker–Planck |
+| [Operator learning](tutorials/learning/operator-learning.md) | 3 | Overview, DeepONet on a parametric Poisson, FNO2D supervised |
+| [FEM](tutorials/first-steps/poisson-2d-fem.md) | 29 | Poisson, VPINN, Deep Ritz, Helmholtz + PML, elasticity, coarse spaces for Schwarz, Navier–Stokes (2-D and 3-D, stabilised, high Re, vortex shedding), droplets, LES subgrid models, laser melt pool, tied two-mesh coating, Rayleigh–Bénard, phase-field fracture, wave & elastodynamics, full-waveform inversion, inverse diffusivity field, adaptive refinement, topology optimisation, 2-D Maxwell |
+| [FDM](tutorials/first-steps/poisson-2d-fdm.md) | 4 | Poisson, heat, mixed BC, inverse source |
+| [Bayesian](tutorials/learning/bayesian-pinns.md) | 2 | Overview and an inverse coefficient with uncertainty |
+| [RCWA](tutorials/first-steps/binary-grating-orders.md) | 1 | Binary-grating diffraction orders |
+| [Generative](tutorials/learning/flow-matching-ring.md) | 1 | Conditional flow matching on an eight-mode ring |
 
 The full list is in the **Tutorials** tab; the source scripts live under
-[`docs/tutorial_examples/`](https://github.com/FhG-IISB/jno/tree/main/docs/tutorial_examples).
+[`docs/tutorials/`](https://github.com/FhG-IISB/jno/tree/main/docs/tutorials).
 
 ---
 

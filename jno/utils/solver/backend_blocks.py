@@ -1479,7 +1479,7 @@ def _element_split_devices(block, args):
     applied inside the scan (:func:`jno.utils.solver.sharding.sharded_element_add`). Taken for a march the
     FEM dispatch marked plain (``split_cells``: no ``adapt=``, no moving geometry), evaluated eagerly:
     under a trace the constraint would have to agree with the device commitments of the caller's ``jit``,
-    which cannot be known here (``docs/fem/inverse.md``)."""
+    which cannot be known here (``docs/methods/fem/inverse.md``)."""
     import jax
 
     from .sharding import resolve_devices

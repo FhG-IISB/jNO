@@ -1,6 +1,6 @@
 """One language, several front doors: the SAME written terms must mean the same problem on every path.
 
-jNO's claim (docs/concepts.md, docs/fem/formulations.md "The trial may be a network", docs/index.md) is that
+jNO's claim (docs/getting-started/concepts.md, docs/methods/fem/formulations.md "The trial may be a network", docs/index.md) is that
 a problem is written once as traced math, and only the TRIAL changes between paths:
 
 * weak form   -> ``jno.fem([...])`` with an FE trial ``u.bind(...)``  or  a network trial ``net(x, y)`` (VPINN);
@@ -464,7 +464,7 @@ def test_an_initial_condition_may_mention_the_time_coordinate(path):
 # ==================================================================================================
 @pytest.mark.parametrize("derivative", ["first", "second"])
 def test_a_pinn_residual_on_a_domain_that_already_carries_a_fem_problem(derivative):
-    """docs/concepts.md: a PINN residual, a FEM solve and a data term can sit in one ``jno.core``. Building a
+    """docs/getting-started/concepts.md: a PINN residual, a FEM solve and a data term can sit in one ``jno.core``. Building a
     ``jno.fem`` problem retags the term's coordinate Variables to its quadrature pool, in place; the same
     Variables in a PINN residual afterwards failed (KeyError 'fem_gauss' for a first derivative,
     AttributeError for a second). The PINN residual must be the same before and after the FEM problem exists."""

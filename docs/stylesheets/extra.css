@@ -142,3 +142,18 @@
   -webkit-mask-image: var(--md-admonition-icon--fun-fact);
   mask-image: var(--md-admonition-icon--fun-fact);
 }
+
+/* Tutorial gallery: every card's figure in the same box, whole figure visible, so a wide
+   multi-panel plot and a square field sit in one even grid. */
+.md-typeset .tutorial-cards > ul > li > p:first-child:has(img) {
+  margin: -0.4rem -0.4rem 0.6rem;
+}
+
+.md-typeset .tutorial-cards img {
+  display: block;
+  width: 100%;
+  height: 9.5rem;
+  object-fit: contain;
+  background: var(--md-default-bg-color);
+  border-radius: 0.2rem;
+}

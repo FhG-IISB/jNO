@@ -107,7 +107,7 @@ Two conventions keep the pages readable as they grow:
 - **Callouts are typed.** Seven types, each with one job — `abstract`, `note`, `tip`, `measured`,
   `fun-fact`, `warning`, `danger`. A reader should be able to tell from the colour alone whether a
   block is skippable background, advice to take, or a trap. The full convention, with each type
-  rendered, is at [Docs style — callouts](docs/misc/callouts.md).
+  rendered, is at [Docs style — callouts](docs/reference/docs-style.md).
 - **Collapse depth, don't cut it.** Swap `!!!` for `???` and the block folds. Derivations, benchmark
   tables and rationale go there — write as much as you want, and the page stays scannable. A page
   should read completely with every collapsed block shut. The one exception: a `danger` block never

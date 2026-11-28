@@ -1,6 +1,6 @@
 name: Tutorials (manual)
 
-# Runs every script under docs/tutorial_examples through tests/test_tutorial_examples.py (each is a
+# Runs every script under docs/tutorials through tests/test_tutorial_examples.py (each is a
 # subprocess with its own 180 s limit). They are slow-marked, so neither ci.yml nor the nightly
 # runs them; run this by hand before a release or after touching the tutorials or their API.
 # Manual only on purpose: no schedule, no push trigger.

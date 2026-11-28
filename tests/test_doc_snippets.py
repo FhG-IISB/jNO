@@ -60,17 +60,17 @@ def test_fem_index_intro_snippet_runs():
 
     The headline API hands back ready-to-use arrays (``fem.A`` dense, ``fem.b`` flat) for
     ``jnp.linalg.solve``; this guards that intro and the flat-accessor contract. The path is
-    ``fem/index.md`` since the guide was split -- this test pointed at the old ``fem.md`` and had
+    ``methods/fem/index.md`` since the guide was split -- this test pointed at the old ``fem.md`` and had
     been failing with ``FileNotFoundError`` ever since.
     """
     pytest.importorskip("shapely", reason="shapely required for the box domain")
     prev = jax.config.jax_enable_x64
     jax.config.update("jax_enable_x64", True)  # FEM assembly is float64
     try:
-        block = next(_python_blocks(DOCS / "fem" / "index.md"), None)
+        block = next(_python_blocks(DOCS / "methods" / "fem" / "index.md"), None)
         assert block is not None, "no ```python block on the FEM landing page"
         ns: dict = {}
-        exec(compile(block, "<fem/index.md intro>", "exec"), ns)
+        exec(compile(block, "<methods/fem/index.md intro>", "exec"), ns)
         u_h = ns["u_h"]
         assert u_h.ndim == 1 and u_h.shape[0] > 0  # solved a real linear system
     finally:
@@ -105,7 +105,7 @@ def test_every_jno_reference_in_the_docs_resolves():
 
 
 def test_the_tie_snippet_in_boundary_conditions_runs_and_is_periodic():
-    """The tie example on ``fem/boundary-conditions.md`` is a fragment (it needs ``d``, ``u`` and a weak
+    """The tie example on ``methods/fem/boundary-conditions.md`` is a fragment (it needs ``d``, ``u`` and a weak
     form), so it is run here inside one: ``u - Δu = cos(2πx)`` on the unit square, periodic in x and
     natural in y, whose solution is ``cos(2πx) / (1 + 4π²)``. The snippet used to spell the tie
     ``u("left") - u("right")``, which is not a tie and raised a ValueError."""
@@ -118,7 +118,7 @@ def test_the_tie_snippet_in_boundary_conditions_runs_and_is_periodic():
         # (the periodic `sqrtm` DtN example) carry the same tie inside a bigger fragment.
         block = next(
             b
-            for b in _python_blocks(DOCS / "fem" / "boundary-conditions.md")
+            for b in _python_blocks(DOCS / "methods" / "fem" / "boundary-conditions.md")
             if "jno.fem([weak_form, u(xl, yl) - u(xr, yr)])" in b
         )
         d = jno.shape.rect(0.0, 0.0, 1.0, 1.0).structured(n=24).domain()
@@ -127,7 +127,7 @@ def test_the_tie_snippet_in_boundary_conditions_runs_and_is_periodic():
         ui, vi = u.bind(x=xi, y=yi), phi.bind(x=xi, y=yi)
         weak_form = ui * vi + ui.x * vi.x + ui.y * vi.y - jno.np.cos(2 * np.pi * xi) * vi
         ns = {"jno": jno, "d": d, "u": u, "weak_form": weak_form}
-        exec(compile(block, "<fem/boundary-conditions.md tie>", "exec"), ns)
+        exec(compile(block, "<methods/fem/boundary-conditions.md tie>", "exec"), ns)
         fem = ns["fem"]
         sol = np.asarray(fem.solve()).reshape(-1)
         x = np.asarray(fem.points)[:, 0]

@@ -39,7 +39,7 @@ pip install "jax-numerical-operators[cuda,fem]"  # + NVIDIA GPU, remeshing, PARD
 
 Other extras: `[rcwa]`, `[amg]` (GPU multigrid), `[iree]`. For the newest features install from
 `main`: `pip install git+https://github.com/FhG-IISB/jNO`. Pixi, Docker and CUDA pinning are in the
-[installation guide](https://fhg-iisb.github.io/jNO/Installation/).
+[installation guide](https://fhg-iisb.github.io/jNO/getting-started/installation/).
 
 ## Examples
 
@@ -83,7 +83,7 @@ crux.solve(150)                                          # → a crisp truss, vo
 ```
 
 No sensitivity is derived by hand: `fem.solve()` is a node of the graph, so MMA gets dC/dρ from
-autodiff. The [deformable-mesh tutorial](https://fhg-iisb.github.io/jNO/tutorials/08-fem-and-varpinns/topology-optimisation-cantilever/)
+autodiff. The [deformable-mesh tutorial](https://fhg-iisb.github.io/jNO/tutorials/inverse-design/topology-optimisation-cantilever/)
 also moves the mesh nodes as design variables.
 
 </details>
@@ -199,7 +199,7 @@ for M in (S, rigid >> S >> rigid, geneo >> S >> geneo):
 
 A preconditioner is a value you compose: `Q >> S >> Q` applies the coarse correction around the local
 solves. GenEO keeps the count close to that of a homogeneous block; it needs a symmetric positive
-definite problem (and `[fem]`, for METIS). The [coarse-space tutorial](https://fhg-iisb.github.io/jNO/tutorials/08-fem-and-varpinns/coarse-spaces-layered-elasticity/)
+definite problem (and `[fem]`, for METIS). The [coarse-space tutorial](https://fhg-iisb.github.io/jNO/tutorials/meshes-solvers/coarse-spaces-layered-elasticity/)
 follows the count over the number of subdomains.
 
 </details>
@@ -354,28 +354,28 @@ fine-tuning plug into the same `jno.core`.
 
 | Area | What is there | Maturity |
 |---|---|---|
-| [FEM](https://fhg-iisb.github.io/jNO/fem/) | Lagrange P1–Pk on triangles and tets (quads and hexes in beta); scalar, vector, matrix and constant unknowns; complex fields; steady, transient, 2nd order in time | stable |
-| [Elements](https://fhg-iisb.github.io/jNO/fem/elements/) | Nédélec (N1E, N2E) and Raviart–Thomas of any degree; Hermite, Argyris, Morley (C¹ plates); P0 | experimental |
-| [Coupling & constraints](https://fhg-iisb.github.io/jNO/fem/geometry/) | periodic and Bloch ties, mortar ties between non-matching meshes, contact, moving meshes (ALE) | beta |
-| [Adaptivity](https://fhg-iisb.github.io/jNO/fem/geometry/) | h (anisotropic remeshing), r and p adaptivity | beta |
-| [FDM](https://fhg-iisb.github.io/jNO/fdm/) | strong form on structured and unstructured grids, 2-D and 3-D, geometric multigrid | stable |
-| [FVM](https://fhg-iisb.github.io/jNO/fvm/) | the fdm constraint list by finite volumes, cell- or vertex-centred, 1-D to 3-D; Rusanov, HLL and Roe fluxes with limiters; systems of conservation laws; incompressible flow (Rhie-Chow, SIMPLE, PISO) | beta |
-| [RCWA](https://fhg-iisb.github.io/jNO/rcwa/) | vector Maxwell, anisotropic media, diffraction orders, Jones readout | stable |
-| [PEEC](https://fhg-iisb.github.io/jNO/peec/) | partial-element equivalent circuits: inductance and resistance of conductor layouts, DC to MHz | beta |
-| [Solvers](https://fhg-iisb.github.io/jNO/solvers/) | sparse LU (SuperLU, PARDISO, cuDSS), Krylov, AMG, AMS, Schwarz with coarse spaces (GenEO); Newton; eigenproblems (LOBPCG, shift-invert, Arnoldi) | stable |
-| [Time integration](https://fhg-iisb.github.io/jNO/solvers/) | θ-method, BDF2, SDIRK, Rosenbrock, exponential, explicit SSP Runge-Kutta, IMEX Runge-Kutta, adaptive steps | stable |
-| [Inverse & design](https://fhg-iisb.github.io/jNO/inverse-problems/) | gradients through any solve: coefficients, fields, geometry, topology optimisation (MMA) | stable |
-| [Geometry](https://fhg-iisb.github.io/jNO/Domain-and-Geometry/) | CSG via gmsh-OCC, multi-material regions, signed distance, mesh import | stable |
-| [Domain decomposition](https://fhg-iisb.github.io/jNO/domain-decomposition/) | FEM, FDM and PINN subdomains in one problem | beta |
-| [Coupling](https://fhg-iisb.github.io/jNO/coupling/) | FEM, FDM and FVM problems on their own meshes through interface conditions (values, fluxes, loads), steady or window by window, axisymmetric, differentiable (train parameters through it); IMEX for stiff local sources | beta |
-| [PINNs](https://fhg-iisb.github.io/jNO/tutorials/01-basics/laplace-1d/) | forward, variational (VPINN, Deep Ritz), stochastic PDEs, adaptive resampling | stable |
-| [Operator learning](https://fhg-iisb.github.io/jNO/tutorials/11-operator-learning/) | FNO, DeepONet, U-Net, transformers via [foundax](https://github.com/FhG-IISB/foundax); physics or data losses | stable |
-| [Bayesian](https://fhg-iisb.github.io/jNO/training/bayesian/) | NUTS, HMC, MALA, SGLD, VI per parameter | stable |
-| [Training tools](https://fhg-iisb.github.io/jNO/model-controls/lora/) | LoRA and PEFT, explainability, data and model parallelism, W&B, checkpointing, IREE export | stable |
+| [FEM](https://fhg-iisb.github.io/jNO/methods/fem/) | Lagrange P1–Pk on triangles and tets (quads and hexes in beta); scalar, vector, matrix and constant unknowns; complex fields; steady, transient, 2nd order in time | stable |
+| [Elements](https://fhg-iisb.github.io/jNO/methods/fem/elements/) | Nédélec (N1E, N2E) and Raviart–Thomas of any degree; Hermite, Argyris, Morley (C¹ plates); P0 | experimental |
+| [Coupling & constraints](https://fhg-iisb.github.io/jNO/methods/fem/geometry/) | periodic and Bloch ties, mortar ties between non-matching meshes, contact, moving meshes (ALE) | beta |
+| [Adaptivity](https://fhg-iisb.github.io/jNO/methods/fem/geometry/) | h (anisotropic remeshing), r and p adaptivity | beta |
+| [FDM](https://fhg-iisb.github.io/jNO/methods/fdm/) | strong form on structured and unstructured grids, 2-D and 3-D, geometric multigrid | stable |
+| [FVM](https://fhg-iisb.github.io/jNO/methods/fvm/) | the fdm constraint list by finite volumes, cell- or vertex-centred, 1-D to 3-D; Rusanov, HLL and Roe fluxes with limiters; systems of conservation laws; incompressible flow (Rhie-Chow, SIMPLE, PISO) | beta |
+| [RCWA](https://fhg-iisb.github.io/jNO/methods/rcwa/) | vector Maxwell, anisotropic media, diffraction orders, Jones readout | stable |
+| [PEEC](https://fhg-iisb.github.io/jNO/methods/peec/) | partial-element equivalent circuits: inductance and resistance of conductor layouts, DC to MHz | beta |
+| [Solvers](https://fhg-iisb.github.io/jNO/methods/solvers/) | sparse LU (SuperLU, PARDISO, cuDSS), Krylov, AMG, AMS, Schwarz with coarse spaces (GenEO); Newton; eigenproblems (LOBPCG, shift-invert, Arnoldi) | stable |
+| [Time integration](https://fhg-iisb.github.io/jNO/methods/solvers/) | θ-method, BDF2, SDIRK, Rosenbrock, exponential, explicit SSP Runge-Kutta, IMEX Runge-Kutta, adaptive steps | stable |
+| [Inverse & design](https://fhg-iisb.github.io/jNO/methods/inverse-problems/) | gradients through any solve: coefficients, fields, geometry, topology optimisation (MMA) | stable |
+| [Geometry](https://fhg-iisb.github.io/jNO/guide/domain-and-geometry/) | CSG via gmsh-OCC, multi-material regions, signed distance, mesh import | stable |
+| [Domain decomposition](https://fhg-iisb.github.io/jNO/methods/domain-decomposition/) | FEM, FDM and PINN subdomains in one problem | beta |
+| [Coupling](https://fhg-iisb.github.io/jNO/methods/coupling/) | FEM, FDM and FVM problems on their own meshes through interface conditions (values, fluxes, loads), steady or window by window, axisymmetric, differentiable (train parameters through it); IMEX for stiff local sources | beta |
+| [PINNs](https://fhg-iisb.github.io/jNO/tutorials/first-steps/laplace-1d/) | forward, variational (VPINN, Deep Ritz), stochastic PDEs, adaptive resampling | stable |
+| [Operator learning](https://fhg-iisb.github.io/jNO/tutorials/learning/operator-learning/) | FNO, DeepONet, U-Net, transformers via [foundax](https://github.com/FhG-IISB/foundax); physics or data losses | stable |
+| [Bayesian](https://fhg-iisb.github.io/jNO/ml/bayesian/) | NUTS, HMC, MALA, SGLD, VI per parameter | stable |
+| [Training tools](https://fhg-iisb.github.io/jNO/ml/lora/) | LoRA and PEFT, explainability, data and model parallelism, W&B, checkpointing, IREE export | stable |
 
 </details>
 
-More than 40 worked [tutorials](https://fhg-iisb.github.io/jNO/#tutorials) cover flow (up to
+More than 40 worked [tutorials](https://fhg-iisb.github.io/jNO/tutorials/) cover flow (up to
 vortex shedding and LES), fracture, elastodynamics, melt pools, droplets, Maxwell, inverse and
 Bayesian problems and operator learning.
 
