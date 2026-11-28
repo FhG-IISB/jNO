@@ -277,6 +277,7 @@ nav:
       - "Laser melt pool": tutorials/multiphysics/melt-pool-laser.md
       - "Rocket nozzle wall (FVM + FEM)": tutorials/multiphysics/rocket-nozzle-wall.md
       - "Hot gas in a thick-walled vessel": tutorials/multiphysics/hot-gas-vessel.md
+      - "Bimetallic strip (thermo-elasticity)": tutorials/multiphysics/bimetallic-strip.md
     - Inverse problems and design:
       - "Inverse parameter (PINN)": tutorials/inverse-design/inverse-parameter.md
       - "Inverse source (FDM)": tutorials/inverse-design/inverse-source-fdm.md

@@ -13,9 +13,9 @@ import jno
 
 jax.config.update("jax_enable_x64", True)
 run = jno.setup(__file__)
-RHO, ETA, SIGMA = 1.0, 0.01, 10.0  # density, viscosity, surface tension
-R, GAP, H = 0.20, 0.02, 0.04  # two drops of radius R, rims GAP apart, element size H
-DT, N_STEPS = 1e-4, 300  # the capillary limit is tighter than sqrt(rho h^3 / 2 pi sigma) suggests
+RHO, ETA, SIGMA = 1.0, 1.0, 10.0  # density, viscosity, surface tension: Ohnesorge number 0.7, so the merged drop settles
+R, GAP, H = 0.20, 0.02, 0.022  # two drops of radius R, rims GAP apart, element size H
+DT, N_STEPS = 5e-4, 300  # 5.3 capillary times; the step the mesh survives is set by h^(3/2), not by the usual estimate
 C_I, TAU_SCALE = 36.0, 1e-4  # SUPG/PSPG constants; the scale only keeps this example's recorded output
 T_CAP = np.sqrt(RHO * R**3 / SIGMA)  # capillary time
 
@@ -105,7 +105,7 @@ def perimeter(k):
 
 last = len(traj.states) - 1
 print(f"{len(mesh(0)[0])} nodes, {fem.dofs} dofs, {N_STEPS} steps = {N_STEPS * DT / T_CAP:.2f} capillary times")
-for k in (0, last // 4, last // 2, last):
+for k in (0, last // 4, last // 2, 3 * last // 4, last):
     area, width, height, neck = shape_of(k)
     print(
         f"  t = {float(traj.times[k]) / T_CAP:4.2f} t_cap: {bodies(k)} body(ies), area {area:.5f}, width {width:.4f}, height {height:.4f}, neck {neck:.4f}"
@@ -118,6 +118,7 @@ print(
 print(f"perimeter {per[0]:.4f} -> {per[-1]:.4f}; worst one-step change {100 * np.max(per[1:] / per[:-1] - 1):+.2f} %")
 assert bodies(0) == 2 and bodies(last) == 1  # two meshes became one
 assert shape_of(last)[3] > 0.5 * shape_of(last)[2]  # the neck opened
+assert abs(shape_of(last)[1] / shape_of(last)[2] - 1) < 0.05  # and the merged drop is round
 # merging adds the liquid that fills the initial gap; what the scheme owes is conservation once it has settled
 assert abs(area1 / area0 - 1) < 0.05 and abs(area1 / merged - 1) < 0.01
 assert all(loops(k) == bodies(k) and np.isfinite(np.asarray(traj.states[k])).all() for k in range(last + 1))  # no holes

@@ -39,8 +39,14 @@ def draw(ax, k, *, bar=True, scale=0.2):
         fs.scale_L(ax, scale)
 
 
+def bridge(k):  # phi at the node nearest the midpoint between the drops
+    tri, val = frame(k)
+    return val[np.argmin(np.hypot(tri.x - 0.5, tri.y - 0.5))]
+
+
+touch = next(k for k in range(len(t)) if bridge(k) > 0.0)  # the card shows the first frame with a bridge
 fig, ax = fs.card_axes()
-draw(ax, len(t) // 5, bar=False, scale=False)
+draw(ax, touch + 4, bar=False, scale=False)
 c = 0.5 * (WIN[0] + WIN[1])
 ax.set_xlim(c - 0.3 * 16 / 9, c + 0.3 * 16 / 9)
 ax.set_ylim(0.2, 0.8)
@@ -50,7 +56,10 @@ fs.save_card(fig, out / "droplet_merge_chns_2d_card.png")
 if make_gif:
     gif = fs.Gif(fps=20, dpi=100)
     fig, ax = plt.subplots(figsize=SIZE)
-    for k in range(len(t)):
+    keep = [
+        k for k in range(len(t)) if t[k] < 0.4 or k % 2 == 0 or k == len(t) - 1
+    ]  # every step through the merger, then every second
+    for k in keep:
         ax.clear()
         for a in fig.axes[1:]:
             a.remove()

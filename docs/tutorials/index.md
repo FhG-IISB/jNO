@@ -269,6 +269,12 @@ differences, finite volumes and a PINN, plus one problem each for RCWA and PEEC.
 
     A gas cooling into a thick wall through three interface conditions.
 
+-   ![](multiphysics/bimetallic_strip_card.png)
+
+    **[Bimetallic strip](multiphysics/bimetallic-strip.md)** · FEM
+
+    Two bonded metals expand unequally: a heated strip curls, its tip within 0.6 % of Timoshenko.
+
 </div>
 
 ## Inverse problems and design

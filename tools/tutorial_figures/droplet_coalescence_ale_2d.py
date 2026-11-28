@@ -20,11 +20,11 @@ fs.apply()
 npt, nce = data["n_points"], data["n_cells"]
 po, co = np.concatenate([[0], np.cumsum(npt)]), np.concatenate([[0], np.cumsum(nce)])
 pts, cells, t = data["points"], data["cells"], data["t"]
-TEAL, TEAL_DARK, FILL = "#0D9488", "#0A5E56", ListedColormap(["#8FD3CB"])
-XL, YL = (-0.5, 0.5), (-0.3, 0.3)
+TEAL, TEAL_DARK, FILL = "#0D9488", "#2F8F86", ListedColormap(["#8FD3CB"])
+XL, YL = (-0.43, 0.43), (-0.31, 0.31)
 
 
-def draw(ax, k, *, scale=0.2, lw=0.35):
+def draw(ax, k, *, scale=0.2, lw=0.25):
     tri = mtri.Triangulation(pts[po[k] : po[k + 1], 0], pts[po[k] : po[k + 1], 1], cells[co[k] : co[k + 1]])
     ax.tripcolor(tri, facecolors=np.zeros(len(tri.triangles)), cmap=FILL, vmin=0, vmax=1, rasterized=True)
     ax.triplot(tri, color=TEAL_DARK, lw=lw)
@@ -36,7 +36,7 @@ def draw(ax, k, *, scale=0.2, lw=0.35):
         fs.scale_L(ax, scale)
 
 
-mid = len(t) // 2
+mid = int(np.argmax(data["bodies"] == 1)) + 6  # a few frames after the touch: the neck opening
 fig, ax = fs.card_axes()
 draw(ax, mid, scale=False)
 ax.set_xlim(-0.3 * 16 / 9 * 0.9, 0.3 * 16 / 9 * 0.9)
@@ -46,8 +46,11 @@ fs.save_card(fig, out / "droplet_coalescence_ale_2d_card.png")
 
 if make_gif:
     gif = fs.Gif(fps=20, dpi=100)
-    fig, ax = plt.subplots(figsize=(6.4, 3.0))
-    for k in range(len(t)):
+    fig, ax = plt.subplots(figsize=(6.0, 6.0 * (YL[1] - YL[0]) / (XL[1] - XL[0])))
+    keep = [
+        k for k in range(len(t)) if k < 16 or (k < 50 and k % 2 == 0) or k % 3 == 0 or k == len(t) - 1
+    ]  # fewer frames as it slows
+    for k in keep:
         ax.clear()
         draw(ax, k)
         fs.label(ax, rf"t = {t[k]:.2f} $t_\sigma$")

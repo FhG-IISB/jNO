@@ -2,7 +2,7 @@ import os
 from pathlib import Path
 
 # --8<-- [start:code]
-"""Two droplets merge in a Cahn-Hilliard-Navier-Stokes model, on a mesh that follows the interface."""
+"""Two separate droplets collide and merge in a Cahn-Hilliard-Navier-Stokes model, on a mesh that follows the interface."""
 
 import jax
 import numpy as np
@@ -11,16 +11,17 @@ import jno
 
 jax.config.update("jax_enable_x64", True)
 run = jno.setup(__file__)
-SIGMA, ETA, RHO = 1.0, 0.1, 1.0  # surface tension, viscosity, density
-EPS, MOBILITY = 0.04, 1e-2  # interface width, Cahn-Hilliard mobility
+SIGMA, ETA, RHO = 1.0, 0.04, 1.0  # surface tension, viscosity, density
+EPS, MOBILITY = 0.03, 1e-2  # interface width, Cahn-Hilliard mobility
 LAM = 3.0 * SIGMA * EPS / (2.0 * np.sqrt(2.0))  # sigma = (2 sqrt 2 / 3) lam / eps
-R, CX1, CX2, CY = 0.18, 0.28, 0.72, 0.5  # two drops whose rims are 0.08 (~1.4 interface widths) apart
-T_END, N_STEPS = 0.6, 72
+R, CX1, CX2, CY = 0.15, 0.27, 0.73, 0.5  # two drops whose rims are 0.16 (~3 interface widths) apart
+U0 = 1.5  # the drops start moving toward each other at +-U0
+T_END, N_STEPS = 1.2, 150
 
 
 def near_the_rims(x, y, z):  # gmsh calls a size field with three coordinates, in 2-D as well
     rim = min(abs(np.hypot(x - CX1, y - CY) - R), abs(np.hypot(x - CX2, y - CY) - R))
-    return 0.012 + 0.05 * min(1.0, rim / 0.12)  # fine at the interfaces, coarse in the bulk
+    return 0.008 + 0.05 * min(1.0, rim / 0.12)  # fine at the interfaces, coarse in the bulk
 
 
 d = jno.shape.rect(0, 0, 1, 1, size=near_the_rims).domain(time=(0.0, T_END, N_STEPS + 1))
@@ -46,6 +47,7 @@ cahn_hilliard = (  # phi_t + u.grad phi = div(M grad mu), weakly
 )
 chemical_potential = mu * chi - LAM * (phi**3 - phi) / EPS**2 * chi - LAM * dot(grad(phi), grad(chi))
 drop = lambda cx: jno.np.tanh((R - jno.np.sqrt((ci[0] - cx) ** 2 + (ci[1] - CY) ** 2)) / (np.sqrt(2.0) * EPS))
+approach = (drop(CX1) - drop(CX2)) / 2.0  # +1 in the left drop, -1 in the right one: they move toward each other
 
 fem = jno.fem(
     [
@@ -55,15 +57,16 @@ fem = jno.fem(
         chemical_potential,
         u(*b) - (0.0, 0.0),  # no-slip walls
         p.pin(),  # the pressure is defined up to a constant
-        u(*ci) - (0.0, 0.0),  # start at rest
-        phi(*ci) - (drop(CX1) + drop(CX2) + 1.0),  # two drops
+        u(*ci)[0] - U0 * approach,  # the drops are thrown toward each other (a vector condition with a field-valued
+        u(*ci)[1] - 0.0,  # component stays two terms: git-bug e3af287)
+        phi(*ci) - (drop(CX1) + drop(CX2) + 1.0),  # two separate drops
     ]
 )
 print(f"CHNS droplet merger: {fem.dofs} DOFs on {len(np.asarray(d.mesh.points))} vertices")
 
 phi_now = phi.bind(x=x, y=y)
 traj = fem.solve(
-    adapt=jno.solve.remesh(criterion=1.0 - phi_now * phi_now, every=6, max_dofs=fem.dofs),  # follow the interface
+    adapt=jno.solve.remesh(criterion=1.0 - phi_now * phi_now, every=12, max_dofs=fem.dofs),  # follow the interface
     nonlinear=jno.solve.newton(direct=True),  # a sparse-direct Newton per step: the saddle needs it
 )
 ic = fem.block_index(phi)

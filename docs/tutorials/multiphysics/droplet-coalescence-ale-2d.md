@@ -3,7 +3,7 @@
 <span class="tutorial-tag">FEM</span> [:material-download: `droplet_coalescence_ale_2d.py`](droplet_coalescence_ale_2d.py){ .tutorial-download download="droplet_coalescence_ale_2d.py" }
 
 Two drops sit in a void, their rims 0.02 apart. Surface tension pulls them together; they touch, fuse, and
-the merged drop begins to round itself. The [Cahn–Hilliard tutorial](droplet-merge-chns-2d.md) does the same
+the merged drop rounds itself, rings and settles into one circle. The [Cahn–Hilliard tutorial](droplet-merge-chns-2d.md) does the same
 physics the *capturing* way — the interface is a field, so topology costs nothing. This is the other route:
 the liquid **is** the mesh, its surface is a real boundary, and the topology changes because the mesh is
 re-triangulated on its own moving nodes.
@@ -15,9 +15,9 @@ $$\mathbf T\mathbf n=-\sigma H\mathbf n \quad\text{on the whole surface},\qquad 
 with $\mathbf w$ the **mesh** velocity and $\mathbf D$ the symmetric gradient. There is no Dirichlet condition
 anywhere and no pressure pin: the traction sets the pressure level by itself.
 
-![Two drops merging: the liquid (teal) on its own mesh (dark lines) at each step, from two drops 0.02 apart, through the touch and the opening neck, to a single rounded drop at 1.06 capillary times.](droplet_coalescence_ale_2d.gif)
+![Two drops merging: the liquid (teal) on its own mesh (thin lines) at each step, from two drops 0.02 apart, through the bridge and the opening neck, the dumbbell stretching and then bulging sideways to upright, to a single round drop at 5.3 capillary times.](droplet_coalescence_ale_2d.gif)
 
-*The computed mesh each step ran on, one frame per three steps; the liquid is the mesh, and the surface is its boundary. The neck opens from 0.08 to 0.51 across the run.*
+*The computed mesh each step ran on (every frame through the first 16 saved steps, then every second and third); the liquid is the mesh, and the surface is its boundary. The bridge forms in the first three steps and the neck opens from 0.09 to 0.57 across the run.*
 
 ## The surface is a term, and so is its motion
 
@@ -40,7 +40,7 @@ fem = jno.fem(
 )
 ```
 
-(The fields come from `d.fem_symbols(..., order=1)` rather than `d.unknown`, because `.freeze()` is not on `d.unknown` fields yet.) `xs.d(ts) - us[0]` moves the mesh, and inside the weak form `xi.d(ti)` **is** $\mathbf w$, so the convective
+(The fields come from `d.fem_symbols(..., order=1)` rather than `d.unknown`, because `.freeze()` is not on `d.unknown` fields yet: git-bug 0c07399.) `xs.d(ts) - us[0]` moves the mesh, and inside the weak form `xi.d(ti)` **is** $\mathbf w$, so the convective
 velocity is $\mathbf u-\mathbf w$ — the ALE form. The nodal values ride with their vertices; nothing is
 projected between meshes.
 
@@ -61,37 +61,40 @@ become one.
 Re-triangulating is not enough on its own, though, and the reason is worth knowing: Delaunay already
 maximises the smallest angle **for the points it is given**, so it cannot repair a bad point *distribution*.
 A body that stretches thins its nodes; one that merges inherits whatever spacing the two surfaces happened
-to have. Left alone, this run degraded from a 41.5° smallest angle to 8.3°, with the largest cell 57× the
-smallest and the slivers lined up along the plane where the drops joined. So nodes are inserted and dropped
-as well — an edge longer than $1.5h$ gains its midpoint (on a boundary edge that midpoint lies *on* the
+to have. Left alone, a run degrades: the cells get slivers lined up along the plane where the drops joined. So nodes
+are inserted and dropped as well — an edge longer than $1.5h$ gains its midpoint (on a boundary edge that midpoint lies *on* the
 edge, so the liquid area is untouched), and an interior node crowding within $0.55h$ of another is removed,
-never a boundary node. With that, the smallest angle stays above **18.6°** for the whole run and no cell
-ends below 20°, for 8 % more nodes.
+never a boundary node. With that, the mesh stays usable over 300 steps: the smallest angle in any saved frame is **7.2°** (8.1° at the
+end) and the largest cell is 11× the smallest, for 18 % more nodes (701 to 828).
 
 When the node set is unchanged the P1 state carries across **by identity**; when nodes are inserted or
 dropped it is interpolated from the old mesh, the same transfer a remesh uses.
 
 ## What it produces
 
-300 steps — 1.06 capillary times $t_\sigma=\sqrt{\rho R^3/\sigma}$ — in about 9 minutes on a CPU, with **151
-reconnections** and the mesh growing from 246 to 283 nodes (849 DOFs at the end).
+300 steps of $5\times10^{-4}$ — 5.30 capillary times $t_\sigma=\sqrt{\rho R^3/\sigma}$ — in about **10 minutes** on a CPU
+(a loaded one), with **183 reconnections** and the mesh growing from 701 to 828 nodes (2,484 DOFs at the end).
+That is a mesh of $h=0.022$, against $0.04$ before, and a run five times longer.
 
 | $t/t_\sigma$ | bodies | area | width | height | neck | nodes |
 |---|---|---|---|---|---|---|
-| 0.00 | **2** | 0.24972 | 0.820 | 0.400 | 0.078 | 246 |
-| 0.27 | **1** | 0.25954 | 0.817 | 0.392 | 0.304 | 254 |
-| 0.53 | 1 | 0.25936 | 0.807 | 0.389 | 0.389 | 258 |
-| 1.06 | 1 | 0.25908 | 0.783 | 0.510 | 0.510 | 283 |
+| 0.00 | **2** | 0.25084 | 0.820 | 0.399 | 0.086 | 701 |
+| 0.27 | **1** | 0.25538 | 0.818 | 0.395 | 0.198 | 711 |
+| 1.06 | 1 | 0.25523 | 0.759 | 0.390 | 0.357 | 748 |
+| 2.65 | 1 | 0.25508 | 0.586 | 0.554 | 0.554 | 814 |
+| 5.30 | 1 | 0.25508 | 0.567 | 0.573 | 0.573 | 828 |
 
-The neck opens from 0.078 to 0.510 — as tall as the drop itself — and the free surface shrinks from 2.509
-to 1.954, which is what surface tension is for. The surface never lengthens by more than **0.01 %** in a
-single step, so nothing is being bitten out of it.
+The neck opens from 0.086 to 0.573 — as tall as the drop itself. The merged drop is stretched sideways
+(width 0.82 against a height of 0.40), swings past round to upright (0.586 against 0.554 at 2.65 $t_\sigma$, and
+0.560 against 0.580 at 3.7) and is round to within 1 % at the end: 0.567 across against 0.573 up, for the circle of
+the same area, 0.570. The free surface shrinks from 2.512 to 1.791, which is what surface tension is for, and
+never lengthens by more than **0.00 %** in a single step, so nothing is being bitten out of it.
 
 Area is **two** statements, and conflating them would flatter the scheme. Merging *adds* liquid: the bridge
-fills the 0.02 gap the drops left between them, +3.75 % here and nearly all of it in the first few steps.
-That is the contact model, not an error in the solver. What the solver owes is conservation once the
-topology has settled, and there it holds to **−0.18 %** from just after the merge to the end, across 151
-re-triangulations that each rebuild the problem.
+fills the 0.02 gap the drops left between them, +1.83 % here, all of it in the first three steps. That is the
+contact model, not an error in the solver. What the solver owes is conservation once the topology has settled,
+and there it holds to **−0.13 %** from just after the merge to the end, across 183 re-triangulations that each
+rebuild the problem.
 
 !!! danger "Three things that are silently wrong if you get them wrong"
     **The viscous term must be $2\eta\,\mathbf D(\mathbf u)\!:\!\mathbf D(\mathbf v)$.** The
@@ -99,31 +102,32 @@ re-triangulations that each rebuild the problem.
     stabilised-flow and Cahn–Hilliard tutorials use — makes the natural condition a *pseudo-traction*. A
     rigidly rotating drop then loses its spin: $\omega$ decays from 2.0 to 1.17 in 0.1 time units.
 
-    **The SUPG/PSPG $\tau$ must be scaled for this regime.** A capillary drop is nearly inviscid and nearly
-    stagnant, the opposite of advection-dominated flow. With the unscaled recipe a drop does not oscillate at
-    all — the fitted frequency collapses from Lamb's 63.9 to 0.23 — while a spurious $n=4$ mode grows
-    sevenfold. Scaling $\tau$ by $10^{-4}$ recovers the physics.
+    **The SUPG/PSPG $\tau$ must be scaled for this regime.** A capillary drop is nearly stagnant, the opposite of
+    advection-dominated flow, and in the oscillation tests ($\eta=0.01$) nearly inviscid. With the unscaled recipe a
+    drop does not oscillate at all — the fitted frequency collapses from Lamb's 63.9 to 0.23 — while a spurious
+    $n=4$ mode grows sevenfold. Scaling $\tau$ by $10^{-4}$ recovers the physics.
 
     **Reconnection must run every step.** At `every=2` the mesh tangles (after 352 s at $h=0.05$, 224 s at
-    $h=0.04$): the neck opens faster than the triangulation is refreshed.
+    $h=0.04$, measured at the earlier, low viscosity): the neck opens faster than the triangulation is refreshed.
 
 ## What this model is not
 
-- **One capillary time, not full relaxation.** The merged drop is still a rounded dumbbell at
-  $1.06\,t_\sigma$ (width 0.783 against the final circle's 0.566). Relaxing all the way takes about
-  $5\,t_\sigma$ — roughly an hour here, because each reconnection re-assembles the problem
-  (~2 s/step at 246 nodes). Cells are compile-time constants in the assembler; making this cheap needs
-  connectivity as a runtime, padded argument.
-- **The time step is tighter than the usual estimate.** $\sqrt{\rho h^3/2\pi\sigma}$ suggests $8\times10^{-4}$
-  at $h=0.03$; $5\times10^{-4}$ already tangles, and $2\times10^{-4}$ tangles at $h=0.05$ even reconnecting
-  every step. This run uses $10^{-4}$.
+- **A viscous drop, so that it settles.** The viscosity is $\eta=1$ (Ohnesorge number $\eta/\sqrt{\rho\sigma R}=0.7$):
+  the earlier run used 0.01, where the merged drop rings for tens of capillary times and had not relaxed
+  after one. Here the oscillation of the second shape mode is damped within about four. The physics of the
+  drop (Lamb's frequency, the viscous decay) is pinned by the tests at the low viscosity; this run changes the
+  regime, not the method.
+- **The safe time step depends on the viscosity.** The estimate $\sqrt{\rho h^3/2\pi\sigma}$ gives $4\times10^{-4}$
+  at $h=0.022$ and this run uses $5\times10^{-4}$. At the earlier $\eta=0.01$ the estimate was not safe:
+  $10^{-4}$ at $h=0.04$ (estimate $10^{-3}$), and $5\times10^{-4}$ tangled at $h=0.03$. In trial runs at
+  $\eta=0.5$, $8\times10^{-4}$ held at $h=0.028$ and agreed with $4\times10^{-4}$ in the shape to 0.1 %.
 - **Merging is a mesh-length contact model.** Bodies join when their gap is comparable to the element size
   ($\approx 2\alpha h$), not by resolving film drainage. A larger $\alpha$ merges earlier and adds area
-  through wider bridges: at $1.06\,t_\sigma$ the liquid has grown +3.3 % at $\alpha=1.2$, +3.6 % at 1.6 and
+  through wider bridges: at $1.06\,t_\sigma$, in the earlier setup ($h=0.04$, $\eta=0.01$), the liquid had grown +3.3 % at $\alpha=1.2$, +3.6 % at 1.6 and
   +6.4 % at 2.2 — most of it the bridge that fills the initial 0.02 gap.
 - **Two mechanisms keep the filter steady, and both are needed.** Re-deciding every cell each step makes a
   triangle sitting near $\alpha h$ drop out and return, so the surface loses and regains wedges: with one
-  threshold and no node management, the worst one-step change in surface length was **+25 %**. Holding an
+  threshold and no node management, the worst one-step change in surface length was **+25 %** (at $h=0.04$). Holding an
   existing cell to a wider threshold (hysteresis) brought that to +13 % over 2 steps of 300; adding node
   insertion and removal brought it to **+0.00 %**, because the edges that sat near the threshold are the
   over-long ones that now get split.
