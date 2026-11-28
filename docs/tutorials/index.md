@@ -275,6 +275,18 @@ differences, finite volumes and a PINN, plus one problem each for RCWA and PEEC.
 
     Two bonded metals expand unequally: a heated strip curls, its tip within 0.6 % of Timoshenko.
 
+-   ![](multiphysics/conjugate_heat_sink_card.png)
+
+    **[Conjugate heat sink](multiphysics/conjugate-heat-sink.md)** · FEM
+
+    Air past a heated finned sink: Navier–Stokes in the air, conduction in the metal, one temperature.
+
+-   ![](multiphysics/joule_fuse_card.png)
+
+    **[Joule-heated fuse](multiphysics/joule-fuse.md)** · FEM
+
+    A copper strip heats itself with its own current until the neck melts.
+
 </div>
 
 ## Inverse problems and design

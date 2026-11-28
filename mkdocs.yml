@@ -278,6 +278,8 @@ nav:
       - "Rocket nozzle wall (FVM + FEM)": tutorials/multiphysics/rocket-nozzle-wall.md
       - "Hot gas in a thick-walled vessel": tutorials/multiphysics/hot-gas-vessel.md
       - "Bimetallic strip (thermo-elasticity)": tutorials/multiphysics/bimetallic-strip.md
+      - "Conjugate heat sink (flow + conduction)": tutorials/multiphysics/conjugate-heat-sink.md
+      - "Joule-heated fuse (electro-thermal)": tutorials/multiphysics/joule-fuse.md
     - Inverse problems and design:
       - "Inverse parameter (PINN)": tutorials/inverse-design/inverse-parameter.md
       - "Inverse source (FDM)": tutorials/inverse-design/inverse-source-fdm.md
