@@ -320,6 +320,7 @@ nav:
       - "Soft p-enrichment": tutorials/meshes-solvers/soft-enrichment-l-shape.md
       - "Coarse spaces for Schwarz": tutorials/meshes-solvers/coarse-spaces-layered-elasticity.md
       - "Chladni figures (Argyris element)": tutorials/meshes-solvers/chladni-plate-argyris.md
+      - "Swift–Hohenberg patterns (spectral)": tutorials/meshes-solvers/swift-hohenberg-spectral.md
   - User guide:
     - Domain and geometry: guide/domain-and-geometry.md
     - Operations: guide/operations.md

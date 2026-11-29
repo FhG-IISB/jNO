@@ -523,4 +523,10 @@ differences, finite volumes and a PINN, plus one problem each for RCWA and PEEC.
 
     The modes of a free square plate on the C¹ Argyris element, nodal lines drawn as sand; exact against the supported plate.
 
+-   ![](meshes-solvers/swift_hohenberg_spectral_card.png)
+
+    **[Swift–Hohenberg patterns](meshes-solvers/swift-hohenberg-spectral.md)** · spectral
+
+    Noise erupts into fingerprint stripes whose ±½ defects glide and annihilate in pairs; the energy only falls.
+
 </div>
