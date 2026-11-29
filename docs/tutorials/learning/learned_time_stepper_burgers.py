@@ -27,7 +27,7 @@ N_TRAIN, N_TEST, EPOCHS, KEY = 256, 32, 6000, jax.random.PRNGKey(0)
 ts = np.arange(0.0, T + DT / 2, DT)  # the snapshots: 161 states per trajectory
 
 # 1. Data: one jno.spectral solve per random initial state, snapshots every DT.
-d = jno.domain.line((0.0, L), mesh_size=L / N, time=(0.0, T, STEPS + 1))
+d = jno.Path(0.0, 0.0).line_to(L, 0.0).curve(size=L / N).domain(time=(0.0, T, STEPS + 1))
 U = d.unknown(space=("fourier",), order=(N,), name="u")
 x, t = d.variable("interior", split=True)
 x0, _ = d.variable("initial", split=True)

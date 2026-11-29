@@ -138,3 +138,43 @@ def test_one_d_line_domain():
     assert U.basis.box == ((0.0, 2.0),)
     xl, _ = d.variable("left")
     assert d.context[xl.tag].shape == (1, 1, 1)
+
+
+def _heat_1d(d, n=32):
+    """u_t = u_xx on a periodic line from sin(x) + 0.3 cos(3x), marched with ETDRK4."""
+    U = d.unknown(space=("fourier",), order=(n,), name="u")
+    x, t = d.variable("interior", split=True)
+    x0, _ = d.variable("initial", split=True)
+    (xl, _), (xr, _) = d.variable("left", split=True), d.variable("right", split=True)
+    nodes = np.asarray(U.basis.nodes)[:, 0]
+    u0 = np.sin(nodes) + 0.3 * np.cos(3 * nodes)
+    u = U.bind(x=x, t=t)
+    sol = jno.spectral([u.t - u.xx, U(x0) - jax.numpy.asarray(u0.reshape(-1, 1)), U(xl) - U(xr)]).solve(
+        time=jno.solve.etdrk4()
+    )
+    return U, nodes, np.asarray(sol)
+
+
+def test_a_straight_path_curve_is_a_one_d_box():
+    """`jno.Path(...).line_to(...).curve(...)` along x is the 1-D box `jno.domain.line` is, without meshing it."""
+    L = 2 * np.pi
+    d = jno.Path(0.0, 0.0).line_to(L, 0.0).curve(size=L / 16).domain(time=(0.0, 0.5, 6))
+    U, nodes, sol = _heat_1d(d)
+    assert U.basis.box == ((0.0, L),)
+    exact = np.exp(-0.5) * np.sin(nodes) + 0.3 * np.exp(-4.5) * np.cos(3 * nodes)
+    np.testing.assert_allclose(sol.reshape(sol.shape[0], -1)[-1], exact, atol=1e-10)
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        lambda: jno.Path(0.0, 0.0).line_to(1.0, 1.0),  # straight, but not along x
+        lambda: jno.Path(0.0, 0.0).line_to(1.0, 0.0).line_to(0.5, 0.0),  # turns back on itself
+        lambda: jno.Path(0.0, 0.0).line_to(1.0, 0.0).line_to(1.0, 1.0),  # bent
+    ],
+    ids=["oblique", "backtracks", "bent"],
+)
+def test_a_curve_that_is_not_an_x_interval_is_refused(path):
+    d = path().curve(size=0.1).domain()
+    with pytest.raises(NotImplementedError, match="straight"):
+        d.unknown(space=("fourier",), order=(8,))

@@ -42,9 +42,28 @@ def is_spectral_space(space) -> bool:
     return bool(names) and all(isinstance(s, str) and _split_rule(s)[0] in ("spectral",) + FAMILIES for s in names)
 
 
+def _curve_interval(curve):
+    """``(a, b)`` of a curve that is one straight interval of the x axis: line segments only, ``y`` and ``z``
+    constant, ``x`` moving one way. Anything else has no tensor-product basis and is refused."""
+    pts = [tuple(curve.start)] + [tuple(end) for kind, end, *_ in curve.segments if kind == "line"]
+    bad = len(pts) != len(curve.segments) + 1
+    if not bad:
+        xs = np.array([p[0] for p in pts], dtype=float)
+        rest = np.array([p[1:] for p in pts], dtype=float)
+        steps = np.diff(xs)
+        bad = bool(np.ptp(rest, axis=0).max(initial=0.0) > 0.0 or not (np.all(steps > 0) or np.all(steps < 0)))
+    if bad:
+        raise NotImplementedError(
+            "domain.unknown(space='spectral'): a 1-D spectral space lives on a straight interval of the x axis, "
+            "jno.Path(x0, y).line_to(x1, y).curve(...); this curve bends, turns back or runs off the x axis."
+        )
+    return (float(xs.min()), float(xs.max()))
+
+
 def spectral_box(domain):
-    """``((a0, b0), ...)`` of a box domain: an axis-aligned ``rect``/``box`` plan, or a 1-D line mesh."""
-    from ..geometry.primitives import Box, Rect
+    """``((a0, b0), ...)`` of a box domain: an axis-aligned ``rect``/``box`` plan, a straight curve along x, or a
+    1-D line mesh."""
+    from ..geometry.primitives import Box, Curve, Rect
 
     plan = domain.__dict__.get("_lazy_plan") or domain.__dict__.get("_shape_plan")
     node = getattr(plan, "_node", None)
@@ -53,6 +72,8 @@ def spectral_box(domain):
         return ((prim.x0, prim.x1), (prim.y0, prim.y1))
     if isinstance(prim, Box):
         return ((prim.x0, prim.x1), (prim.y0, prim.y1), (prim.z0, prim.z1))
+    if isinstance(prim, Curve):
+        return (_curve_interval(prim),)
     if int(getattr(domain, "dimension", 0)) == 1 and domain.__dict__.get("_mesh") is not None:
         x = np.asarray(domain.mesh.points)[:, 0]
         return ((float(x.min()), float(x.max())),)

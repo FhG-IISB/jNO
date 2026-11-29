@@ -66,7 +66,7 @@ On 32 held-out states:
 | | |
 |---|---|
 | one step, rel. $L^2$ error | 8.2e-4 (median) |
-| rollout, median over states | 0.025 at $t=1$, 0.031 at $t=3$, 0.045 at $t=8$ |
+| rollout, median over states | 0.024 at $t=1$, 0.031 at $t=3$, 0.044 at $t=8$ |
 | conserved mean $\bar u$, largest drift | 1.5e-2 at $t=3$, 4.0e-2 at $t=8$ (solver: 1e-7) |
 
 The error sits on the shock: the rollout's shock is a little off in position or width. Away from it the rollout
