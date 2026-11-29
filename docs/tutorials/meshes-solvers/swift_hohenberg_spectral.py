@@ -31,16 +31,15 @@ x0, y0, _ = d.variable("initial", split=True)
 (xl, yl, _), (xr, yr, _) = d.variable("left", split=True), d.variable("right", split=True)
 (xb, yb, _), (xt, yt, _) = d.variable("bottom", split=True), d.variable("top", split=True)
 
-# Small band-limited random seed (std = 0.02) exciting all orientations around the critical ring |k| = 1.
-rng = np.random.default_rng(42)
-kx = 2 * np.pi * np.fft.fftfreq(N, d=L / N)
-ky = 2 * np.pi * np.fft.rfftfreq(N, d=L / N)
-KX, KY = np.meshgrid(kx, ky, indexing="ij")
-K2 = KX**2 + KY**2
-K = np.sqrt(K2)
-seed_hat = np.where((K > 0) & (K < 2.5), np.exp(1j * rng.uniform(0, 2 * np.pi, K.shape)), 0.0)
-u0 = np.fft.irfft2(seed_hat, s=(N, N))
-u0 = 0.02 * u0 / np.std(u0)
+basis = U.basis  # the Fourier basis: coefficients, wavenumbers, values, integrals
+kx, ky = (np.asarray(basis.wavenumbers(axis)) for axis in (0, 1))
+K2 = kx[:, None] ** 2 + ky[None, :] ** 2  # |k|^2 on the coefficient grid
+
+# Small random seed (std = 0.02): white noise kept only on 0 < |k| < 2.5, all orientations around the critical ring.
+noise = np.random.default_rng(42).normal(size=N * N)
+band = (K2 > 0) & (K2 < 2.5**2)
+u0 = np.real(np.asarray(basis.values(band * np.asarray(basis.coeffs(noise))))).ravel()
+u0 = 0.02 * u0 / u0.std()
 
 # Explicit 4th-order partials fold -(1 + Delta)^2 into ETDRK4's exact linear propagator; dealias=2 pads u^3 to 768^2.
 u = U.bind(x=x, y=y, t=t, scheme=jno.sp(dealias=2))
@@ -58,23 +57,58 @@ uf = np.asarray(
     ).solve(time=jno.solve.etdrk4(), save_ts=ts)
 ).reshape(FRAMES, N, N)
 
-# Lyapunov free energy F[u] = int [ 1/2 ((1 + Delta) u)^2 - (r/2) u^2 + (1/4) u^4 ] dA.
-dA = (L / N) ** 2
-u_hat = np.fft.rfft2(uf, axes=(1, 2))
-one_plus_lap = np.fft.irfft2((1.0 - K2)[None, :, :] * u_hat, s=(N, N), axes=(1, 2))
-F = np.sum(0.5 * one_plus_lap**2 - 0.5 * R_PARAM * uf**2 + 0.25 * uf**4, axis=(1, 2)) * dA
-F_density = F / L**2
+# Lyapunov free energy F[u] = int [ 1/2 ((1 + Delta) u)^2 - (r/2) u^2 + (1/4) u^4 ] dA, through the basis:
+# (1 + Delta) is the factor 1 - |k|^2 on the coefficients, the integral is the basis's own quadrature.
+coeffs = [np.asarray(basis.coeffs(frame.ravel())) for frame in uf]
 
-# Nematic stripe-orientation order parameter Psi_2 = <(u_x + i u_y)^2>_sigma (sigma = 2.0 damps the 2 k_c carrier).
-# Plaquette phase winding of Psi_2 / (2 pi) in {-1, 0, +1} locates +-1/2 disclination cores on the periodic 2-torus.
-KF = np.hypot(*np.meshgrid(kx, kx, indexing="ij"))
-gauss_full = np.exp(-0.5 * (2.0 * KF) ** 2)
+
+def energy(frame, c):
+    one_plus_lap = np.real(np.asarray(basis.values((1.0 - K2) * c))).ravel()
+    u_ = frame.ravel()
+    return float(np.asarray(basis.integrate(0.5 * one_plus_lap**2 - 0.5 * R_PARAM * u_**2 + 0.25 * u_**4)))
+
+
+F = np.array([energy(frame, c) for frame, c in zip(uf, coeffs)])
+F_density = F / L**2
+rms_hist = np.sqrt([float(np.asarray(basis.mean(frame.ravel() ** 2))) for frame in uf])
+amp_rms = float(np.sqrt(2 * R_PARAM / 3))
+i_sat = int(np.argmax(rms_hist > 0.70 * amp_rms))
+
+# Azimuthally averaged power spectrum |c|^2, binned by |k|, at saturation onset and at the end.
+dk = 2 * np.pi / L
+k_bin = np.rint(np.sqrt(K2) / dk).astype(int).ravel()
+p_rad_sat, p_rad_end = (np.bincount(k_bin, weights=np.abs(coeffs[m]).ravel() ** 2) for m in (i_sat, -1))
+k_vals = np.arange(len(p_rad_end)) * dk
+k_peak = float(k_vals[int(np.argmax(p_rad_end))])
+tail_frac = float(np.abs(coeffs[-1])[K2 >= 4.5**2].__pow__(2).sum() / (np.abs(coeffs[-1]) ** 2).sum())
+f_roll = -(R_PARAM**2) / 6
+
+print(
+    f"Swift-Hohenberg {N}^2 (dealias=2), r={R_PARAM}, {STEPS} steps to t={T}: "
+    f"F/L^2 {F_density[0]:.3e}->{F_density[-1]:.4f} (1-D roll {f_roll:.4f}), "
+    f"k_peak={k_peak:.4f}, rms(u)={rms_hist[-1]:.3f} (roll {amp_rms:.3f}), tail(k>=4.5)={tail_frac:.2e}"
+)
+assert np.all(np.diff(F) <= 1e-10), f"Lyapunov energy increased: max dF={np.diff(F).max():.3e}"
+assert f_roll - 1e-3 < F_density[-1] < 0.75 * f_roll
+assert abs(k_peak - 1.0) <= 1.5 * dk
+assert abs(rms_hist[-1] - amp_rms) / amp_rms < 0.10
+assert tail_frac < 1e-10
+# --8<-- [end:code]
+
+# ---- the +-1/2 disclinations, for the figure and its checks: image analysis of the computed field, outside jNO ----
+# Nematic stripe-orientation order parameter Psi_2 = <(u_x + i u_y)^2>_sigma (sigma = 2.0 damps the 2 k_c carrier);
+# the plaquette phase winding of Psi_2 / (2 pi) in {-1, 0, +1} locates the cores on the periodic 2-torus.
+fkx = 2 * np.pi * np.fft.fftfreq(N, d=L / N)
+fky = 2 * np.pi * np.fft.rfftfreq(N, d=L / N)
+FKX, FKY = np.meshgrid(fkx, fky, indexing="ij")
+gauss_full = np.exp(-0.5 * (2.0 * np.hypot(*np.meshgrid(fkx, fkx, indexing="ij"))) ** 2)
 h_grid = L / N
 
 
-def disclinations(frame_hat):
-    ux = np.fft.irfft2(1j * KX * frame_hat, s=(N, N))
-    uy = np.fft.irfft2(1j * KY * frame_hat, s=(N, N))
+def disclinations(frame):
+    frame_hat = np.fft.rfft2(frame)
+    ux = np.fft.irfft2(1j * FKX * frame_hat, s=(N, N))
+    uy = np.fft.irfft2(1j * FKY * frame_hat, s=(N, N))
     psi2 = np.fft.ifft2(gauss_full * np.fft.fft2((ux + 1j * uy) ** 2))
     z10 = np.roll(psi2, -1, axis=0)
     z11 = np.roll(z10, -1, axis=1)
@@ -91,42 +125,13 @@ def disclinations(frame_hat):
     return (ip + 0.5) * h_grid, (jp + 0.5) * h_grid, (im + 0.5) * h_grid, (jm + 0.5) * h_grid, int(q2.sum())
 
 
-cores = [disclinations(u_hat[m]) for m in range(FRAMES)]
+cores = [disclinations(frame) for frame in uf]
 n_plus = np.array([len(c[0]) for c in cores])
 n_minus = np.array([len(c[2]) for c in cores])
-net_q2 = np.array([c[4] for c in cores])
 n_defects = n_plus + n_minus
-rms_hist = np.sqrt(np.mean(uf**2, axis=(1, 2)))
-amp_rms = float(np.sqrt(2 * R_PARAM / 3))
-i_sat = int(np.argmax(rms_hist > 0.70 * amp_rms))
-
-# Azimuthally averaged power spectrum at saturation onset and final annealed labyrinth.
-mult = np.where((KY > 0) & (KY < N // 2), 2.0, 1.0)
-dk = 2 * np.pi / L
-k_bin = np.rint(K / dk).astype(int)
-k_vals = np.arange(N // 2 + 1) * dk
-p2d_sat = (np.abs(u_hat[i_sat]) / N**2) ** 2 * mult
-p2d_end = (np.abs(u_hat[-1]) / N**2) ** 2 * mult
-p_rad_sat = np.bincount(k_bin.ravel(), weights=p2d_sat.ravel(), minlength=len(k_vals))
-p_rad_end = np.bincount(k_bin.ravel(), weights=p2d_end.ravel(), minlength=len(k_vals))
-k_peak = float(k_vals[int(np.argmax(p_rad_end))])
-tail_frac = float(np.sum(np.where(K >= 4.5, p2d_end, 0.0)) / np.sum(p2d_end))
-f_roll = -(R_PARAM**2) / 6
-
-print(
-    f"Swift-Hohenberg {N}^2 (dealias=2), r={R_PARAM}, {STEPS} steps to t={T}: "
-    f"F/L^2 {F_density[0]:.3e}->{F_density[-1]:.4f} (1-D roll {f_roll:.4f}), "
-    f"defects {n_defects[i_sat]} (t={ts[i_sat]:.1f}) -> {n_defects[-1]} (+1/2: {n_plus[-1]}, -1/2: {n_minus[-1]}), "
-    f"k_peak={k_peak:.4f}, rms(u)={rms_hist[-1]:.3f} (roll {amp_rms:.3f}), tail(k>=4.5)={tail_frac:.2e}"
-)
-assert np.all(np.diff(F) <= 1e-10), f"Lyapunov energy increased: max dF={np.diff(F).max():.3e}"
-assert np.all(net_q2 == 0) and np.all(n_plus[i_sat:] == n_minus[i_sat:]), "Topological charge neutrality violated"
-assert n_defects[-1] < 0.40 * n_defects[i_sat], f"Insufficient defect coarsening: {n_defects[i_sat]} -> {n_defects[-1]}"
-assert f_roll - 1e-3 < F_density[-1] < 0.75 * f_roll
-assert abs(k_peak - 1.0) <= 1.5 * dk
-assert abs(rms_hist[-1] - amp_rms) / amp_rms < 0.10
-assert tail_frac < 1e-10
-# --8<-- [end:code]
+print(f"disclinations {n_defects[i_sat]} (t={ts[i_sat]:.1f}) -> {n_defects[-1]} (+1/2: {n_plus[-1]}, -1/2: {n_minus[-1]})")
+assert all(c[4] == 0 for c in cores) and np.all(n_plus[i_sat:] == n_minus[i_sat:]), "charge neutrality violated"
+assert n_defects[-1] < 0.40 * n_defects[i_sat], f"too little coarsening: {n_defects[i_sat]} -> {n_defects[-1]}"
 
 if out := os.environ.get("JNO_FIGURE_DATA"):
     xp_all = np.concatenate([c[0] for c in cores])
