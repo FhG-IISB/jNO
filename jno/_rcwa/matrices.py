@@ -16,9 +16,11 @@ D_z``. In the transverse plane the tangential component of ``E`` is continuous (
 normal component jumps (the inverse rule, ``[[1/eps]]^-1``). With a tangent field ``t`` and the projector ``P``
 onto the normal direction,
 
-    E_t = [[eps]] - ([[eps]] - [[1/eps]]^-1) [[P]]                                                  (normal-vector)
+    E_t = [[eps]] - (Delta [[P]] + [[P]] Delta) / 2,   Delta = [[eps]] - [[1/eps]]^-1             (normal-vector)
 
-(``FFT`` drops the correction). In the ``u = (-E_y, E_x)`` ordering the normal projector of ``t = (t_x, t_y)`` is
+(``FFT`` drops the correction). Pointwise ``Delta P = P Delta``, so the symmetrised product is the same rule;
+truncated, ``Delta [[P]]`` alone is not Hermitian for a lossless grid, while its Hermitian part used here is,
+and a lossless layer then conserves energy exactly (issue 32bd7f2: up to 3e-2 lost at 49 orders otherwise). In the ``u = (-E_y, E_x)`` ordering the normal projector of ``t = (t_x, t_y)`` is
 ``P = [[|t_x|^2, t_x* t_y], [t_x t_y*, |t_y|^2]] / |t|^2`` (the rotation by 90 degrees that maps the field to ``u``
 turns the normal projector in ``(x, y)`` into this matrix). It is invariant to the scale of ``t``. A tensor layer is
 rotated into the frame of ``t`` and the normal, gets Laurent's rule on the three blocks that do not divide by the
@@ -102,12 +104,17 @@ def transverse_permittivity_vector(
     ty: jnp.ndarray,
     expansion: basis_mod.Expansion,
 ) -> jnp.ndarray:
-    """``E_t = [[eps]] - ([[eps]] - [[1/eps]]^-1) [[P]]`` for the tangent field ``(tx, ty)``, ``(..., 2n, 2n)``."""
+    """``E_t = [[eps]] - (Delta [[P]] + [[P]] Delta) / 2``, ``Delta = [[eps]] - [[1/eps]]^-1``, for the tangent
+    field ``(tx, ty)``, ``(..., 2n, 2n)`` (module docstring)."""
     t = _laurent(expansion)
     eps = t(permittivity)
-    delta = _block_diag2(eps - jnp.linalg.inv(t(1 / permittivity)))
-    p00, p01, p10, p11 = normal_projector(tx, ty)
-    return _block_diag2(eps) - delta @ jnp.block([[t(p00), t(p01)], [t(p10), t(p11)]])
+    delta = eps - jnp.linalg.inv(t(1 / permittivity))  # the diagonal block of the block-diagonal Delta
+    p00, p01, p10, p11 = (t(q) for q in normal_projector(tx, ty))
+
+    def sym(q):  # one block of (Delta [[P]] + [[P]] Delta) / 2; blockwise it costs one dense 2n product in all
+        return 0.5 * (delta @ q + q @ delta)
+
+    return _block_diag2(eps) - jnp.block([[sym(p00), sym(p01)], [sym(p10), sym(p11)]])
 
 
 def transverse_matrices_isotropic(

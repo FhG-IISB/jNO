@@ -140,6 +140,37 @@ def test_energy_conservation_lossless_disk():
     assert float(res.T + res.R) <= 1.0 + 5e-3
 
 
+_VECTOR_SCHEMES = (
+    "JONES_DIRECT",
+    "JONES",
+    "NORMAL",
+    "POL",
+    "JONES_DIRECT_FOURIER",
+    "JONES_FOURIER",
+    "NORMAL_FOURIER",
+    "POL_FOURIER",
+)
+
+
+@pytest.mark.parametrize("formulation", _VECTOR_SCHEMES)
+def test_every_vector_formulation_conserves_energy_on_a_lossless_layer(formulation):
+    """A lossless patterned layer conserves energy to roundoff at a low truncation, for every vector rule
+    (issue 32bd7f2: the product ``Delta [[P]]`` of the normal-vector rule is not Hermitian; at 49 orders an
+    off-centre eps-4 disk at oblique incidence missed T + R = 1 by up to 3e-3, an eps-12 disk by 3e-2)."""
+    x = (np.arange(64) + 0.5) / 64 - 0.5
+    gx, gy = np.meshgrid(x, x, indexing="ij")
+    grid = np.where((gx - 0.12) ** 2 + (gy + 0.07) ** 2 < 0.22**2, 4.0, 1.0) + 0j
+    prev = jax.config.jax_enable_x64
+    jax.config.update("jax_enable_x64", True)
+    try:
+        st = StateStack(1.3, (1.0, 1.0), 1.0, 2.25, [(0.5, jnp.asarray(grid))], orders=49, k_in=(0.9, 0.4),
+                        formulation=formulation, dtype=jnp.complex128)
+        res = st.solve(polarization="x", validate=False)
+        assert abs(float(res.T + res.R) - 1.0) < 1e-12
+    finally:
+        jax.config.update("jax_enable_x64", prev)
+
+
 # -----------------------------------------------------------------------------
 # Anchors: chunk invariance and uniform collapse.
 # -----------------------------------------------------------------------------

@@ -102,6 +102,24 @@ def test_script_k_is_hermitian_patterned(expansion, lattice):
     np.testing.assert_allclose(s, np.conj(s.T), rtol=1e-4, atol=1e-4)
 
 
+def test_vector_et_is_hermitian_for_a_lossless_grid(expansion, lattice):
+    """The normal-vector ``E_t`` of a real grid is Hermitian (issue 32bd7f2), for a tangent field of every
+    kind, as Laurent's ``E_t`` is: the truncated layer then conserves energy exactly."""
+    prev = jax.config.jax_enable_x64
+    jax.config.update("jax_enable_x64", True)
+    try:
+        g = jnp.asarray(_disk(32), jnp.complex128)
+        lv = obasis.LatticeVectors(u=jnp.asarray(lattice.u, jnp.float64), v=jnp.asarray(lattice.v, jnp.float64))
+        ex = obasis.generate_expansion(lv, approximate_num_terms=41)
+        for form in matrices.Formulation:
+            if form is matrices.Formulation.FFT:
+                continue
+            e_t = np.asarray(matrices.transverse_matrices_isotropic(g, ex, form, lv)[2])
+            assert np.linalg.norm(e_t - e_t.conj().T) <= 1e-13 * np.linalg.norm(e_t), form.name
+    finally:
+        jax.config.update("jax_enable_x64", prev)
+
+
 def test_formulation_dispatch_and_hook(disk_grid, expansion, lattice):
     """FFT -> no tangent field; a vector scheme -> one; a callable hook is used directly."""
     g2 = jnp.asarray(disk_grid, jnp.complex64)

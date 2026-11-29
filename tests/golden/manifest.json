@@ -8,14 +8,14 @@
   "asi_disk": {
     "description": "a-Si pillar slab (high-contrast eps) \u2014 convergence stress",
     "dtype": "complex128",
-    "made_at_commit": "1467c010",
-    "sha256": "f1904013fd9d6c9f1e6e1fa20db652283cd99a37c605318aa98c5f61d8273507"
+    "made_at_commit": "5a1f1c5d",
+    "sha256": "35e45a2760399490fb35647e913a39444c644a8458e12cffdc528bd9d5d1b0c5"
   },
   "disk_160": {
     "description": "crossed-grating disk, orders 160 (high-order stress)",
     "dtype": "complex128",
-    "made_at_commit": "1467c010",
-    "sha256": "70b3fd50cac037082e361e47b683d94f2ab9303e8285c2120c435095b030cda6"
+    "made_at_commit": "5a1f1c5d",
+    "sha256": "960f2ebcf555538e8685f83d72b791e8d2192a4dcc436428eb238da7a1805313"
   },
   "disk_40": {
     "description": "crossed-grating disk, orders 40",
