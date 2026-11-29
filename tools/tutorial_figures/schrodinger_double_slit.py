@@ -19,7 +19,7 @@ data, out, make_gif = np.load(sys.argv[1]), Path(sys.argv[2]), "--gif" in sys.ar
 fs.apply()
 re, im, xs, ys, ts = data["re"], data["im"], data["x"], data["y"], data["t"]  # (frames, nx, ny)
 K0, GAP, SLIT, WALL, XS, V0 = data["params"]
-XLIM, YLIM = (-9.0, 21.0), (-12.5, 12.5)
+XLIM, YLIM = (-12.0, 30.0), (-12.5, 12.5)  # wide: the slits on the left, the fringes fanning out to the right
 ix = np.flatnonzero((xs >= XLIM[0]) & (xs <= XLIM[1]))
 iy = np.flatnonzero((ys >= YLIM[0]) & (ys <= YLIM[1]))
 dx, dy = xs[1] - xs[0], ys[1] - ys[0]
@@ -89,8 +89,8 @@ def frame_axes(figsize):
 W = 3.4
 size = (W, W * (EXTENT[3] - EXTENT[2]) / (EXTENT[1] - EXTENT[0]))
 fig, ax, img = frame_axes(size)
-ax.plot([EXTENT[0] + 1.0, EXTENT[0] + 6.0], [EXTENT[2] + 1.0] * 2, color=fs.INK, lw=0.8)
-ax.text(EXTENT[0] + 3.5, EXTENT[2] + 1.6, "5 length units", ha="center", va="bottom", fontsize=6.5, color=fs.INK)
+ax.plot([EXTENT[0] + 2.0, EXTENT[0] + 7.0], [EXTENT[2] + 1.0] * 2, color=fs.INK, lw=0.8)
+ax.text(EXTENT[0] + 4.5, EXTENT[2] + 1.6, "5 length units", ha="center", va="bottom", fontsize=6.5, color=fs.INK)
 wax = fig.add_axes([0.01, 0.80, 0.16, 0.16 * size[0] / size[1]])
 wheel(wax)
 tag = ax.text(0.98, 0.97, "", transform=ax.transAxes, ha="right", va="top", fontsize=8, color=fs.INK)
@@ -124,9 +124,9 @@ cax.set_axis_off()
 fs.save_card(card, out / "schrodinger_double_slit_card.png")
 
 if make_gif:
-    gif = fs.Gif(fps=20, dpi=int(360 / size[0]))
-    for k in range(0, len(ts), 2):
+    gif = fs.Gif(fps=14, dpi=int(640 / size[0]))  # 640 px wide
+    for k in range(0, len(ts), 3):
         img.set_data(colour(k))
         tag.set_text(f"$t$ = {ts[k]:.2f}")
         gif.add(fig)
-    gif.save(out / "schrodinger_double_slit.gif", hold_last=1.5, colors=255)
+    gif.save(out / "schrodinger_double_slit.gif", hold_last=1.5, colors=160)

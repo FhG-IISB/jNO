@@ -10,7 +10,7 @@ fringes spaced by $\lambda L/d$, $\lambda=2\pi/k_0$.
 
 ![A wave packet meets a wall with two slits and an interference pattern forms behind it. The colour is the phase of psi, one full turn of the hue wheel per wavelength, and the intensity |psi|^2 is the depth of the colour on a white ground. The packet is a plane-wave-like band of uniform colour running to the right; at the dark wall it is reflected except at two slits; behind the wall two circular waves overlap and form fan-shaped beams along the directions of the fringes; the dashed line marks the screen.](schrodinger_double_slit.gif)
 
-The animation is $\psi$ at every second one of the 111 saved instants (56 frames, 20 per second), drawn by **domain colouring**: the hue is the phase $\arg\psi$ on a perceptually even
+The animation is $\psi$ at every third one of the 111 saved instants (37 frames, 14 per second), drawn by **domain colouring**: the hue is the phase $\arg\psi$ on a perceptually even
 wheel (OKLCH, fixed lightness and chroma; the wheel is in the corner), and the depth of the colour is $|\psi|^2$ (square
 root, so the weak tails show) on a white ground. The wall is the dark band; the dashed line is the screen.
 
