@@ -278,6 +278,8 @@ nav:
       - "Schrödinger double slit (spectral)": tutorials/waves-em/schrodinger-double-slit.md
       - "Sound pulse in a two-layer room (spectral elements)": tutorials/waves-em/spectral-wave-layers-3d.md
       - "The hydrogen atom: orbitals in 3-D": tutorials/waves-em/hydrogen-orbitals-3d.md
+      - "Radar waves and an aircraft: the echo and a coating": tutorials/waves-em/radar-aircraft-scattering.md
+      - "A radar absorber cell (RCWA)": tutorials/waves-em/radar-absorber-unit-cell.md
     - Multiphysics and coupling:
       - "Thermal barrier coating": tutorials/multiphysics/tied-coating-multiscale.md
       - "Droplets merging (Cahn–Hilliard)": tutorials/multiphysics/droplet-merge-chns-2d.md

@@ -275,6 +275,18 @@ differences, finite volumes and a PINN, plus one problem each for RCWA and PEEC.
 
     Orbitals from a 3-D finite-element eigenproblem, energies against −1/(2n²).
 
+-   ![](waves-em/aircraft_radar_scattering_card.png)
+
+    **[Radar waves and an aircraft](waves-em/radar-aircraft-scattering.md)** · FEM
+
+    Radar waves scatter off a jet; a coating designed through the FEM solve cuts the nose-on echo by about 20 dB.
+
+-   ![](waves-em/radar_absorber_cell_card.png)
+
+    **[A radar absorber cell](waves-em/radar-absorber-unit-cell.md)** · RCWA
+
+    The Salisbury absorber as an RCWA problem, and a patterned sheet optimised over a band and angles.
+
 </div>
 
 ## Multiphysics and coupling
