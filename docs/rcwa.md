@@ -428,7 +428,7 @@ concrete fix:
 | `eps` varies continuously in z | raises unless `slices=N` |
 | no source / forcing in the problem | raises — nothing to illuminate with |
 | forcing spread over a z-range, not one face | raises — put the incident wave on one ambient |
-| energy `T + R > 1`, or a non-finite efficiency, after a solve | raises — raise `orders`; inside `jax.jit` / `grad` / `vmap` the same check runs on the host and issues an `RcwaWarning` (a compiled program cannot raise) |
+| energy `T + R > 1`, or a non-finite efficiency, after a solve | raises — a passive design conserves energy at every truncation, so this means gain in the design (a permittivity with a negative imaginary part) or a solver bug; inside `jax.jit` / `grad` / `vmap` the same check runs on the host and issues an `RcwaWarning` (a compiled program cannot raise) |
 | a per-solve thickness beyond 2× the construction value, or a permittivity far above the construction grid's | raises (`RcwaWarning` under a trace) — the static slice and chunk counts are sized at construction; build a fresh `Rcwa` |
 
 Two field conventions are baked in so callers never rediscover them: the Poynting flux is summed

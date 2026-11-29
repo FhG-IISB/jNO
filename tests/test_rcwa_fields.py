@@ -297,12 +297,13 @@ def test_oblique_intensity_caveat_is_bounded_and_documented():
     """Pinned skew for the documented oblique ``|E|^2`` caveat: for a PATTERNED
     (disk) lossy film the absorbed power computed from the reconstructed
     ``|E|^2`` deviates from the accurate flux balance ``1 - T - R`` by a few
-    percent -- larger at oblique incidence (measured ~4% at sinθ=0.3; T31's
+    percent (measured at 81 orders: 3% at normal incidence, 0.1% at sinθ=0.3; T31's
     reported ~5%-class band, shared in kind with the patterned-aniso residual
     of iss_mwwfkut5fdl61w). The test turns LOUD if the skew ever exceeds the
     documented band (a real reconstruction regression); the efficiency/flux
     readouts remain the accurate energy quantities (see the field3d/field
-    docstrings and the fields.py module docstring)."""
+    docstrings and the fields.py module docstring). At 81 orders, where the flux balance itself is converged
+    to 1e-3; at 15 orders it is not (1 - T - R moves by 20 % between factorization rules there)."""
     P = 0.85
     ng = 32
 
@@ -317,7 +318,7 @@ def test_oblique_intensity_caveat_is_bounded_and_documented():
         sol = Rcwa(
             layers,
             period=(P, P),
-            orders=15,
+            orders=81,
             wavelength=WL,
             k_in=(K0 * sinth, 0.0),
             assume_periodic=True,
@@ -337,7 +338,7 @@ def test_oblique_intensity_caveat_is_bounded_and_documented():
     skew_normal = skew_at(0.0)
     skew_oblique = skew_at(0.3)
     # documented band: the reconstructed-|E|^2 absorbed power sits within ~10% of
-    # the flux balance at both angles (measured ~3% normal, ~4% oblique); a
+    # the flux balance at both angles (measured 3% normal, 0.1% oblique); a
     # regression pushing it past the band is a real defect, not the caveat.
     assert abs(skew_normal) < 0.10
     assert abs(skew_oblique) < 0.10

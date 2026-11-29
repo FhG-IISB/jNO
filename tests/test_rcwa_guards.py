@@ -37,13 +37,15 @@ N = 64
 _X = (np.arange(N) + 0.5) / N - 0.5
 GX, GY = np.meshgrid(_X, _X, indexing="ij")
 DISK = np.where(GX**2 + GY**2 < 0.3**2, 4.0, 1.0)  # eps 4 disk of radius 0.3 in a unit cell
+# The same disk with gain: T + R = 5.0 at orders=25. Every factorization conserves energy on a passive grid at
+# any truncation (git-bug 32bd7f2), so gain is what breaks the energy balance.
+GAIN_DISK = np.where(GX**2 + GY**2 < 0.3**2, 4.0 - 0.5j, 1.0)
 
 
-def _rc(orders):
-    """A thick high-contrast disk layer: at 21 terms (orders=25) the default factorization is far from
-    converged and gives T + R = 1.04; at orders=121 it conserves energy."""
+def _rc(orders, eps=GAIN_DISK):
+    """A thick disk layer, by default with gain (T + R > 1); ``eps=DISK`` is passive and conserves energy."""
     return Rcwa(
-        [(np.inf, 1.0), (1.0, DISK), (np.inf, 2.25)],
+        [(np.inf, 1.0), (1.0, eps), (np.inf, 2.25)],
         period=(1.0, 1.0),
         orders=orders,
         wavelength=1.07,
@@ -63,7 +65,7 @@ def test_eager_solve_raises_when_energy_is_not_conserved():
 def test_jitted_solve_warns_when_energy_is_not_conserved():
     T = _jit_T(_rc(25))
     with pytest.warns(RcwaWarning, match="energy not conserved"):
-        t = float(jax.block_until_ready(T(jnp.asarray(DISK))))
+        t = float(jax.block_until_ready(T(jnp.asarray(GAIN_DISK))))
     assert t > 1.0  # the value itself is returned unchanged
 
 
@@ -71,12 +73,12 @@ def test_gradient_of_a_jitted_solve_warns_and_stays_finite():
     rc = _rc(25)
     loss = jax.jit(jax.grad(lambda g: rc.solve(layers=[(np.inf, 1.0), (1.0, g), (np.inf, 2.25)]).efficiency("T")))
     with pytest.warns(RcwaWarning, match="energy not conserved"):
-        g = np.asarray(jax.block_until_ready(loss(jnp.asarray(DISK))))
+        g = np.asarray(jax.block_until_ready(loss(jnp.asarray(GAIN_DISK))))
     assert np.all(np.isfinite(g))
 
 
-def test_converged_jitted_solve_does_not_warn():
-    T = _jit_T(_rc(121))
+def test_a_passive_jitted_solve_does_not_warn_even_unconverged():
+    T = _jit_T(_rc(25, eps=DISK))
     with warnings.catch_warnings():
         warnings.simplefilter("error", RcwaWarning)
         t = float(jax.block_until_ready(T(jnp.asarray(DISK))))
@@ -84,9 +86,9 @@ def test_converged_jitted_solve_does_not_warn():
 
 
 def test_vmapped_solve_warns_once_for_the_batch():
-    """Under vmap the callback sees the whole batch; one unconverged member is enough to warn."""
+    """Under vmap the callback sees the whole batch; one member with gain is enough to warn."""
     rc = _rc(25)
-    grids = jnp.stack([jnp.asarray(DISK), jnp.ones((N, N)) * 2.0])
+    grids = jnp.stack([jnp.asarray(GAIN_DISK), jnp.ones((N, N), complex) * 2.0])
     T = jax.jit(jax.vmap(lambda g: rc.solve(layers=[(np.inf, 1.0), (1.0, g), (np.inf, 2.25)]).efficiency("T")))
     with pytest.warns(RcwaWarning, match="energy not conserved"):
         jax.block_until_ready(T(grids))

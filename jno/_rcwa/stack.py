@@ -105,7 +105,7 @@ def _largest_components(comps, is_mu):
 
 def _energy_guard(res, auto_chunks):
     """The never-silent energy guard (house style): rejects NaN/inf efficiencies,
-    ``T + R > 1 + tol`` (lossless stacks) and negative efficiencies with an
+    ``T + R > 1 + tol`` (gain, or a bug) and negative efficiencies with an
     actionable message. Eager host-side only -- callers gate on ``_concrete``.
 
     ``auto_chunks`` is the build-time per-layer chunk count, reported so the
@@ -119,9 +119,9 @@ def _energy_guard(res, auto_chunks):
     if float(res.T + res.R) > 1.0 + _ENERGY_TOL:
         raise ValueError(
             f"_rcwa: energy guard violated T+R={float(res.T + res.R):.4f} > 1 + "
-            f"{_ENERGY_TOL} (lossless stack) -- the solve is not converged: raise orders, "
-            f"or chunk thick high-contrast layers thinner (the T+R>1 cliff is the "
-            f"un-chunked recursion; build-time auto chunks were {auto_chunks})."
+            f"{_ENERGY_TOL} -- a passive stack conserves energy at every truncation, so a layer has "
+            f"gain (a permittivity with a negative imaginary part); without gain this is a solver bug "
+            f"(build-time auto chunks were {auto_chunks})."
         )
     if float(res.T) < 0.0 or float(res.R) < 0.0:
         raise ValueError(

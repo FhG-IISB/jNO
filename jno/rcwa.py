@@ -133,10 +133,9 @@ def _efficiency_problem(T, R, orders, period, wl, load=None):
     if total > 1.0 + _ENERGY_TOL:
         return (
             f"energy not conserved: T+R={total:.4f} > 1 at orders={orders}. "
-            "The state-space solve is not converged: raise orders= for more Fourier orders, or "
-            "-- for a thick high-contrast layer -- the sub-slab chunking may be too coarse "
-            "(auto chunking is fixed at build, so rebuild the Rcwa if chunking is the culprit), "
-            "or the structure is unphysical."
+            "A passive design conserves energy at every truncation (every factorization is Hermitian "
+            "for a lossless grid), so the design has gain somewhere: a permittivity with a negative "
+            "imaginary part (absorption is a positive one). Without gain this is a solver bug."
         )
     return None
 
