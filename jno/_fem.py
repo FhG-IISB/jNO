@@ -4075,8 +4075,8 @@ class FEM:
             if not (getattr(self._op, "is_nonlinear", None) and self._op.is_nonlinear()):
                 raise NotImplementedError(
                     "fem.solve(contact=...) on this time march: its block was assembled as LINEAR, so the "
-                    "gap's contact law would not act -- the first-order (u.t) classifier does not yet see that "
-                    "`u.gap` depends on u. A u.tt form with contact is marched; for u.t there is no route yet."
+                    "search has no residual to re-pair -- the contact law must depend on `u.gap(...)` inside "
+                    "the form (e.g. `max(0, -k * g) * inner(n, v)` on the secondary surface)."
                 )
             from .solve import newton as _newton
             from .utils.solver.contact_search import run_transient_contact_march

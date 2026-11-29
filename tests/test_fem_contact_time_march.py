@@ -35,7 +35,8 @@ def _x64():
 
 def _landing_block(first_order=False):
     """The block over the left flank of a fixed disk, moving at (VX, VY); a penalty contact on its bottom.
-    One interior term for both bodies: per-region terms are refused on a time-dependent form."""
+    Second order: launched at (VX, VY). First order (``u.t``): driven at that rate by a uniform load, so
+    both translate the same way until they land."""
     blk = jno.shape.rect(X0 - W / 2, YB, X0 + W / 2, YB + H)
     d = jno.shape.regions(disk=jno.shape.disk(0, 0, R).sized(0.1), blk=blk.sized(0.05), conforming=False).domain(
         time=(0.0, T, NT)
@@ -52,8 +53,10 @@ def _landing_block(first_order=False):
     xd, yd, _ = d.variable("disk", split=True)
     x0, y0, t0 = d.variable("initial", split=True)
     rate = U.t if first_order else U.tt
+    # first order: a uniform drive (VX, VY) makes u̇ = (VX, VY) on the free block, the same kinematics
+    drive = -jno.np.inner((VX, VY), V, n_contract=1) if first_order else 0.0
     terms = [
-        jno.np.inner(rate, V, n_contract=1) + jno.np.inner(ε(U), ε(V), n_contract=2),
+        jno.np.inner(rate, V, n_contract=1) + jno.np.inner(ε(U), ε(V), n_contract=2) + drive,
         jno.np.maximum(0.0, -1.0e3 * g) * jno.np.inner(nb, v.bind(x=sb[0], y=sb[1]), n_contract=1),
         u(xd, yd) - 0.0,
         u(x0, y0) - (0.0, 0.0),
@@ -110,13 +113,33 @@ def test_the_block_lands_at_the_first_step_after_the_discrete_landing_time():
     )
 
 
-def test_a_first_order_march_with_contact_is_refused_by_name():
-    """`u.t` + contact: the first-order block is classified linear (the classifier does not see that
-    `u.gap` depends on u), so the contact law would not act. Refused by name until that is fixed, rather
-    than failing with "nonlinear= given, but this transient block is linear"."""
+def _first_departure(traj, n, blk, ts):
+    """The first saved time at which any block node left the rigid translation (VX, VY)·t, or ``nan``."""
+    du = np.abs(traj[:, :n][:, 0::2][:, blk] - VX * ts[:, None]).max(1)
+    du += np.abs(traj[:, :n][:, 1::2][:, blk] - VY * ts[:, None]).max(1)
+    # landing moves a node by ~1e-2 in one step; the default Newton tolerance leaves ~1e-8 per step
+    hit = du > 1e-5
+    return ts[np.argmax(hit)] if hit.any() else float("nan")
+
+
+def test_a_first_order_march_lands_at_the_first_step_after_the_landing_time_too():
+    """`u.t` + contact. The contact law sits in a SURFACE term; the first-order route judged linearity on
+    the volume terms only, so the block was assembled linear at u = 0, where the penalty is off, and the
+    contact never acted. Same oracle as the second-order march: rigid until the first step after the
+    discrete landing time, then held back; the frozen pairing never lands."""
     fem = _landing_block(first_order=True)
-    with pytest.raises(NotImplementedError, match="LINEAR"):
-        fem.solve(contact=jno.solve.contact())
+    assert not fem.is_linear, "a u.gap surface term depends on u: the block must be nonlinear"
+    pts = np.asarray(fem.points)[:, :2]
+    n, blk, ts = 2 * pts.shape[0], pts[:, 1] > YB - 1e-6, np.linspace(0.0, T, NT)
+    expected = ts[np.searchsorted(ts, _discrete_landing_time(pts, blk))]
+
+    traj = np.asarray(fem.solve(contact=jno.solve.contact()))
+    assert traj.shape == (NT, n)
+    assert _first_departure(traj, n, blk, ts) == pytest.approx(expected, abs=1e-9)
+
+    frozen = fem.solve()
+    frozen = np.asarray(frozen.eval() if hasattr(frozen, "eval") else frozen)
+    assert np.isnan(_first_departure(frozen, n, blk, ts))
 
 
 def test_unsupported_slots_are_refused_by_name():

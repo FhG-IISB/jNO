@@ -2849,11 +2849,10 @@ def contact(*, capture: float | None = None, rounds: int = 12, tol: float = 1e-4
       the load path's reverse-mode differentiability; the scanned march keeps it, at a frozen pairing.
       ``tau=jno.solve.adaptive(...)`` and ``tau=jno.solve.arclength(...)`` are refused by name: both
       replay or root-find under a scan, where a host-side search cannot run.
-    * **A** ``u.tt`` **time march re-pairs at every time step**, by the same two tests per step. It is a host
-      loop too, so not reverse-mode differentiable; each step is compiled once and reused while the
+    * **A time march** (``u.t`` or ``u.tt``) **re-pairs at every time step**, by the same two tests per
+      step. It is a host loop too, so not reverse-mode differentiable; each step is compiled once and reused while the
       pairing keeps its pattern, and the per-step solve is the matrix-free Newton unless ``nonlinear=``
-      says otherwise. A point the search finds nothing for is open (a body still in flight). A ``u.t``
-      form with contact is refused by name: its block is classified linear, so the gap would not act.
+      says otherwise. A point the search finds nothing for is open (a body still in flight).
     * The pairing is closest-point; there is no smoothing (no NTS-to-mortar blending, no C1 surface),
       so a secondary point crossing a main facet edge moves discontinuously. That is what ``rounds``
       iterates on and what the raise reports when it oscillates.

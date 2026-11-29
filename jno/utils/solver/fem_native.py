@@ -37,6 +37,7 @@ References:
 
 from __future__ import annotations
 
+import itertools
 import warnings
 import weakref
 from typing import Any, Dict, List, Optional, Tuple
@@ -6385,7 +6386,12 @@ def assemble_fem_native(
 
         # A mass-only nonlinearity (state-dependent mass) also requires the nonlinear step path, even when
         # every spatial term is linear — the mass action lives in the residual there (``mass_residual``).
-        nonlinear = _nonlinear_mass or any(_is_obviously_nonlinear_in_unknown(domain, t) for t in spatial)
+        # The SURFACE terms count too: they are part of the spatial residual (`_make_residual(spatial,
+        # boundary_terms)`), and a contact law `max(0, -k g)` on a face lives there. Judged on the volume terms
+        # alone, such a form was assembled linear at u = 0, where the penalty is off, and never acted.
+        nonlinear = _nonlinear_mass or any(
+            _is_obviously_nonlinear_in_unknown(domain, t) for t in itertools.chain(spatial, *boundary_terms.values())
+        )
         _mf_linear = (
             _MATRIX_FREE[0]
             and not nonlinear

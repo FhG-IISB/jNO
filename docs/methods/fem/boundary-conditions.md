@@ -694,12 +694,12 @@ u = fem.solve(contact=jno.solve.contact())     # the march is triggered by the f
     and `tau=jno.solve.arclength(...)` are refused by name: both replay or root-find under a scan, where
     a host-side search cannot run. Each round is its own solve, so there is no gradient through the
     round loop either, and the search itself is host-side and not differentiable in the mesh coordinates.
-    A **`u.tt` time march** re-pairs at every time step, by the same two tests per step: a host loop,
+    A **time march** (`u.t` or `u.tt`) re-pairs at every time step, by the same two tests per step: a host loop,
     not differentiable, one compiled step reused while the pairing keeps its pattern, the matrix-free
     Newton per step unless `nonlinear=` is given. The frozen pairing can miss a landing entirely: a
     block sliding onto a disk's flank (`tests/test_fem_contact_time_march.py`) falls through it
     unpaired, and re-paired it decelerates at the first step after the mesh-exact landing time, at every
-    step size tried. A `u.t` form with contact is refused by name: its block is classified linear.
+    step size tried; a first-order (`u.t`) block driven onto the disk lands at the same step.
 
 !!! warning "Scope — the frozen pairing (without `contact=`)"
     Small sliding — the pairing is frozen at build time, so a configuration that slides must be
