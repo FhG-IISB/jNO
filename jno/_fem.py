@@ -9413,13 +9413,6 @@ def _fem_impl(
             raise NotImplementedError(
                 "jno.fem: periodic ties on a coupled second-order-in-time form are not supported yet."
             )
-        if any(isinstance(n, RegionMask) for b in volume_terms for n in _walk(b)):
-            raise NotImplementedError(
-                "jno.fem: per-region (RegionMask) integration on a second-order-in-time problem is not "
-                "wired yet — the region-grouping distributes the mask over the whole form, including the "
-                "u_tt mass term. Use a jno.fn indicator coefficient instead, e.g. (1 + k*ind)*(u.x*v.x + "
-                "u.y*v.y), which gives the same piecewise-material dynamics."
-            )
         if couplings:
             # This route returns its augmented block without passing through `_finalize`, where a
             # Coupling is folded in -- so the coupling was DROPPED, silently: a `1e6 * u` coupling left

@@ -33,10 +33,11 @@ def _x64():
     jax.config.update("jax_enable_x64", prev)
 
 
-def _landing_block(first_order=False):
+def _landing_block(first_order=False, per_region=False):
     """The block over the left flank of a fixed disk, moving at (VX, VY); a penalty contact on its bottom.
     Second order: launched at (VX, VY). First order (``u.t``): driven at that rate by a uniform load, so
-    both translate the same way until they land."""
+    both translate the same way until they land. ``per_region``: one inertia + stiffness term per body,
+    the disk's ten times stiffer and denser -- clamped, so the march is the same."""
     blk = jno.shape.rect(X0 - W / 2, YB, X0 + W / 2, YB + H)
     d = jno.shape.regions(disk=jno.shape.disk(0, 0, R).sized(0.1), blk=blk.sized(0.05), conforming=False).domain(
         time=(0.0, T, NT)
@@ -55,8 +56,17 @@ def _landing_block(first_order=False):
     rate = U.t if first_order else U.tt
     # first order: a uniform drive (VX, VY) makes u̇ = (VX, VY) on the free block, the same kinematics
     drive = -jno.np.inner((VX, VY), V, n_contract=1) if first_order else 0.0
-    terms = [
-        jno.np.inner(rate, V, n_contract=1) + jno.np.inner(ε(U), ε(V), n_contract=2) + drive,
+    body = [jno.np.inner(rate, V, n_contract=1) + jno.np.inner(ε(U), ε(V), n_contract=2) + drive]
+    if per_region:
+        body = []
+        for tag, c in (("blk", 1.0), ("disk", 10.0)):
+            xr, yr, tr = d.variable(tag, split=True)
+            Ur, Vr = u.bind(x=xr, y=yr, t=tr), v.bind(x=xr, y=yr, t=tr)
+            εr = jno.np.symgrad(Ur, [xr, yr])
+            body.append(
+                c * jno.np.inner(Ur.tt, Vr, n_contract=1) + c * jno.np.inner(εr, jno.np.symgrad(Vr, [xr, yr]), n_contract=2)
+            )
+    terms = body + [
         jno.np.maximum(0.0, -1.0e3 * g) * jno.np.inner(nb, v.bind(x=sb[0], y=sb[1]), n_contract=1),
         u(xd, yd) - 0.0,
         u(x0, y0) - (0.0, 0.0),
@@ -111,6 +121,14 @@ def test_the_block_lands_at_the_first_step_after_the_discrete_landing_time():
     assert np.isnan(_first_deceleration(frozen, n, blk, ts)), (
         "the frozen pairing now catches the landing too: this test no longer shows what the per-step search is for"
     )
+
+
+def test_one_term_per_body_marches_the_same_landing():
+    """The two-body form written the way an impact of one material on another is: an inertia + stiffness
+    term per region. The disk is clamped, so its material cannot change the march."""
+    one = np.asarray(_landing_block().solve(contact=jno.solve.contact()))
+    per = np.asarray(_landing_block(per_region=True).solve(contact=jno.solve.contact()))
+    np.testing.assert_allclose(per, one, rtol=0, atol=1e-9 * np.abs(one).max())
 
 
 def _first_departure(traj, n, blk, ts):
