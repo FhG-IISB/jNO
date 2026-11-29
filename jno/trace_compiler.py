@@ -32,6 +32,7 @@ from .trace import (
     BinaryOp,
     Choice,
     Constraint,
+    Diff,
     Flow,
     FunctionCall,
     GroupedAssembly,
@@ -479,6 +480,9 @@ class TraceCompiler:
                 visit(node.target)  # registers the Model inside target
             elif isinstance(node, (Integral, IntegralTime, Norm)):
                 visit(node.target)
+            elif isinstance(node, Diff):  # `jno.np.diff`: the models of its target and of what it differentiates by
+                visit(node.target)
+                visit(node.wrt)
             elif isinstance(node, Assembly):
                 visit(node.expr)
             elif isinstance(node, Constraint):  # a jno.le / jno.ge row: its models count even when no other entry has them

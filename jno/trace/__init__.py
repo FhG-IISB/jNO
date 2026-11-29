@@ -8309,6 +8309,9 @@ def collect_operations(expr: Placeholder) -> List[OperationDef]:
             visit(node.target)
         elif isinstance(node, (Integral, IntegralTime, Norm)):
             visit(node.target)
+        elif isinstance(node, Diff):  # `jno.np.diff`: its target and the expression it differentiates by
+            visit(node.target)
+            visit(node.wrt)
         elif isinstance(node, TemporalDerivative):
             visit(node.target)
             if isinstance(node.time_var, Placeholder):
@@ -8379,6 +8382,9 @@ def collect_tags(expr: Placeholder) -> set:
             visit(node.target)
         elif isinstance(node, (Integral, IntegralTime, Norm)):
             visit(node.target)
+        elif isinstance(node, Diff):  # `jno.np.diff`: its target and the expression it differentiates by
+            visit(node.target)
+            visit(node.wrt)
         elif isinstance(node, TemporalDerivative):
             visit(node.target)
             if isinstance(node.time_var, Placeholder):

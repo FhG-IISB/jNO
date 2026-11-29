@@ -46,6 +46,9 @@ in-plane entries and the hoop one, $F_{\theta\theta}=1+u_r/r$. `jno.np.diff` wit
 Piola stress, and the volumetric pressure is a mean over each cell (`cellwise`) against locking:
 
 ```python
+S = jno.np.stack
+
+
 def grad3(w):  # the gradient of a body of revolution in (r, z, theta): the hoop entry is w_r / r
     zero = 0.0 * w[0].x
     return S([S([w[0].x, w[0].y, zero], -1), S([w[1].x, w[1].y, zero], -1), S([zero, zero, w[0] / r], -1)], -2)
