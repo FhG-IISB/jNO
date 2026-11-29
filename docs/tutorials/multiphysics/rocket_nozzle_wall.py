@@ -76,8 +76,8 @@ dw.tag("bore", edges("e0", "e1", "e2"))
 dw.tag("outside", edges("e4", "e5", "e6"))
 xw, rw, tw = dw.variable("interior", split=True)
 cw, head, outside = dw.variable("initial", split=True), dw.variable("e7", split=True), dw.variable("outside", split=True)
-T, S = dw.fem_symbols(names=("T", "S"))
-U, V = dw.fem_symbols(value_shape=(2,), names=("U", "V"))  # U = (u_x, u_r)
+T, U = dw.unknown(name="T"), dw.unknown.vector(2, name="U")  # U = (u_x, u_r)
+S, V = T.test(), U.test()
 Tb, Sb, Ub, Vb = T.bind(x=xw, y=rw, t=tw), S.bind(x=xw, y=rw), U.bind(x=xw, y=rw), V.bind(x=xw, y=rw)
 
 

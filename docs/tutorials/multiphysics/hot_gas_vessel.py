@@ -76,8 +76,8 @@ dw = ring.sized(H).domain(time=(0.0, T_END, WINDOWS + 1))
 dw.tag("bore", lambda x, n, name: (np.asarray(name) == "arc") & (np.hypot(x[..., 0], x[..., 1]) < 0.5 * (A + B)))
 xw, yw, tw = dw.variable("interior", split=True)
 left, bottom, cw = (dw.variable(s, split=True) for s in ("left", "bottom", "initial"))
-Tw, S = dw.fem_symbols(names=("T", "S"))
-w, phi = dw.fem_symbols(value_shape=(2,), names=("w", "phi"))
+Tw, w = dw.unknown(name="T"), dw.unknown.vector(2, name="w")
+S, phi = Tw.test(), w.test()
 grad, eps, I2 = (lambda f: jno.np.jacobian(f, [xw, yw])), (lambda f: jno.np.symgrad(f, [xw, yw])), jno.np.identity(2)
 tr = jno.np.trace
 

@@ -459,18 +459,25 @@ def _unknown_symbol_of(node: Any) -> Any:
     return None
 
 
-def _lower_unknowns(obj: Any) -> Any:
+def _lower_unknowns(obj: Any, only: Any = None) -> Any:
     """Replace every ``domain.unknown()`` field in a term (or a list of terms) by its trial symbol.
 
     One object serves FEM and FDM: ``jno.fdm`` consumes the unknown's values, ``jno.fem`` its symbol.
     The substitution happens once, at the door, so every classification site downstream sees an ordinary
     ``TrialFunction`` -- exactly what ``fem_symbols`` would have produced. A view's bound coordinates (the
-    region of ``u(xb, yb) - g``) are carried over to the rewritten term."""
+    region of ``u(xb, yb) - g``) are carried over to the rewritten term.
+
+    ``only(symbol) -> bool`` restricts the lowering to some unknowns: a coupling condition lowers the fields of
+    its ``jno.fem`` problems and keeps a ``jno.fdm`` / ``jno.fvm`` problem's unknowns as they are."""
     from .trace import substitute
 
+    def symbol_of(n):
+        sym = _unknown_symbol_of(n)
+        return sym if sym is None or only is None or only(sym) else None
+
     if isinstance(obj, (list, tuple)):
-        return type(obj)(_lower_unknowns(o) for o in obj)
-    sym = _unknown_symbol_of(_bare(obj))
+        return type(obj)(_lower_unknowns(o, only) for o in obj)
+    sym = symbol_of(_bare(obj))
     if sym is not None:
         return sym
     bare = _bare(obj)
@@ -481,25 +488,25 @@ def _lower_unknowns(obj: Any) -> Any:
     if isinstance(bare, HistoryRef):
         # `u.i(k)` on an unknown reads the history of its trial symbol: the buffer is keyed by the field's
         # identity, so the read and the `.evolves` update (lowered below) must name the same symbol.
-        sym = _unknown_symbol_of(bare.target)
+        sym = symbol_of(bare.target)
         return obj if sym is None else HistoryRef(sym, bare.offset)
 
     if isinstance(bare, StateUpdate):
         # `_walk` does not descend into a state update (it is pulled out of the weak-form classification),
         # so its state field and formula are lowered here, each like a term of its own.
-        target, formula = _lower_unknowns(bare.target), _lower_unknowns(bare.expr)
+        target, formula = _lower_unknowns(bare.target, only), _lower_unknowns(bare.expr, only)
         if target is bare.target and formula is bare.expr:
             return obj
         return StateUpdate(target, formula, region=bare.region)
 
     nodes = list(_walk(bare))
-    mapping = {n: _unknown_symbol_of(n) for n in nodes if _unknown_symbol_of(n) is not None}
+    mapping = {n: symbol_of(n) for n in nodes if symbol_of(n) is not None}
     for n in nodes:
-        if isinstance(n, HistoryRef) and _unknown_symbol_of(n.target) is not None:
-            mapping[n] = HistoryRef(_unknown_symbol_of(n.target), n.offset)
+        if isinstance(n, HistoryRef) and symbol_of(n.target) is not None:
+            mapping[n] = HistoryRef(symbol_of(n.target), n.offset)
     def has_unknown(node):  # `_walk` stops at a TemporalDerivative, so look into its target too (`.tt` nests two)
         return any(
-            _unknown_symbol_of(m) is not None or (isinstance(m, TemporalDerivative) and has_unknown(m.target))
+            symbol_of(m) is not None or (isinstance(m, TemporalDerivative) and has_unknown(m.target))
             for m in _walk(node)
         )
 
@@ -509,7 +516,7 @@ def _lower_unknowns(obj: Any) -> Any:
         # fem_symbols view builds and what the transient classifier looks for. Checked before the early
         # return below: a term whose only unknown sits under `.t` / `.tt` has nothing else to lower.
         if isinstance(n, TemporalDerivative) and has_unknown(n.target):
-            mapping[n] = Jacobian(_lower_unknowns(n.target), [n.time_var])
+            mapping[n] = Jacobian(_lower_unknowns(n.target, only), [n.time_var])
     if not mapping:
         return obj
     out = substitute(bare, mapping)

@@ -36,7 +36,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from .._strong_form import _iter, _unwrap
-from .participant import _tracing, has_derivative, mentions, participant
+from .participant import FEMParticipant, _tracing, has_derivative, mentions, participant
 from .transfer import conservative, consistent
 
 _NAMES = itertools.count()  # data-field names, unique across every coupled problem in the process
@@ -140,7 +140,7 @@ class Coupled:
         self._all_data = []
         if len(self.parts) < 2:
             raise ValueError("jno.core([...]): a coupling needs at least two problems.")
-        self.conditions = [self._analyse(c) for c in conditions]
+        self.conditions = [self._analyse(self._lower_fem_unknowns(c)) for c in conditions]
         if not self.conditions:
             raise ValueError("jno.core([...]): problems on their own meshes need interface conditions between them.")
         self.stiffness = {}
@@ -158,6 +158,27 @@ class Coupled:
         self.compiles = 0  # traces of the compiled window program (a window of one sweep)
 
     # -- structure ------------------------------------------------------------------------------------
+    def _lower_fem_unknowns(self, expr):
+        """``expr`` with the ``d.unknown()`` fields of its ``jno.fem`` problems written as their trial symbols, what
+        ``d.fem_symbols()`` gives and what a FEM participant owns; a strong-form problem's unknowns stay as they are."""
+        from .._fem import _lower_unknowns
+
+        keys = set()
+        for p in self.parts:
+            if isinstance(p, FEMParticipant):
+                keys |= set(
+                    getattr(p.problem, "_block_field_keys", None) or getattr(p.problem, "_trial_field_keys", None) or ()
+                )
+        if not keys:
+            return expr
+        out = _lower_unknowns(expr, only=lambda sym: getattr(sym, "field_key", None) in keys)
+        if out is not expr:
+            for attr in ("_coord_sets", "_coord_vars"):  # each side's binding, which the analysis reads
+                val = getattr(expr, attr, None)
+                if val and not getattr(out, "__dict__", {}).get(attr):
+                    setattr(out, attr, val)
+        return out
+
     def _who(self, node):
         """The participants ``node`` belongs to: whose unknowns it reads, and whose coordinates or normals (a
         Variable knows its domain), so ``p_g * n_s`` -- the gas pressure on the wall normal -- reads the gas for
