@@ -315,10 +315,12 @@ nav:
       - "Operator learning": tutorials/learning/operator-learning.md
       - "DeepONet": tutorials/learning/deeponet-poisson-2d.md
       - "FNO": tutorials/learning/fno-poisson-2d.md
+      - "A learned time-stepper (FNO rollout)": tutorials/learning/learned-time-stepper-burgers.md
       - "Bayesian PINNs": tutorials/learning/bayesian-pinns.md
       - "Bayesian inverse coefficient": tutorials/learning/bayesian-inverse-coefficient.md
       - "Bayesian PINN in 2-D": tutorials/learning/bayesian-poisson-source-2d.md
       - "Flow matching": tutorials/learning/flow-matching-galaxy.md
+      - "Flow matching of turbulence": tutorials/learning/flow-matching-turbulence.md
     - Meshes and solvers:
       - "Adaptivity: h, r and p": tutorials/meshes-solvers/adaptive-l-shape.md
       - "Soft p-enrichment": tutorials/meshes-solvers/soft-enrichment-l-shape.md

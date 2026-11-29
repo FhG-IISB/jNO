@@ -495,6 +495,12 @@ differences, finite volumes and a PINN, plus one problem each for RCWA and PEEC.
 
     A Fourier neural operator supervised on solution data.
 
+-   ![](learning/learned_time_stepper_burgers_card.png)
+
+    **[A learned time-stepper](learning/learned-time-stepper-burgers.md)** · operator
+
+    An FNO that advances Burgers by one step, rolled out 160 steps against the solver.
+
 -   **[Bayesian PINNs](learning/bayesian-pinns.md)** · overview
 
     Posterior sampling for PINNs, and how to read a chain.
@@ -516,6 +522,12 @@ differences, finite volumes and a PINN, plus one problem each for RCWA and PEEC.
     **[Flow matching](learning/flow-matching-galaxy.md)** · generative
 
     Gaussian noise flows into a two-arm spiral galaxy along a learned velocity field.
+
+-   ![](learning/flow_matching_turbulence_card.png)
+
+    **[Flow matching of turbulence](learning/flow-matching-turbulence.md)** · generative
+
+    A U-Net trained on `jno.spectral` vorticity fields turns noise into turbulence.
 
 </div>
 
