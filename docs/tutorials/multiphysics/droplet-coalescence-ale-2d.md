@@ -57,19 +57,19 @@ traj = fem.solve(
 
 ## Result
 
-300 steps, 5.30 capillary times $\sqrt{\rho R^3/\sigma}$, 183 reconnections, the mesh growing from 701 to 828 nodes:
+300 steps, 5.30 capillary times $\sqrt{\rho R^3/\sigma}$, 177 reconnections, the mesh growing from 701 to 827 nodes:
 
 | $t/t_\sigma$ | bodies | area | width | height | neck |
 |---|---|---|---|---|---|
 | 0.00 | 2 | 0.25084 | 0.820 | 0.399 | 0.086 |
-| 0.27 | 1 | 0.25538 | 0.818 | 0.395 | 0.198 |
+| 0.27 | 1 | 0.25538 | 0.817 | 0.395 | 0.198 |
 | 1.06 | 1 | 0.25523 | 0.759 | 0.390 | 0.357 |
-| 2.65 | 1 | 0.25508 | 0.586 | 0.554 | 0.554 |
+| 2.65 | 1 | 0.25508 | 0.585 | 0.554 | 0.554 |
 | 5.30 | 1 | 0.25508 | 0.567 | 0.573 | 0.573 |
 
 The merged drop swings past round to upright and ends round to 1 % (the circle of the same area: 0.570). The bridge
 fills the 0.02 gap and adds 1.83 % of liquid in the first steps; after the merge the area is conserved to −0.13 %
-across 183 re-triangulations. The smallest angle in any saved frame is 7.2°.
+across 177 re-triangulations. The smallest angle in any saved frame is 7.8°.
 
 **References.** S. R. Idelsohn, E. Oñate & F. Del Pin, *Int. J. Numer. Methods Eng.* **61** (2004) 964–989 (PFEM).
 H. Edelsbrunner & E. P. Mücke, *ACM Trans. Graph.* **13** (1994) 43–72 (alpha shapes). E. Bänsch, *Numer. Math.*

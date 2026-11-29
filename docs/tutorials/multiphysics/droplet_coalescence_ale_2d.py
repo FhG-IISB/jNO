@@ -24,8 +24,8 @@ d = (jno.shape.disk(-cx, 0, R, size=H) | jno.shape.disk(cx, 0, R, size=H)).domai
 x, y, t = d.variable("interior", split=True)
 xs, ys, ts, nx, ny = d.variable("boundary", normals=True, split=True)  # the free surface, with normals
 ci = d.variable("initial", split=True)
-u, v = d.fem_symbols(value_shape=(2,), names=("u", "v"), order=1)  # P1/P1, stabilised; .freeze() needs the older symbols
-p, q = d.fem_symbols(names=("p", "q"), order=1)
+u, p = d.unknown.vector(2, order=1, name="u"), d.unknown(order=1, name="p")  # P1/P1, stabilised
+v, q = u.test(), p.test()
 ub, vb, pb, qb = (w.bind(x=x, y=y, t=t) for w in (u, v, p, q))
 
 dot, ddot = lambda a, b: jno.np.inner(a, b, n_contract=1), lambda a, b: jno.np.inner(a, b, n_contract=2)

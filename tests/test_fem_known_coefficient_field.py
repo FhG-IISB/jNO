@@ -94,3 +94,18 @@ def test_a_known_field_with_no_matching_element_is_refused_by_name():
     vals = np.zeros(int(np.asarray(d.mesh.points).shape[0]) * 4)
     with pytest.raises((NotImplementedError, ValueError, IndexError, TypeError)):
         jno.fem([hi.bind(x=xi, y=yi).freeze(vals[: n2 * 4]) * ai.x * bi + ai.x * bi.x + ai.y * bi.y]).A
+
+
+def test_a_frozen_unknown_vector_matches_a_frozen_fem_symbols_vector():
+    """`d.unknown.vector(2).bind(...).freeze(vals)` is the same known coefficient as the fem_symbols spelling."""
+    d, xi, yi, _a, _b, ai, bi = _setup()
+    pts = np.asarray(d.mesh.points)[:, :2]
+    vals = np.stack([1.0 + 2.0 * pts[:, 0], 3.0 - pts[:, 1]], axis=-1)
+    wv, _zv = d.fem_symbols(value_shape=(2,), names=("wv", "zv"))
+
+    def op(w):
+        return _dense(jno.fem([(w[0] * ai.x + w[1] * ai.y) * bi + ai.x * bi.x + ai.y * bi.y]).A)
+
+    by_symbol = op(wv.bind(x=xi, y=yi).freeze(vals))
+    by_unknown = op(d.unknown.vector(2, name="wu").bind(x=xi, y=yi).freeze(vals))
+    np.testing.assert_allclose(by_unknown, by_symbol, atol=1e-13)

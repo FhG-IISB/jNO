@@ -246,6 +246,15 @@ def _carry_coord_sets(new, *operands):
     return new
 
 
+def _field_symbol(expr):
+    """The trial symbol behind a ``d.unknown()`` field, or ``expr`` itself.
+
+    An unknown is a valued field in a view; what ``freeze`` / ``freeze_path`` pin is the trial symbol behind it,
+    the field ``fem_symbols()`` would have handed out (as ``u.test()`` and ``u.pin()`` reach it)."""
+    symbol = getattr(getattr(expr, "model", None), "__dict__", {}).get("_unknown_symbol")
+    return expr if symbol is None else symbol
+
+
 def _tag_of_coord_vars(cv) -> Optional[str]:
     """The single region tag shared by a bound view's coordinate Variables, or ``None``.
 
@@ -639,11 +648,7 @@ class ScalarView(_DelegatesToPlaceholder):
             if getattr(_var, "_domain", None) is not None:
                 domain, coord_tag = _var._domain, getattr(_var, "tag", None)
                 break
-        # an unknown from `d.unknown()` is a valued field in this view; what is frozen is the trial symbol behind it,
-        # the field `fem_symbols()` would have handed out (as `u.test()` and `u.pin()` reach it)
-        source = self._expr
-        symbol = getattr(getattr(source, "model", None), "__dict__", {}).get("_unknown_symbol")
-        frozen = FrozenField(source if symbol is None else symbol, values, domain=domain, coord_tag=coord_tag)
+        frozen = FrozenField(_field_symbol(self._expr), values, domain=domain, coord_tag=coord_tag)
         if cv:
             return _coords_dispatch(ScalarView(frozen), (), dict(cv))
         return ScalarView(frozen)
@@ -675,7 +680,7 @@ class ScalarView(_DelegatesToPlaceholder):
             if getattr(_var, "_domain", None) is not None:
                 domain, coord_tag = _var._domain, getattr(_var, "tag", None)
                 break
-        field = LoadPathField(self._expr, frames, domain=domain, coord_tag=coord_tag)
+        field = LoadPathField(_field_symbol(self._expr), frames, domain=domain, coord_tag=coord_tag)
         # Return the node itself (a scalar trace expression): a load-path field is consumed by its VALUE in
         # the weak form (e.g. the thermal strain ``β·θ·I``), and the assembler interpolates it at the quad
         # points via the FrozenField path. (Gradients ``.x/.y`` of a per-step field are not exposed.)
@@ -842,7 +847,7 @@ class VectorView(_DelegatesToPlaceholder):
         from . import FrozenField
 
         cv, domain, coord_tag = self._frozen_domain_tag()
-        view = VectorView(FrozenField(self._expr, values, domain=domain, coord_tag=coord_tag))
+        view = VectorView(FrozenField(_field_symbol(self._expr), values, domain=domain, coord_tag=coord_tag))
         return _coords_dispatch(view, (), dict(cv)) if cv else view
 
     def freeze_path(self, frames) -> "VectorView":
@@ -854,7 +859,7 @@ class VectorView(_DelegatesToPlaceholder):
         from . import LoadPathField
 
         cv, domain, coord_tag = self._frozen_domain_tag()
-        view = VectorView(LoadPathField(self._expr, frames, domain=domain, coord_tag=coord_tag))
+        view = VectorView(LoadPathField(_field_symbol(self._expr), frames, domain=domain, coord_tag=coord_tag))
         return _coords_dispatch(view, (), dict(cv)) if cv else view
 
     @property
