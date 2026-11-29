@@ -259,6 +259,7 @@ nav:
       - "Mach 3 flow over a forward-facing step (FVM)": tutorials/fluids/forward-facing-step-fvm.md
       - "Leapfrogging vortex rings (3-D spectral)": tutorials/fluids/leapfrogging-vortex-rings-3d.md
       - "Taylor–Green vortex: breakdown to turbulence (3-D)": tutorials/fluids/taylor-green-vortex-3d.md
+      - "Pulsatile blood flow through an aneurysm (3-D)": tutorials/fluids/pulsatile-aneurysm-3d.md
     - Solids and fracture:
       - "Crane hook (3-D)": tutorials/solids/crane-hook-3d.md
       - "Ringing bridge (imported mesh)": tutorials/solids/ringing-bridge.md

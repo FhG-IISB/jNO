@@ -161,6 +161,12 @@ differences, finite volumes and a PINN, plus one problem each for RCWA and PEEC.
 
     A smooth 3-D vortex array rolls up into tangled vortex tubes at Re 400; the energy budget closes to 3e-7.
 
+-   ![](fluids/pulsatile_aneurysm_3d_card.png)
+
+    **[Blood flow in an aneurysm](fluids/pulsatile-aneurysm-3d.md)** · FEM
+
+    Pulsatile flow through an artery with a saccular aneurysm: the vortex in the sac and the wall shear on the dome.
+
 </div>
 
 ## Solids and fracture
