@@ -2031,8 +2031,6 @@ class _ERKScheme(_TimeScheme):
         return step_fn
 
     def integrate(self, block, args, save_ts, *, linear_solve=None, nonlinear_solve=None):
-        from functools import partial
-
         from .backend_blocks import _block_time_grid, _resample_trajectory
 
         s0 = jnp.asarray(block.state0).reshape(-1)
@@ -2092,13 +2090,16 @@ class _ERKScheme(_TimeScheme):
             )  # fmt: skip
         if self.cfl is not None and not traced:
             # Evaluated eagerly: the substeps of every interval come from the CFL limit of the state at its start,
-            # so a wave that speeds up during the march is followed.
+            # so a wave that speeds up during the march is followed. The count is an argument of ONE compiled
+            # advance (`fori_loop` takes it as a dynamic bound): compiled per count, a wave whose speed changes
+            # spent the run compiling.
+            if ("run", ident) not in cache:
+                cache[("run", ident)] = jax.jit(run)
+            advance = cache[("run", ident)]
             states, u, acc = [s0], s0, 0.0
             for k in range(1, grid.shape[0]):
                 sub = max(1, int(np.ceil(dt / float(cfl_dt(u, self.cfl)) - 1e-12)))
-                if ("run", ident, sub) not in cache:
-                    cache[("run", ident, sub)] = jax.jit(partial(run, sub=sub))
-                u = cache[("run", ident, sub)](u, grid[k - 1])
+                u = advance(u, grid[k - 1], jnp.int32(sub))
                 if flux is not None:
                     u, part = u
                     acc = acc + part
