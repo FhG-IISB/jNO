@@ -18,7 +18,8 @@ d = jno.shape.regions(
     coating=jno.shape.rect(0, L_SUB, 1, L_SUB + L_FILM, size=H_FILM),
     conforming=False,  # no fragment: each body keeps its own mesh and the shared surface exists twice
 ).domain()
-T, phi = d.fem_symbols()  # a tie on d.unknown() does not take the splatted spelling yet
+T = d.unknown()
+phi = T.test()
 on_interface = lambda x, y: np.abs(y - L_SUB) < 1e-9
 
 

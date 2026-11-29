@@ -247,8 +247,11 @@ def _carry_coord_sets(new, *operands):
 
 
 def _tag_of_coord_vars(cv) -> Optional[str]:
-    """The single region tag shared by a bound view's coordinate Variables, or ``None``."""
-    tags = {getattr(v, "tag", None) for v in (cv or {}).values()}
+    """The single region tag shared by a bound view's coordinate Variables, or ``None``.
+
+    The time coordinate carries no region (its tag is the domain's ``__time__``), so it is left out: the
+    full split tuple ``u(*d.variable("A", split=True))`` names region ``A`` as its spatial part does."""
+    tags = {getattr(v, "tag", None) for v in (cv or {}).values() if getattr(v, "axis", "spatial") != "temporal"}
     tags = {t for t in tags if isinstance(t, str)}
     return next(iter(tags)) if len(tags) == 1 else None
 
