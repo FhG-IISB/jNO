@@ -263,6 +263,7 @@ nav:
       - "Phase-field fracture, SENT": tutorials/solids/phase-field-fracture-sent.md
       - "Plate with a hole loaded past yield": tutorials/solids/plate-hole-plasticity.md
       - "Inflating a rubber balloon": tutorials/solids/inflating-balloon.md
+      - "A tuning fork: its modes in 3-D": tutorials/solids/tuning-fork-modes.md
     - Waves and electromagnetics:
       - "Vibrating membrane": tutorials/waves-em/wave-membrane-2d.md
       - "Helmholtz with a PML": tutorials/waves-em/helmholtz-pml-2d.md
@@ -291,6 +292,7 @@ nav:
       - "Microwave oven: thermal runaway": tutorials/multiphysics/microwave-oven-runaway.md
       - "Melting gallium: the Stefan problem": tutorials/multiphysics/gallium-melting-stefan.md
       - "Heated shaft on a bolted flange (CAD, thermal stress)": tutorials/multiphysics/shaft-flange-thermal-stress.md
+      - "Induction heating of a steel billet": tutorials/multiphysics/induction-heating-billet.md
     - Inverse problems and design:
       - "Inverse parameter (PINN)": tutorials/inverse-design/inverse-parameter.md
       - "Inverse source (FDM)": tutorials/inverse-design/inverse-source-fdm.md

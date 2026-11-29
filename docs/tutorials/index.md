@@ -185,6 +185,12 @@ differences, finite volumes and a PINN, plus one problem each for RCWA and PEEC.
 
     A Neo-Hookean balloon inflated through its pressure maximum, against the exact thick sphere.
 
+-   ![](solids/tuning_fork_modes_card.png)
+
+    **[A tuning fork](solids/tuning-fork-modes.md)** · FEM
+
+    A steel fork's modes from a 3-D eigenproblem: the 440 Hz fundamental against beam theory.
+
 </div>
 
 ## Waves and electromagnetics
@@ -352,6 +358,12 @@ differences, finite volumes and a PINN, plus one problem each for RCWA and PEEC.
     **[Heated shaft on a bolted flange](multiphysics/shaft-flange-thermal-stress.md)** · FEM · CAD
 
     A NIST CAD part from a STEP file: the shaft heats, the bolted flange holds it, the thermal stress follows.
+
+-   ![](multiphysics/induction_heating_billet_card.png)
+
+    **[Induction heating](multiphysics/induction-heating-billet.md)** · FEM
+
+    A 10 kHz coil heats a steel billet from the surface inward; checked against the exact Bessel skin effect.
 
 </div>
 
