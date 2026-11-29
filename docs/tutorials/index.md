@@ -309,7 +309,7 @@ differences, finite volumes and a PINN, plus one problem each for RCWA and PEEC.
 
     **[A ship in ocean waves](multiphysics/ship-in-waves.md)** · FEM · coupling
 
-    A cargo ship hogs and sags in a wave of its own length: potential-flow water loads the hull girder.
+    A free-floating ship in head seas: its heave and pitch radiate waves into a 3-D sea, with the hull-girder stress.
 
 </div>
 
