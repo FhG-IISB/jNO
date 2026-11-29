@@ -22,7 +22,7 @@ fs.apply()
 V, cells, U, P, t = (data[k] for k in ("vertices", "cells", "displacement", "pressure", "t"))
 settle, times = data["settlement"], data["times"]
 WIDTH, DEPTH, FOOT, Q, cv = data["geometry"]
-EXAG, CMAP = 10.0, "BuGn"
+EXAG, CMAP = 10.0, "YlOrBr"
 TICKS, PLO, PHI = [0, 20, 40, 60, 80], 0.0, float(P.max())  # the bar ends at the largest pressure computed
 XLIM, SIZE = 12.0, (6.4, 3.7)
 top = np.where(np.isclose(V[:, 1], DEPTH) & (V[:, 0] <= FOOT + 1e-9))[0]
