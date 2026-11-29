@@ -5497,6 +5497,10 @@ class FEM:
                     "in the jno.fem([...]) term list (a Neumann/Robin flux, a slip condition), or read "
                     "the quantity as a volume term."
                 )
+            # Point its coordinates at the quadrature pool, as the build does with its own terms: a region
+            # variable asked for again (`d.variable("top")` a second time) is a new object still tagged with
+            # the region, and would otherwise be read at the region's sample points instead of the quadrature's.
+            _retag_coords_for_quadrature(t, support, region)
             (vol_bares.append(bare) if support == "volume" else b_bares.setdefault(region, []).append(bare))
         return _as_flat(factory(vol_bares, b_bares or None)(jnp.asarray(u).reshape(-1), t_eval, args))
 
