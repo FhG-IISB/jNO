@@ -30,14 +30,19 @@ from a forward solve.
 
 <table>
   <tr>
-    <td align="center" width="33%"><a href="https://fhg-iisb.github.io/jNO/tutorials/fluids/vortex-shedding-dfg-2d2/"><img src="https://raw.githubusercontent.com/FhG-IISB/jNO/main/docs/tutorials/fluids/vortex_shedding_dfg_2d2.gif" alt="Vortex shedding"/></a><br/><sub>Vortex shedding</sub></td>
-    <td align="center" width="33%"><a href="https://fhg-iisb.github.io/jNO/tutorials/waves-em/wave-membrane-2d/"><img src="https://raw.githubusercontent.com/FhG-IISB/jNO/main/docs/tutorials/waves-em/wave_membrane_2d.gif" alt="A struck drum"/></a><br/><sub>A struck drum</sub></td>
-    <td align="center" width="33%"><a href="https://fhg-iisb.github.io/jNO/tutorials/inverse-design/topology-optimisation-bracket/"><img src="https://raw.githubusercontent.com/FhG-IISB/jNO/main/docs/tutorials/inverse-design/topology_optimisation_bracket.gif" alt="Topology optimisation"/></a><br/><sub>Topology optimisation</sub></td>
+    <td align="center" width="33%"><a href="https://fhg-iisb.github.io/jNO/tutorials/multiphysics/ship-in-waves/"><img src="https://raw.githubusercontent.com/FhG-IISB/jNO/main/assets/readme/ship_in_waves.gif" width="480" height="300" alt="A ship in ocean waves"/></a><br/><sub>A ship in ocean waves</sub></td>
+    <td align="center" width="33%"><a href="https://fhg-iisb.github.io/jNO/tutorials/fluids/leapfrogging-vortex-rings-3d/"><img src="https://raw.githubusercontent.com/FhG-IISB/jNO/main/assets/readme/leapfrogging_vortex_rings_3d.gif" width="480" height="300" alt="Leapfrogging vortex rings"/></a><br/><sub>Leapfrogging vortex rings</sub></td>
+    <td align="center" width="33%"><a href="https://fhg-iisb.github.io/jNO/tutorials/multiphysics/microwave-oven-runaway/"><img src="https://raw.githubusercontent.com/FhG-IISB/jNO/main/assets/readme/microwave_oven_runaway.gif" width="480" height="300" alt="Microwave heating runaway"/></a><br/><sub>Microwave heating runaway</sub></td>
   </tr>
   <tr>
-    <td align="center" width="33%"><a href="https://fhg-iisb.github.io/jNO/tutorials/fluids/rayleigh-benard-2d/"><img src="https://raw.githubusercontent.com/FhG-IISB/jNO/main/docs/tutorials/fluids/rayleigh_benard_2d.gif" alt="Rayleigh–Bénard convection"/></a><br/><sub>Rayleigh–Bénard convection</sub></td>
-    <td align="center" width="33%"><a href="https://fhg-iisb.github.io/jNO/tutorials/multiphysics/droplet-coalescence-ale-2d/"><img src="https://raw.githubusercontent.com/FhG-IISB/jNO/main/docs/tutorials/multiphysics/droplet_coalescence_ale_2d.gif" alt="Droplets coalescing"/></a><br/><sub>Droplets coalescing</sub></td>
-    <td align="center" width="33%"><a href="https://fhg-iisb.github.io/jNO/tutorials/learning/flow-matching-galaxy/"><img src="https://raw.githubusercontent.com/FhG-IISB/jNO/main/docs/tutorials/learning/flow_matching_galaxy.gif" alt="Flow matching"/></a><br/><sub>Flow matching</sub></td>
+    <td align="center" width="33%"><a href="https://fhg-iisb.github.io/jNO/tutorials/multiphysics/thermal-shock-cracking/"><img src="https://raw.githubusercontent.com/FhG-IISB/jNO/main/assets/readme/thermal_shock_cracking.gif" width="480" height="300" alt="Thermal shock cracking"/></a><br/><sub>Thermal shock cracking</sub></td>
+    <td align="center" width="33%"><a href="https://fhg-iisb.github.io/jNO/tutorials/multiphysics/shaft-flange-thermal-stress/"><img src="https://raw.githubusercontent.com/FhG-IISB/jNO/main/assets/readme/shaft_flange_thermal_stress.gif" width="480" height="300" alt="Thermal stress in a CAD part"/></a><br/><sub>Thermal stress in a CAD part</sub></td>
+    <td align="center" width="33%"><a href="https://fhg-iisb.github.io/jNO/tutorials/inverse-design/topology-optimisation-bracket/"><img src="https://raw.githubusercontent.com/FhG-IISB/jNO/main/assets/readme/topology_optimisation_bracket.gif" width="480" height="300" alt="Topology optimisation"/></a><br/><sub>Topology optimisation</sub></td>
+  </tr>
+  <tr>
+    <td align="center" width="33%"><a href="https://fhg-iisb.github.io/jNO/tutorials/fluids/taylor-green-vortex-3d/"><img src="https://raw.githubusercontent.com/FhG-IISB/jNO/main/assets/readme/taylor_green_vortex_3d.gif" width="480" height="300" alt="3-D turbulence"/></a><br/><sub>3-D turbulence</sub></td>
+    <td align="center" width="33%"><a href="https://fhg-iisb.github.io/jNO/tutorials/fluids/rayleigh-taylor-3d/"><img src="https://raw.githubusercontent.com/FhG-IISB/jNO/main/assets/readme/rayleigh_taylor_3d.gif" width="480" height="300" alt="Rayleigh–Taylor mixing"/></a><br/><sub>Rayleigh–Taylor mixing</sub></td>
+    <td align="center" width="33%"><a href="https://fhg-iisb.github.io/jNO/tutorials/learning/flow-matching-galaxy/"><img src="https://raw.githubusercontent.com/FhG-IISB/jNO/main/assets/readme/flow_matching_galaxy.gif" width="480" height="300" alt="Flow matching"/></a><br/><sub>Flow matching</sub></td>
   </tr>
 </table>
 
@@ -91,8 +96,7 @@ decomposition, Maxwell cavity modes, an RCWA grating, a hard-constrained PINN, a
 on the [showcase page](https://fhg-iisb.github.io/jNO/getting-started/showcase/).
 
 > [!NOTE]
-> Research code under active development: the API may still change between minor versions. Each docs
-> page states its scope and known limits.
+> Research code under active development: the API may still change between minor versions.
 
 ## What is in jNO
 
@@ -117,7 +121,7 @@ on the [showcase page](https://fhg-iisb.github.io/jNO/getting-started/showcase/)
 | [Bayesian](https://fhg-iisb.github.io/jNO/ml/bayesian/) | NUTS, HMC, MALA, SGLD, VI per parameter | stable |
 | [Training tools](https://fhg-iisb.github.io/jNO/ml/lora/) | LoRA and PEFT, explainability, data and model parallelism, W&B, checkpointing, IREE export | stable |
 
-More than 50 worked [tutorials](https://fhg-iisb.github.io/jNO/tutorials/) cover flow (up to vortex shedding and LES),
+More than 90 worked [tutorials](https://fhg-iisb.github.io/jNO/tutorials/) cover flow (up to vortex shedding and LES),
 fracture, elastodynamics, melt pools, droplets, Maxwell, coupled problems, inverse and Bayesian problems
 and operator learning.
 
