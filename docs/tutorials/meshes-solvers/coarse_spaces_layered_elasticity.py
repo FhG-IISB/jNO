@@ -71,47 +71,24 @@ for p in PARTS:  # GenEO closes the gap: the contrast costs almost nothing
 
 if out := os.environ.get("JNO_FIGURE_DATA"):
     # The figures follow the CG iterates e_k = u_k - u_ref of the three preconditioners at the last contrast and
-    # the most subdomains. `fem.solve(linear=jno.solve.cg(maxiter=k))` would return iterate k, but a solve that
-    # stops short of the residual gate raises (no public iterate history or callback), so the iteration is
-    # repeated by hand here with the preconditioner applier jNO materialises for the solve (see the git-bug).
+    # the most subdomains: `truncate=True` returns iterate k of a solve stopped after k steps.
     import jax.numpy as jnp
 
-    ref = np.asarray(fem.solve(linear=jno.solve.lu()))
+    ref = np.asarray(fem.solve(linear=jno.solve.lu())).ravel()
     S = jno.precond.schwarz(parts=PARTS[-1], coarse=False)
     Q, G = jno.precond.coarse(rigid, parts=S), jno.precond.coarse(jno.space.geneo(), parts=S)
-    A, b = fem.operator[0], jnp.asarray(fem.b)
+    A = fem.operator[0]
     names, specs = ("one-level", "rigid", "geneo"), (S, Q >> S >> Q, G >> S >> G)
-
-    def applier(spec):  # the v -> M^-1 v jNO builds for this solve
-        got = []
-        fem.solve(
-            linear=jno.solve.cg(tol=1e-8, maxiter=5000), precond=lambda ctx: got.append(spec.materialize(ctx)) or got[0]
-        )
-        return got[0]
-
-    def cg_errors(M, n_max):  # preconditioned CG from zero, the error u_k - u_ref after every iteration
-        x, r = jnp.zeros_like(b), b
-        z = M(r)
-        p, rz = z, r @ z
-        errs = [x - ref.ravel()]
-        for _ in range(n_max):
-            Ap = A @ p
-            a = rz / (p @ Ap)
-            x, r = x + a * p, r - a * Ap
-            errs.append(x - ref.ravel())
-            if jnp.linalg.norm(r) <= 1e-8 * jnp.linalg.norm(b):
-                break
-            z = M(r)
-            p, rz = z + (r @ z / rz) * p, r @ z
-        return np.array(errs)
-
-    errs = {n: cg_errors(applier(sp), 600) for n, sp in zip(names, specs)}
-    for n in names:  # the hand iteration is the library's: the same count, give or take the stopping test's last step
-        assert abs(len(errs[n]) - 1 - its[CONTRASTS[-1], n, PARTS[-1]]) <= 1, n
-    k_max = max(len(e) for e in errs.values()) - 1
+    k_max = max(its[CONTRASTS[-1], n, PARTS[-1]] for n in names)
     ks = np.concatenate([[0], np.unique(np.round(np.geomspace(1, k_max, 48)).astype(int))])
+
+    def iterate(spec, k):  # CG from zero, stopped after k steps (or where it converges)
+        if k == 0:
+            return np.zeros_like(ref)
+        return np.asarray(fem.solve(linear=jno.solve.cg(tol=1e-8, maxiter=int(k), truncate=True), precond=spec)).ravel()
+
+    errs = {n: [iterate(sp, k) - ref for k in ks] for n, sp in zip(names, specs)}
     A_norm = lambda e: float(np.sqrt(e @ np.asarray(A @ jnp.asarray(e))))
-    at = lambda e, k: e[min(k, len(e) - 1)]  # a converged run stays at its last iterate
     mag = lambda e: np.hypot(e[0::2], e[1::2])  # DOFs interleave (u_x, u_y) per node
     np.savez_compressed(
         Path(out) / "coarse_spaces_layered_elasticity.npz",
@@ -123,6 +100,6 @@ if out := os.environ.get("JNO_FIGURE_DATA"):
         names=np.array(names),
         iterations=np.array([its[CONTRASTS[-1], n, PARTS[-1]] for n in names]),
         u_ref=ref.reshape(-1, 2),
-        err_mag=np.array([[mag(at(errs[n], k)) for k in ks] for n in names], dtype=np.float32),
-        err_energy=np.array([[A_norm(at(errs[n], k)) for k in ks] for n in names]),
+        err_mag=np.array([[mag(e) for e in errs[n]] for n in names], dtype=np.float32),
+        err_energy=np.array([[A_norm(e) for e in errs[n]] for n in names]),
     )
