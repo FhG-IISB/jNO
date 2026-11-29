@@ -1107,8 +1107,16 @@ class VectorView(_DelegatesToPlaceholder):
             # Stack the three scalar components onto a NEW last axis (like ``jacobian``), not ``concat``
             # (concatenate-on-last): for an FEM test function each component is per-DOF ``(n_quad, n_dof)``,
             # which concat would merge into ``(n_quad, 3·n_dof)``; stacking gives the correct
-            # ``(n_quad, n_dof, 3)`` vector. Identical to concat for 1-D (nodal/network) components.
-            return VectorView(FunctionCall(lambda *cs: jnp.stack(cs, axis=-1), [cx, cy, cz], "stack"))
+            # ``(n_quad, n_dof, 3)`` vector. A per-point field's components keep their axis, ``(n, 1)`` (see
+            # ``_component_keeps_axis``): that axis goes before stacking, or the curl is ``(n, 1, 3)`` and a
+            # product with an ``(n, 3)`` field broadcasts to ``(n, n, 3)``.
+            from . import _component_keeps_axis
+
+            if _component_keeps_axis(self._expr):
+                fn = lambda *cs: jnp.stack([c[..., 0] for c in cs], axis=-1)  # noqa: E731
+            else:
+                fn = lambda *cs: jnp.stack(cs, axis=-1)  # noqa: E731
+            return VectorView(FunctionCall(fn, [cx, cy, cz], "stack"))
         raise ValueError("curl requires 2 or 3 spatial variables")
 
     # -- reductions / pairwise --
