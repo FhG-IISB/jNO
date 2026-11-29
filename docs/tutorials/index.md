@@ -143,6 +143,12 @@ differences, finite volumes and a PINN, plus one problem each for RCWA and PEEC.
 
     Decaying turbulence at 384²: filaments cascade to small scales while vortices merge into large ones.
 
+-   ![](fluids/kelvin_helmholtz_spectral_card.png)
+
+    **[Kelvin–Helmholtz in a channel](fluids/kelvin-helmholtz-spectral.md)** · spectral
+
+    A shear layer rolls up into two vortices that pair, on Fourier × Chebyshev modes between two walls.
+
 -   ![](fluids/forward_facing_step_fvm_card.png)
 
     **[Mach 3 step](fluids/forward-facing-step-fvm.md)** · FVM

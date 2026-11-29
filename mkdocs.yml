@@ -256,6 +256,7 @@ nav:
       - "Sod shock tube (FVM)": tutorials/fluids/sod-shock-tube-fvm.md
       - "Lid-driven cavity (FVM)": tutorials/fluids/lid-driven-cavity-fvm.md
       - "2-D turbulence (spectral)": tutorials/fluids/turbulence-2d-spectral.md
+      - "Kelvin–Helmholtz instability in a channel (spectral)": tutorials/fluids/kelvin-helmholtz-spectral.md
       - "Mach 3 flow over a forward-facing step (FVM)": tutorials/fluids/forward-facing-step-fvm.md
       - "Leapfrogging vortex rings (3-D spectral)": tutorials/fluids/leapfrogging-vortex-rings-3d.md
       - "Taylor–Green vortex: breakdown to turbulence (3-D)": tutorials/fluids/taylor-green-vortex-3d.md
