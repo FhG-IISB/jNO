@@ -1,5 +1,4 @@
 import os
-import time
 from pathlib import Path
 
 # --8<-- [start:code]
@@ -7,19 +6,9 @@ from pathlib import Path
 
     (u.grad)u - nu lap u + grad p = 0,   div u = 0,   Re = U L / nu = 100
 
-In 2-D, Taylor-Hood P2/P1 costs about 2.9x the DOFs of stabilised P1/P1. In **3-D** the gap is wider,
-because a P2 tetrahedron carries 10 nodes to P1's 4: measured below at **5.1x**.
-
-That is not an accounting curiosity. Measured on one 8 GB card with the direct solve this script uses,
-the mesh each pair reaches before it runs out of GPU memory (a cuBLAS allocation failure, not a
-convergence failure -- both were checked):
-
-    Taylor-Hood P2/P1    N = 6  fits (6,934 dofs)    N = 8  OOM (15,468 dofs)
-    stabilised P1/P1     N = 10 fits (5,324 dofs)    N = 12 OOM (8,788 dofs)
-
-The DOF ceiling is roughly the same for both -- it is the factorisation -- but the equal-order pair
-spends those DOFs on about **5x more mesh**. The head-to-head below therefore runs at N = 6, the
-finest cube where BOTH fit.
+In 2-D, Taylor-Hood P2/P1 costs about 2.9x the unknowns of stabilised P1/P1. In 3-D the gap is wider,
+because a P2 tetrahedron carries 10 nodes to P1's 4: about 5x on the same mesh. The head-to-head below
+runs both pairs on a structured N = 6 cube.
 
 This is the same formulation as the 2-D stabilised tutorial -- SUPG on momentum, PSPG on continuity,
 `dom.cell_metric` for a direction-aware `tau` -- written for three dimensions by changing the
@@ -110,13 +99,12 @@ print(f"3-D lid-driven cavity, {N}x{N}x{N} structured tets, Re = {RE_LADDER[-1]:
 runs = {}
 for label, order, stab in (("stabilised P1/P1", 1, True), ("Taylor-Hood P2/P1", 2, False)):
     d, fem = cavity3d(order=order, stabilised=stab)
-    t0 = time.time()
     sol = climb(fem)
-    runs[label] = (fem, sol, time.time() - t0)
-    print(f"{label:<18}: {fem.dofs:6d} dofs   solved in {runs[label][2]:5.1f} s")
+    runs[label] = (fem, sol)
+    print(f"{label:<18}: {fem.dofs:6d} dofs")
 
-fem_s, sol_s, _ = runs["stabilised P1/P1"]
-fem_t, sol_t, _ = runs["Taylor-Hood P2/P1"]
+fem_s, sol_s = runs["stabilised P1/P1"]
+fem_t, sol_t = runs["Taylor-Hood P2/P1"]
 print(f"\nTaylor-Hood costs {fem_t.dofs / fem_s.dofs:.1f}x the DOFs (a P2 tet carries 10 nodes to P1's 4)")
 
 zs, ux_s = centreline(fem_s, sol_s)
@@ -140,7 +128,6 @@ print("\nEqual-order tracks the stable pair in 3-D, at a fifth of the degrees of
 # The head-to-head above stays at N = 6; the figure is the stabilised pair on a finer cube.
 if out := os.environ.get("JNO_FIGURE_DATA"):
     NFIG = int(os.environ.get("NFIG", 20))
-    t0 = time.time()
     fem = cavity3d(n=NFIG)[1]
     sol = climb(fem)
     pts = np.asarray(fem.points)
@@ -148,5 +135,5 @@ if out := os.environ.get("JNO_FIGURE_DATA"):
     i = np.rint(pts * NFIG).astype(int)  # the structured lattice: node (ix, iy, iz)
     field = np.zeros((NFIG + 1,) * 3 + (3,))  # indexed [ix, iy, iz]
     field[i[:, 0], i[:, 1], i[:, 2]] = uv
-    print(f"figure run: {NFIG}^3 cube, {fem.dofs} dofs, {time.time() - t0:.0f} s")
+    print(f"figure run: {NFIG}^3 cube, {fem.dofs} dofs")
     np.savez_compressed(Path(out) / "cavity_3d_equal_order.npz", u=field.astype(np.float32), n=NFIG, re=RE_LADDER[-1])

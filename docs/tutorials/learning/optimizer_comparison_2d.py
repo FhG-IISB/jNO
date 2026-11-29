@@ -1,5 +1,4 @@
 import os
-import time
 from pathlib import Path
 
 # --8<-- [start:code]
@@ -38,22 +37,20 @@ runs = {  # name -> [(optimizer, steps), ...]
 }
 
 fine = jno.shape.rect(0, 0, 1, 1).structured(n=128).domain()  # where the snapshots are drawn
-snapshots, errors, seconds = {}, {}, {}
+snapshots, errors = {}, {}
 for name, stages in runs.items():
     net = jno.nn(foundax.mlp(2, hidden_dims=40, num_layers=3, activation=jax.nn.tanh, key=jax.random.PRNGKey(0)))
     u = (net(x, y) * bubble).scalar.bind(x=x, y=y)  # hard u = 0 on the boundary
     crux = jno.core([(-(u.xx + u.yy) - f).mse], domain=d)
-    snapshots[name], seconds[name] = [], 0.0
+    snapshots[name] = []
     for optimizer, steps in stages:
         net.optimizer(optimizer)
         for _ in range(steps // CHUNK):
-            t0 = time.time()
             crux.solve(CHUNK, log=False)
-            seconds[name] += time.time() - t0
             snapshots[name].append(np.asarray(crux.eval([u], domain=fine)[0]).ravel())
     u_h, u_ref = (np.asarray(v).ravel() for v in crux.eval([u, u_exact]))
     errors[name] = float(np.linalg.norm(u_h - u_ref) / np.linalg.norm(u_ref))  # reference: the u_exact above
-    print(f"{name:22s} rel-L2 = {errors[name]:.2e}   {seconds[name]:5.0f} s")
+    print(f"{name:22s} rel-L2 = {errors[name]:.2e}")
 # --8<-- [end:runs]
 
 assert max(errors["SS-ESOAP"], errors["Adam, then SSBroyden"]) < 0.5 * errors["Adam"]  # the curvature-aware ones win
@@ -71,5 +68,4 @@ if out := os.environ.get("JNO_FIGURE_DATA"):
         frames=np.array([snapshots[n] for n in runs], dtype=np.float32),  # (optimiser, snapshot, node)
         steps=CHUNK * (1 + np.arange(STEPS // CHUNK)),
         errors=[errors[n] for n in runs],
-        seconds=[seconds[n] for n in runs],
     )

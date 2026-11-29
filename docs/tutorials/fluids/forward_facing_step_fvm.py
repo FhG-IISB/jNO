@@ -113,9 +113,11 @@ hall = [(0, 0), (0.6, 0), (0.6, 0.2), (3, 0.2), (3, 1), (0, 1)]
 flow, traj = march(hall, H, T, ("e0", "e1", "e2", "e4"), ("e5",), FRAMES)  # traj: (frames, 4, cells)
 cells = np.asarray(flow.centroids)
 rho, pres = traj[:, 0], pressure(traj)
-bad = pres <= 0  # the pressure of a conserved state can leave the physical range: the scheme does not guard it
+bad = pres <= 0  # cell states whose pressure is not positive
 k, c = np.unravel_index(np.argmin(pres), pres.shape)
-print(f"{flow._N} cells; density in [{rho.min():.3f}, {rho.max():.3f}], pressure in [{pres.min():.3f}, {pres.max():.3f}]")
+print(
+    f"{len(cells)} cells; density in [{rho.min():.3f}, {rho.max():.3f}], pressure in [{pres.min():.3f}, {pres.max():.3f}]"
+)
 print(
     f"pressure not positive in {bad.sum()} of {bad.size} cell states; the lowest at ({cells[c, 0]:.3f}, {cells[c, 1]:.3f}), t = {k * T / (FRAMES - 1):.2f}"
 )

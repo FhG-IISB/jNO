@@ -20,7 +20,7 @@ import numpy as np
 
 import jno
 
-jax.config.update("jax_enable_x64", True)  # the potential is tiny against its gradient; float32 stalls CG
+jax.config.update("jax_enable_x64", True)  # the potential is tiny against its gradient
 run = jno.setup(__file__)
 BR, RI, RO, RFAR = 1.2, 0.02, 0.05, 0.2  # remanence [T], bore and outer radius, truncation radius [m]
 H = 0.0006  # element size in the magnets and the bore; the air outside is coarser

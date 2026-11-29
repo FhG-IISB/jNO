@@ -41,7 +41,9 @@ SSBroyden after 3200 steps:
 | SS-ESOAP | $3.9\times10^{-2}$ |
 | Adam, then SSBroyden | $3.6\times10^{-2}$ |
 
-The two optimizers that use curvature information reach less than half of Adam's error. Adam fits the large scale
+The two optimizers that use curvature information reach less than half of Adam's error, and the script asserts
+that. The digits vary between runs and devices (another run: Adam $9.8\times10^{-2}$, SOAP $1.4\times10^{-1}$,
+SS-ESOAP $3.1\times10^{-2}$, SSBroyden $2.9\times10^{-3}$); that ordering is what holds. Adam fits the large scale
 first and has not reached the ripple at this budget. Other entries of `jno.optimizers` (`nncg`, `lm`, `engd`, `score`)
 plug into the same loop; see [the optimizer guide](../../ml/optimizer-lr.md).
 
