@@ -24,10 +24,10 @@ net.optimizer(optax.adam(3e-3))
 
 bubble = x * (1 - x) * y * (1 - y)
 w = net(x, y) * bubble  # hard u = 0 on the boundary
-ux, uy = jno.np.grad(w, x), jno.np.grad(w, y)  # not w.scalar.bind(...).x, which .integrate() cannot evaluate yet
+u = w.scalar.bind(x=x, y=y)
 f = 2 * (x * (1 - x) + y * (1 - y))  # -Δ[x(1-x)y(1-y)]
 
-energy = (0.5 * (ux**2 + uy**2) - f * w).integrate(quadrature="gauss")  # J[u], element Gauss points
+energy = (0.5 * (u.x**2 + u.y**2) - f * u).integrate(quadrature="gauss")  # J[u], element Gauss points
 # --8<-- [end:energy]
 
 # --8<-- [start:solve]
@@ -49,8 +49,8 @@ if out := os.environ.get("JNO_FIGURE_DATA"):  # the same training again, in chun
     net = jno.nn(foundax.mlp(2, hidden_dims=48, num_layers=4, activation=jax.nn.tanh, key=jax.random.PRNGKey(0)))
     net.optimizer(optax.adam(3e-3))
     w = net(x, y) * bubble
-    ux, uy = jno.np.grad(w, x), jno.np.grad(w, y)
-    crux = jno.core([(0.5 * (ux**2 + uy**2) - f * w).integrate(quadrature="gauss")], domain=d)
+    u = w.scalar.bind(x=x, y=y)
+    crux = jno.core([(0.5 * (u.x**2 + u.y**2) - f * u).integrate(quadrature="gauss")], domain=d)
     epochs = np.unique(np.round(np.geomspace(1, 4000, 100)).astype(int))
     frames = [np.asarray(crux.eval([w], domain=fine)[0]).ravel()]  # the untrained network
     xs, ys, ref = (np.asarray(crux.eval([c], domain=fine)[0]).ravel() for c in (x, y, bubble))

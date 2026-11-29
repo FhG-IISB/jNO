@@ -1176,8 +1176,12 @@ class core:
         Returns:
             list: the wrapped constraints, in order.
         """
+        from .trace.views import _VIEW_TYPES
+
         wrapped: List[Any] = []
         for expr in constraints:
+            if isinstance(expr, _VIEW_TYPES):
+                expr = expr._expr  # a typed view (`u.x`, `(...).integrate()` on a bound field) is its Placeholder
             if isinstance(expr, (OperationDef, OperationCall)):
                 wrapped.append(expr)
             elif isinstance(expr, Hessian) and isinstance(expr.target, (OperationDef, OperationCall)):
