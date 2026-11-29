@@ -2887,7 +2887,10 @@ def move_mesh(domain: Any, displacement: np.ndarray, *, copy: bool = True, check
                 "(the mesh would tangle). Take a smaller step, harmonic_extension the boundary motion into "
                 "the interior, or remesh_with_mmg + transfer_solution instead of a connectivity-preserving move."
             )
-    return _domain_from_arrays(domain, new_pts, cells, bfacets, copy=copy)
+    # The cells are the same, so each named volume region keeps its cells: without them a domain of named
+    # bodies would lose the bodies' names on the moved mesh.
+    cell_refs, ref_names = _material_refs(domain, cells.shape[0], dim)
+    return _domain_from_arrays(domain, new_pts, cells, bfacets, copy=copy, cell_refs=cell_refs, ref_names=ref_names)
 
 
 # ---------------------------------------------------------------------------
