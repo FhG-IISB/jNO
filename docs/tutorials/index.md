@@ -155,6 +155,12 @@ differences, finite volumes and a PINN, plus one problem each for RCWA and PEEC.
 
     Two vortex rings pass through each other twice: 3-D Navier–Stokes, checked against Saffman's ring speed.
 
+-   ![](fluids/taylor_green_vortex_3d_card.png)
+
+    **[Taylor–Green vortex](fluids/taylor-green-vortex-3d.md)** · spectral
+
+    A smooth 3-D vortex array rolls up into tangled vortex tubes at Re 400; the energy budget closes to 3e-7.
+
 </div>
 
 ## Solids and fracture
