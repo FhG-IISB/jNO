@@ -8612,7 +8612,7 @@ def _fem_impl(
     # A function in the term list is not a term: a nonlocal term is written as math (d.irradiation(T) for
     # radiation, (expr * dV).integrate() - P for an integral equation) and lowered by jno.fem itself.
     for c in constraints:
-        if callable(c) and not isinstance(c, Placeholder):
+        if callable(c) and not isinstance(c, Placeholder) and not _is_view(c):  # a bound view is callable too
             raise TypeError(
                 f"jno.fem: got a callable {type(c).__name__!s} in the term list. Terms are written as math, not as "
                 "residual functions: radiation is d.eps(T) * (SIGMA * T**4 - d.irradiation(T)) * v * dS, an integral "

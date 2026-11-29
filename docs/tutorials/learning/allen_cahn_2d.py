@@ -39,8 +39,8 @@ net.optimizer(optax.adam(optax.warmup_cosine_decay_schedule(0.0, 2e-3, 10, 12_00
 # --8<-- [start:residual]
 u = net(t, jno.np.concat([x, y])).scalar.bind(x=x, y=y, t=t)
 pde = u.t - ε**2 * (u.xx + u.yy) - u + u**3 - f
-ini = net(t0, jno.np.concat([x0, y0])) - front(x0, y0, t0)  # the same field at t = 0
-bc = net(tb, jno.np.concat([xb, yb])) - front(xb, yb, tb)  # and on the sides, where the front has not arrived
+ini = u(x0, y0, t0) - front(x0, y0, t0)  # the same field at t = 0
+bc = u(xb, yb, tb) - front(xb, yb, tb)  # and on the sides, where the front has not arrived
 # --8<-- [end:residual]
 
 # --8<-- [start:solve]

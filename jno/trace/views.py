@@ -3491,6 +3491,39 @@ def _make_named_with_partials_cls(view_cls):
         # tutorials write the explicit form ``u.xx + u.yy`` etc., which reads
         # like the math and is unambiguous about which axes participate.
 
+        def __call__(self, *coords, **named):
+            """The same field at other coordinates: ``u(*d.variable("initial"))`` or ``u(x=x0, t=t0)``.
+
+            Every bound coordinate in the expression is replaced by the one given for it, and the result is
+            bound to the new coordinates, so its ``.x`` / ``.t`` still work. A positional coordinate goes to
+            the bound one on the same axis (``x``, ``y``, ``z`` by dimension, or time), whatever order the
+            network takes its inputs in; a time coordinate with no bound counterpart (a steady binding) is
+            left out. A keyword names the bound coordinate itself.
+            """
+            from . import Variable, substitute
+
+            cv = object.__getattribute__(self, "_coord_vars")
+            axis_of = lambda v: (getattr(v, "axis", "spatial"), tuple(getattr(v, "dim", None) or ()))
+            new = dict(named)
+            for v in coords:
+                names = [n for n, b in cv.items() if axis_of(b) == axis_of(v)]
+                if not names and getattr(v, "axis", "spatial") == "temporal":
+                    continue
+                if len(names) != 1 or names[0] in new:
+                    raise TypeError(
+                        f"calling a bound view: {v!r} matches no single bound coordinate of {sorted(cv)} "
+                        "(or it is given twice); name it, e.g. u(x=x0, t=t0)."
+                    )
+                new[names[0]] = v
+            extra = sorted(set(new) - set(cv))
+            if extra or not new or not all(isinstance(v, Variable) for v in new.values()):
+                raise TypeError(
+                    f"calling a bound view takes coordinate Variables for its bound names {sorted(cv)}; "
+                    f"got {sorted(new) if not extra else extra}."
+                )
+            expr = substitute(self._expr, {cv[n]: v for n, v in new.items()})
+            return _with_scheme(type(self)(expr, {**cv, **new}), getattr(self, "_bind_scheme", None))
+
         @property
         def fd(self):
             """Finite-difference partial-derivative namespace.

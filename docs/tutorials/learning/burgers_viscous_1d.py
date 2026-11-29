@@ -37,7 +37,7 @@ def burgers(strategy):
 
     u = (net(x, t) * (1 - x**2)).scalar.bind(x=x, t=t)  # hard u(-1, t) = u(1, t) = 0
     pde = u.t + u * u.x - ν * u.xx
-    ini = net(x0, t0) * (1 - x0**2) + sin(π * x0)  # u(x, 0) = -sin(πx)
+    ini = u(x0, t0) + sin(π * x0)  # u(x, 0) = -sin(πx)
     return jno.core([pde.mse, ini.mse]), u, x, t
 
 

@@ -46,7 +46,7 @@ After 12 000 epochs, on a space-time grid finer than the collocation points:
 | region | rel. $L^2$ error |
 |---|---|
 | whole domain | $1.1\times10^{-2}$ |
-| within 0.06 of the front | $2.6\times10^{-2}$ |
+| within 0.06 of the front | $2.5\times10^{-2}$ |
 
 ## Full script
 
