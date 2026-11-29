@@ -283,6 +283,7 @@ nav:
       - "Strip footing consolidation (Biot)": tutorials/multiphysics/footing-consolidation.md
       - "Piezoelectric bimorph (electro-mechanics)": tutorials/multiphysics/piezo-bimorph.md
       - "Electro-osmosis (patterned wall charge)": tutorials/multiphysics/electro-osmotic-flow.md
+      - "A ship in ocean waves": tutorials/multiphysics/ship-in-waves.md
     - Inverse problems and design:
       - "Inverse parameter (PINN)": tutorials/inverse-design/inverse-parameter.md
       - "Inverse source (FDM)": tutorials/inverse-design/inverse-source-fdm.md

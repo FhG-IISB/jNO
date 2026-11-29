@@ -305,6 +305,12 @@ differences, finite volumes and a PINN, plus one problem each for RCWA and PEEC.
 
     Charged walls drive a flow through a 5 % Debye layer; opposite patches turn it back in recirculation cells.
 
+-   ![](multiphysics/ship_in_waves_card.png)
+
+    **[A ship in ocean waves](multiphysics/ship-in-waves.md)** · FEM · coupling
+
+    A cargo ship hogs and sags in a wave of its own length: potential-flow water loads the hull girder.
+
 </div>
 
 ## Inverse problems and design
