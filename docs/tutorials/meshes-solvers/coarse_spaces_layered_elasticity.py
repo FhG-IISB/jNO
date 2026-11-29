@@ -44,7 +44,7 @@ def cg_iterations(fem, precond, ref):  # every solve is checked against the spar
     return fem.stats["linear_iterations"]["total"]
 
 
-its, solved = {}, {}
+its = {}
 for contrast in CONTRASTS:
     fem, (x, y) = layered_block(contrast)
     ref = np.asarray(fem.solve(linear=jno.solve.lu()))
@@ -56,7 +56,6 @@ for contrast in CONTRASTS:
         its[contrast, "one-level", p] = cg_iterations(fem, S, ref)
         its[contrast, "rigid", p] = cg_iterations(fem, Q >> S >> Q, ref)  # balancing Neumann-Neumann
         its[contrast, "geneo", p] = cg_iterations(fem, G >> S >> G, ref)
-    solved[contrast] = fem, S
     print(f"contrast {contrast:g}  ({fem.dofs} dofs): CG iterations to 1e-8")
     for name in ("one-level", "rigid", "geneo"):
         print(f"  {name:10s}" + "".join(f"  parts={p:<3d} {its[contrast, name, p]:4d}" for p in PARTS))
@@ -71,16 +70,59 @@ for p in PARTS:  # GenEO closes the gap: the contrast costs almost nothing
 # --8<-- [end:code]
 
 if out := os.environ.get("JNO_FIGURE_DATA"):
-    from jno.utils.solver.geneo import geneo_space
+    # The figures follow the CG iterates e_k = u_k - u_ref of the three preconditioners at the last contrast and
+    # the most subdomains. `fem.solve(linear=jno.solve.cg(maxiter=k))` would return iterate k, but a solve that
+    # stops short of the residual gate raises (no public iterate history or callback), so the iteration is
+    # repeated by hand here with the preconditioner applier jNO materialises for the solve (see the git-bug).
+    import jax.numpy as jnp
 
-    fem, S = solved[1e4]
-    nev = 12
-    Z, counts = geneo_space(fem, fem.operator[0], S._pattern, 0.2, nev, who="figure")
+    ref = np.asarray(fem.solve(linear=jno.solve.lu()))
+    S = jno.precond.schwarz(parts=PARTS[-1], coarse=False)
+    Q, G = jno.precond.coarse(rigid, parts=S), jno.precond.coarse(jno.space.geneo(), parts=S)
+    A, b = fem.operator[0], jnp.asarray(fem.b)
+    names, specs = ("one-level", "rigid", "geneo"), (S, Q >> S >> Q, G >> S >> G)
+
+    def applier(spec):  # the v -> M^-1 v jNO builds for this solve
+        got = []
+        fem.solve(
+            linear=jno.solve.cg(tol=1e-8, maxiter=5000), precond=lambda ctx: got.append(spec.materialize(ctx)) or got[0]
+        )
+        return got[0]
+
+    def cg_errors(M, n_max):  # preconditioned CG from zero, the error u_k - u_ref after every iteration
+        x, r = jnp.zeros_like(b), b
+        z = M(r)
+        p, rz = z, r @ z
+        errs = [x - ref.ravel()]
+        for _ in range(n_max):
+            Ap = A @ p
+            a = rz / (p @ Ap)
+            x, r = x + a * p, r - a * Ap
+            errs.append(x - ref.ravel())
+            if jnp.linalg.norm(r) <= 1e-8 * jnp.linalg.norm(b):
+                break
+            z = M(r)
+            p, rz = z + (r @ z / rz) * p, r @ z
+        return np.array(errs)
+
+    errs = {n: cg_errors(applier(sp), 600) for n, sp in zip(names, specs)}
+    for n in names:  # the hand iteration is the library's: the same count, give or take the stopping test's last step
+        assert abs(len(errs[n]) - 1 - its[CONTRASTS[-1], n, PARTS[-1]]) <= 1, n
+    k_max = max(len(e) for e in errs.values()) - 1
+    ks = np.concatenate([[0], np.unique(np.round(np.geomspace(1, k_max, 48)).astype(int))])
+    A_norm = lambda e: float(np.sqrt(e @ np.asarray(A @ jnp.asarray(e))))
+    at = lambda e, k: e[min(k, len(e) - 1)]  # a converged run stays at its last iterate
+    mag = lambda e: np.hypot(e[0::2], e[1::2])  # DOFs interleave (u_x, u_y) per node
     np.savez_compressed(
         Path(out) / "coarse_spaces_layered_elasticity.npz",
         points=np.asarray(fem.points),
-        part=np.asarray(S._pattern.part)[0::2],  # DOFs interleave (u_x, u_y) per node
-        n_parts=S._pattern.p,
-        geneo_dense=np.asarray(Z.todense()),
-        geneo_counts=np.asarray(counts),
+        cells=np.asarray(fem.mesh.cells_dict["triangle"]),
+        part=np.asarray(S._pattern.part)[0::2],
+        n_parts=PARTS[-1],
+        ks=ks,
+        names=np.array(names),
+        iterations=np.array([its[CONTRASTS[-1], n, PARTS[-1]] for n in names]),
+        u_ref=ref.reshape(-1, 2),
+        err_mag=np.array([[mag(at(errs[n], k)) for k in ks] for n in names], dtype=np.float32),
+        err_energy=np.array([[A_norm(at(errs[n], k)) for k in ks] for n in names]),
     )

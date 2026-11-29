@@ -13,9 +13,15 @@ The problem is plane-strain elasticity on a $4\times1$ block, clamped on the lef
 weight. It is made of four layers whose stiffness alternates between $E=10^4$ and $E=10^4/c$. A contrast
 $c=1$ is a homogeneous block.
 
-![Top: the 4×1 block cut into its 64 METIS subdomains (one colour each), with black lines at the three layer interfaces; the subdomains ignore the layers, and the rectangle marks the window shown below. Bottom: the magnitude of the last GenEO vector kept by subdomain 3 at contrast 10^4, a motion that lives on that one subdomain and slides across the soft layers.](coarse_spaces_layered_elasticity.png)
+![The layered block at contrast 10^4, 64 subdomains. Three panels one above the other, one per preconditioner (one-level Schwarz, rigid-body coarse space, GenEO coarse space), show the CG error |u_k - u| over the block on one logarithmic colour scale while k grows. The one-level error stays large over the whole block for hundreds of iterations. With rigid-body modes it fades slowly and lingers in the soft layers. With GenEO it is gone after a few dozen iterations.](coarse_spaces_layered_elasticity.gif)
 
-*Top: the partition `S` uses. Bottom: one computed GenEO vector, which is zero outside its subdomain (and its overlap). Subdomain 3 keeps 12 vectors; the 64 subdomains keep 339 in all, from 1 to 12 each (about 5 on average), against 3 each (192 in all) for the rigid-body modes.*
+*The CG error $|u_k-u|$ over the block, for the three preconditioners at the same iteration $k$, on one logarithmic scale (relative to the largest displacement of the solution). Layers are marked on the right (stiff and soft), the faint lines are the 64 subdomains, the left edge is the clamp. Each panel names its iteration count and the energy norm of its error relative to the starting one; a preconditioner that has reached the tolerance is marked converged. Contrast $10^4$, 64 subdomains.*
+
+The still below shows the problem itself, so that the picture above has something to refer to.
+
+![The 4 by 1 block sagging under its own weight, clamped at the left edge (hatched). Stiff layers are drawn blue-grey, soft layers orange, the thin outlines are the 64 subdomains and the dashed rectangle is the undeformed block.](coarse_spaces_layered_elasticity.png)
+
+*The solution at contrast $10^4$: the block sags under its own weight, displacement magnified four times. The subdomain outlines (METIS) ignore the layers: most subdomains hold both materials.*
 
 ## One value for the rigid-body modes
 
@@ -63,8 +69,12 @@ that vanishes entirely is dropped and logged.
 
 ## Result
 
-METIS cuts the block into compact subdomains with no regard for the layers (top of the figure), so most
-subdomains hold both materials. Without a coarse space the iterations grow steadily with the number of
+The animation shows the three runs at contrast $10^4$ and 64 subdomains. One-level Schwarz leaves a smooth
+error over the whole block for hundreds of iterations, because information crosses one subdomain per
+iteration. The rigid-body modes remove that smooth part, but at the iterations where it is gone the error
+that is left sits in the soft layers, the sliding motions the three rigid modes cannot represent. GenEO has
+no such leftover: its error is below the plotted range after a few dozen iterations. Across the subdomain
+counts the picture is the table. Without a coarse space the iterations grow steadily with the number of
 subdomains. The rigid-body modes flatten that growth for both materials, but the high-contrast counts stay
 well above the homogeneous ones. With GenEO the two materials land on the same counts:
 
@@ -74,9 +84,13 @@ well above the homogeneous ones. With GenEO the two materials land on the same c
 | rigid-body modes | 46 / 56 / 45 | 73 / 136 / 110 |
 | GenEO | 23 / 39 / 36 | 26 / 38 / 40 |
 
-The problem has 4,068 DOFs. GenEO's vectors are
-built from local eigenproblems: the one drawn above, from a subdomain that straddles the soft layers, is
-a sliding motion that a translation or a rotation cannot represent.
+The problem has 4,068 DOFs. GenEO's vectors are built from local eigenproblems, so a subdomain that
+straddles a soft layer contributes the sliding motion that a translation or a rotation cannot represent.
+
+The animation follows the CG iterates $u_k$ from a zero start. `jno.solve.cg` returns only the final answer,
+so the figure code after the listing repeats the same preconditioned CG step by step, with the preconditioner
+that jNO builds for the solve, and checks that it takes the same number of iterations (give or take the last
+step of the stopping test).
 
 See [Coarse spaces and deflation](../../methods/solvers/coarse-and-schwarz.md#coarse-spaces-and-deflation-jnoprecondcoarse) for
 every form a space can take and every way to combine `coarse` with another preconditioner.
