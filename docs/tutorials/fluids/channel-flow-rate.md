@@ -2,17 +2,28 @@
 
 <span class="tutorial-tag">FEM</span> [:material-download: `channel_flow_rate.py`](channel_flow_rate.py){ .tutorial-download download="channel_flow_rate.py" }
 
-Stokes flow through a channel is usually driven by a pressure you choose. Here the **flow rate** `Q` is
-prescribed instead, and the inlet pressure that delivers it is solved for. That pressure is a single
-number, so it is a **constant unknown**: `P = d.unknown.scalar(constant=True)`.
+A pump delivers a fixed flow rate through a channel. What inlet pressure does it take? Stokes flow is usually
+driven by a pressure you choose; here the flow rate $Q$ is fixed instead, and the inlet pressure that delivers it
+is one more unknown, a single number.
 
 ![The speed in a channel, darkest on the axis, with the velocity profile u_x(y) drawn at three stations
 as a curve whose horizontal extent is u_x; the three profiles are the same parabola.](channel_flow_rate.png)
 
-The shading is the speed of the computed velocity; the curves are the computed profile $u_x(y)$ at three
-stations along the channel, each a parabola that peaks at $1.5\,Q/H$.
+The speed of the computed velocity, with the profile $u_x(y)$ at three stations, each a parabola peaking at
+$1.5\,Q/H$.
 
-## The unknowns and their test functions
+## The problem
+
+Stokes flow in a channel of length $L$ and height $H$, no slip on the walls, a traction $-P\,\mathbf n$ at the inlet
+with $P$ unknown, and one extra equation for it:
+
+$$-\Delta\mathbf u + \nabla p = 0,\qquad \nabla\!\cdot\mathbf u = 0,\qquad \int_\text{inlet} u_x\,dy = Q .$$
+
+The exact answer is the Poiseuille value $P=12\,Q\,L/H^3$.
+
+## The jNO code
+
+The inlet pressure is a **constant unknown**, and each test function comes from its own unknown:
 
 ```python
 u = d.unknown.vector(2, order=2)                   # Taylor-Hood velocity
@@ -21,9 +32,8 @@ P = d.unknown.scalar(constant=True, name="P_in")   # the inlet pressure: one val
 v, q, W = u.test(), p.test(), P.test()
 ```
 
-Each test function is derived from its unknown, so space, shape and order always match.
-
-## The term list
+`P` multiplies the inlet traction like any coefficient. Its test function `W` is one everywhere, so the flow-rate
+term integrated over the inlet is the equation $\int u_x\,dy=Q$:
 
 ```python
 fem = jno.fem(
@@ -38,19 +48,10 @@ fem = jno.fem(
 )
 ```
 
-`P` multiplies the inlet traction like any coefficient. Its test function `W` is one everywhere, so the
-term `(u.bind(x=xi, y=yi)[0] - Q/H) * W` integrated over the inlet is the equation `∫ u_x dy = Q`. Nothing else is
-needed: the constant is assembled as one extra DOF after the fields.
+## Result
 
-## What to notice
-
-- The answer is the Poiseuille value `P = 12 Q L / H³ = 7.2` to round-off, on a 32 × 32 mesh (9,540 DOFs) as
-  on a 6 × 6 one; the velocity is the parabola and the pressure the linear profile, both in the Taylor-Hood
-  space, so they are exact too.
-- `P` has no diagonal entry of its own — its only equation is the `W` row — so this is a bordered saddle
-  system and is solved directly (`linear=jno.solve.lu()`).
-- The same constant can instead be **tied** to a field on a region, `u(region) - U`, which makes the
-  field uniform there with a solved-for value. See [Boundary conditions](../../methods/fem/boundary-conditions.md#tying-a-region-to-a-constant-uregion-u).
+$P=7.2$, the Poiseuille value, to round-off, on a $6\times6$ mesh as on a $32\times32$ one: the parabola and the
+linear pressure lie in the Taylor–Hood space, so they are exact.
 
 ## Full script
 

@@ -1,61 +1,62 @@
-# Equal-order flow in 3-D: where the stabilised pair pays for itself
+# Equal-order flow in 3-D: the lid-driven cube
 
 <span class="tutorial-tag">FEM</span> [:material-download: `cavity_3d_equal_order.py`](cavity_3d_equal_order.py){ .tutorial-download download="cavity_3d_equal_order.py" }
 
-In 2-D, Taylor–Hood costs about **2.9×** the DOFs of stabilised P1/P1 — real, but not decisive. In
-3-D a P2 tetrahedron carries 10 nodes to P1's 4, and the measured ratio is **5.1×**. That is where
-equal-order stops being a nicety.
-
-The formulation is the [2-D one](navier-stokes-stabilised-2d.md) with a longer coordinate list:
-`d.unknown.vector(3)`, `jno.np.jacobian(w, [x, y, z])`, and `d.cell_metric` returning a 3×3 tensor
-instead of 2×2. Nothing about SUPG/PSPG is dimension-specific.
+A cube of fluid whose lid slides sideways: the lid-driven cavity in three dimensions. Equal-order P1/P1 elements
+with SUPG/PSPG stabilisation solve it, and the inf-sup stable Taylor–Hood pair checks the answer. In 3-D the
+equal-order pair matters: a P2 tetrahedron carries 10 nodes to P1's 4, so Taylor–Hood needs about five times the
+unknowns on the same mesh.
 
 ![Speed in the 3-D lid-driven cavity at Re = 100 on two planes through the unit cube, in viridis from dark purple at rest to yellow under the lid, with white in-plane streamlines: on the plane y = 1/2 (left) one large clockwise vortex under the moving lid, on the plane z = 3/4 (right) the flow turning around in the horizontal plane.](cavity_3d_equal_order.png)
 
-The figure is the stabilised P1/P1 solution on a finer $20^3$ cube than the head-to-head below (37,044 DOFs). It draws the nodal speed $|\mathbf u|$ on two planes of the cube, as the linear field it is; the streamlines follow the in-plane velocity components, interpolated bilinearly between nodes (a derived quantity). The lid moves in $+x$, tapered to zero on its edges.
+The stabilised P1/P1 solution on a $20^3$ cube: the speed on two planes, with in-plane streamlines. The lid moves
+in $+x$, tapered to zero on its edges.
 
-## The resource wall is the point
+## The problem
 
-Measured on one 8 GB card with the direct solve this script uses. Both failures are **cuBLAS
-allocation failures — out of memory, not divergence** (checked, because "the stable pair failed to
-converge" would have been a much more exciting and completely wrong claim):
+Steady incompressible Navier–Stokes at $\mathrm{Re}=100$ in the unit cube:
 
-| | fits | runs out |
-|---|---|---|
-| Taylor–Hood P2/P1 | N = 6 — 6,934 DOFs | N = 8 — 15,468 DOFs |
-| **stabilised P1/P1** | N = 10 — 5,324 DOFs | N = 12 — 8,788 DOFs |
+$$(\mathbf u\!\cdot\!\nabla)\mathbf u - \nu\Delta\mathbf u + \nabla p = 0,\qquad \nabla\!\cdot\mathbf u = 0,$$
 
-The DOF ceiling is about the same for both — it is the factorisation, not the discretisation. But the
-equal-order pair spends those DOFs on roughly **5× more mesh**. On this hardware that is the
-difference between a 6³ and a 10³ cube.
+with the lid velocity $u_x=16^2\,x^2(1-x)^2\,y^2(1-y)^2$ and no slip on the other walls. The stabilised form adds
+the momentum residual $\mathbf r_m$, weighted by $\tau$, to both equations:
 
-## Head to head at N = 6
+$$\tau = \left(\mathbf u\cdot G\,\mathbf u + C_I\,\nu^2\,G\!:\!G\right)^{-1/2},$$
 
-The finest cube where both fit. Structured tets, so the vertical centreline x = y = 0.5 carries nodes
-of *both* velocity spaces and the comparison needs no interpolation of the thing being compared.
+with $G$ the cell metric tensor.
 
-| | DOFs |
+## The jNO code
+
+The formulation is the [2-D one](navier-stokes-stabilised-2d.md) with a longer coordinate list. `d.cell_metric` is
+a $3\times3$ tensor here, and nothing in the stabilisation is dimension-specific:
+
+```python
+G = d.cell_metric  # (3, 3) per quadrature point in 3-D: the symbol is dimension-generic
+tau = jno.lag((dot(u, dot(G, u)) + C_I * nu**2 * ddot(G, G)) ** -0.5)
+r_m = adv(u, u) - nu * jno.np.laplacian(u, [x, y, z]) + grad(p)  # the VECTOR Laplacian, in 3-D
+momentum = momentum + tau * dot(adv(v, u), r_m)  # SUPG (+)
+continuity = continuity - tau * dot(grad(q), r_m)  # PSPG (-)
+```
+
+The same function builds both discretisations, `order=1, stabilised=True` and `order=2, stabilised=False`, and
+$\mathrm{Re}=100$ is reached by continuation in $\nu$.
+
+## Result
+
+On a structured $6^3$ cube the vertical centre-line carries nodes of both velocity spaces, so the two solutions
+are compared without interpolation:
+
+| | unknowns |
 |---|---|
 | stabilised P1/P1 | 1,372 |
 | Taylor–Hood P2/P1 | 6,934 |
 
-Centreline `u_x`: **max deviation 0.036, i.e. 3.3 %** of the profile range, at a fifth of the DOFs.
+The centre-line $u_x$ of the two differs by at most 0.036, 3.3 % of the profile range, at a fifth of the unknowns.
 
-!!! warning "N = 6 is coarse, and 3.3 % reflects that"
-    Seven P1 nodes on the centreline is a thin comparison. Most of that 3.3 % is discretisation error
-    in the coarse P1 velocity, not a defect of the stabilisation — but this run cannot separate the
-    two, and no mesh-convergence study was done. Read it as "the two agree to a few percent on a
-    coarse mesh", not as an accuracy claim.
+## Full script
 
-## Scope
+??? example "The whole script, as it runs in the tests"
 
-- **Re = 100**, reached by continuation. Nothing higher was tried in 3-D.
-- Steady only.
-- The memory wall is specific to `lu(backend="host")`. An iterative solve with a block/Schur
-  preconditioner is the way past it and is not exercised here.
-
-## The script
-
-```python
---8<-- "tutorials/fluids/cavity_3d_equal_order.py:code"
-```
+    ```python
+    --8<-- "tutorials/fluids/cavity_3d_equal_order.py:code"
+    ```
