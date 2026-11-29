@@ -161,11 +161,14 @@ def test_the_load_path_march_honours_relax():
     with round-for-round BIT-IDENTICAL numbers to the undamped one.
 
     So this asserts the march's own trajectory actually changes, and still lands on the same answer.
+    The platen also moves sideways, so the cap slides onto other base facets and the search has
+    something to re-pair: pressed straight down, the gap's closest point already follows the state
+    within each solve, every step settles after its first solve, and there is nothing to damp.
     """
     from tests.test_fem_contact_search import _al_contact_march
 
-    _, fem_a, _ = _al_contact_march()
-    _, fem_b, _ = _al_contact_march()
+    _, fem_a, _ = _al_contact_march(shift=0.2)
+    _, fem_b, _ = _al_contact_march(shift=0.2)
     full = np.asarray(fem_a.solve(contact=jno.solve.contact(rounds=30, tol=1e-5)))
     half = np.asarray(fem_b.solve(contact=jno.solve.contact(rounds=30, tol=1e-5, relax=0.5)))
     assert full.shape == half.shape

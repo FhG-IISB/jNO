@@ -117,6 +117,55 @@ def closest_point_on_triangle(x: np.ndarray, V: np.ndarray) -> Tuple[np.ndarray,
     return p, bary
 
 
+def closest_point_weights(x, V, k: int):
+    """The shape values ``(..., k)`` of the closest point on each facet to each ``x``, in JAX.
+
+    The same projection :func:`project_points` makes on the host -- onto the facet's straight chord, a
+    segment in 2-D and a triangle (clamped to its edges) in 3-D, then the facet's own Lagrange shape values
+    there -- written so it differentiates in ``x`` and the vertices ``V`` (``(..., nv, dim)``). This is what
+    lets a re-paired gap follow a point SLIDING along its facet: the search fixes WHICH facet, this fixes
+    where on it, as a function of the state."""
+    import jax.numpy as jnp
+
+    if V.shape[-1] == 2:
+        a, b = V[..., 0, :], V[..., 1, :]
+        ab = b - a
+        dd = jnp.sum(ab * ab, axis=-1)
+        t = jnp.clip(jnp.sum((x - a) * ab, axis=-1) / jnp.where(dd < 1e-300, 1.0, dd), 0.0, 1.0)
+        if k == 2:
+            return jnp.stack([1.0 - t, t], axis=-1)
+        return jnp.stack([2.0 * (t - 0.5) * (t - 1.0), 2.0 * t * (t - 0.5), -4.0 * t * (t - 1.0)], axis=-1)
+    a, b, c = V[..., 0, :], V[..., 1, :], V[..., 2, :]
+    ab, ac, ap = b - a, c - a, x - a
+    nrm = jnp.cross(ab, ac)
+    n2 = jnp.sum(nrm * nrm, axis=-1)
+    n2 = jnp.where(n2 < 1e-300, 1.0, n2)
+    l2 = jnp.sum(jnp.cross(ab, ap) * nrm, axis=-1) / n2
+    l1 = jnp.sum(jnp.cross(ap, ac) * nrm, axis=-1) / n2
+    bary = jnp.stack([1.0 - l1 - l2, l1, l2], axis=-1)
+    inside = jnp.all(bary >= -1e-12, axis=-1)
+    best_d, best_b = None, None
+    for i, j in ((0, 1), (1, 2), (2, 0)):
+        p0, p1 = V[..., i, :], V[..., j, :]
+        e = p1 - p0
+        ee = jnp.sum(e * e, axis=-1)
+        t = jnp.clip(jnp.sum((x - p0) * e, axis=-1) / jnp.where(ee < 1e-300, 1.0, ee), 0.0, 1.0)
+        d = jnp.linalg.norm(p0 + t[..., None] * e - x, axis=-1)
+        bb = jnp.zeros(bary.shape, bary.dtype).at[..., i].set(1.0 - t).at[..., j].set(t)
+        if best_d is None:
+            best_d, best_b = d, bb
+        else:
+            take = d < best_d
+            best_d, best_b = jnp.where(take, d, best_d), jnp.where(take[..., None], bb, best_b)
+    bary = jnp.where(inside[..., None], bary, best_b)
+    l0, l1, l2 = bary[..., 0], bary[..., 1], bary[..., 2]
+    if k == 3:
+        return bary
+    return jnp.stack(
+        [l0 * (2 * l0 - 1), l1 * (2 * l1 - 1), l2 * (2 * l2 - 1), 4 * l0 * l1, 4 * l1 * l2, 4 * l2 * l0], axis=-1
+    )
+
+
 def _narrow(x: np.ndarray, V: np.ndarray, dim: int) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Closest point, its facet-local coordinates, and the distance -- for one query against many facets."""
     if dim == 2:
