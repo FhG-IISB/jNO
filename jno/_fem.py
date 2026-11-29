@@ -8464,6 +8464,9 @@ def fem(
 
             # `d.unknown()` fields became their trial symbols above: every lowering below sees TrialFunctions
             _terms = lowered
+            from .utils.solver.mass_redistribution import check_markers
+
+            check_markers(_terms)  # a `.redistribute(tag)` off an inertia term would be silently ignored
             _terms, _initial_used = lower_initial_values(lower_complex_terms(_terms))
             _terms = lower_integral_equations(_terms)
             out = _fem_impl(
@@ -10959,6 +10962,26 @@ def _assemble_second_order_time(
     if not mass2_raw:
         raise ValueError("jno.fem: second-order route found no `u_tt * phi` mass term.")
 
+    # `inertia.redistribute(tag)`: the marked inertia terms' mass is replaced in the EQUATION OF MOTION
+    # (the velocity block) by one with no inertia on the contact-normal DOFs. The kinematic row
+    # `M2 (u' - v) = 0` keeps the full mass: with the redistributed one its contact-normal rows would vanish
+    # and leave those velocities undetermined.
+    from .utils.solver.mass_redistribution import redistribution_tags as _rtags
+
+    for _t in damp_raw + stiff_raw:
+        if _rtags(_t):
+            raise ValueError(
+                f".redistribute({_rtags(_t)[0]!r}) is on a term that is not an inertia term; put it on "
+                "`rho * inner(u.tt, v)` alone, not on a sum that also holds damping or stiffness."
+            )
+    _red_terms: dict = {}
+    for _t in mass2_raw:
+        _tags = sorted(set(_rtags(_t)))
+        if len(_tags) > 1:
+            raise ValueError(f"an inertia term carries several `.redistribute` tags {_tags}; use one per term.")
+        if _tags:
+            _red_terms.setdefault(_tags[0], []).append(_t)
+
     # Raw (no-Dirichlet) physics blocks assembled natively; Dirichlet is applied explicitly to the 2N
     # augmented system below (row replacement, columns kept). Each group is returned as a pair of
     # callables ``op(args)`` / ``rhs(args)``: a parameter-free group's callable just returns its
@@ -10974,6 +10997,12 @@ def _assemble_second_order_time(
     # unstored operators and the augmented block below is applied, never stored. A nonlinear or parametric form
     # assembles as before (``jno.fem`` restores the flag when it returns).
     _mf = bool(_MATRIX_FREE[0]) and not is_nonlinear and not has_param
+    if _red_terms and (multifield or _mf or has_param):
+        raise NotImplementedError(
+            "inertia.redistribute(...) is built for a single-field `u.tt` form with a constant mass: "
+            + ("a coupled form" if multifield else "a matrix-free form" if _mf else "runtime / trainable parameters")
+            + " would need the redistributed mass re-formed per step, which is not wired."
+        )
     _MATRIX_FREE[0] = _mf
 
     def _native_group(terms, bterms):
@@ -11024,6 +11053,13 @@ def _assemble_second_order_time(
     gm = _native_group(mass2_raw, {})  # u_tt -> M2 (mass; block-diagonal + couplings for multifield)
     n = int(gm["A0"].shape[0])
     dtype = gm["A0"].dtype
+    M2_dyn = gm["A0"]  # the mass of the equation of motion (redistributed when asked, below)
+    if _red_terms:
+        from .utils.solver.mass_redistribution import redistributed_mass
+
+        M2_dyn, _N_red = redistributed_mass(
+            domain, gm["A0"], {t: _native_group(ts, {})["A0"] for t, ts in _red_terms.items()}, _vec_asm
+        )
     Z = None if _mf else _bcoo_empty(n, n, dtype)  # the zero block / zero damping — sparse, so the 2N block never densifies
     gc = _native_group(damp_raw, {}) if damp_raw else None  # u_t -> C (damping)
     # A nonlinear spatial operator is assembled as a residual/jacobian below, not a linear K matrix.
@@ -11176,7 +11212,7 @@ def _assemble_second_order_time(
                 f"nonlinear spatial assembly produced offsets {list(_soffs)} against the mass layout "
                 f"{gm['offs']} — a mixed-order coupling is not supported."
             )
-        M_aug = _dirichlet_M(_bcoo_block([(M2, 0, 0, 1.0), (M2, n, n, 1.0)], (2 * n, 2 * n), dtype))
+        M_aug = _dirichlet_M(_bcoo_block([(M2, 0, 0, 1.0), (M2_dyn, n, n, 1.0)], (2 * n, 2 * n), dtype))
         rpe = dict(getattr(sop, "runtime_parameter_exprs", {}) or {})
 
         def _residual_aug(y, t=0.0, args=None):
@@ -11195,6 +11231,11 @@ def _assemble_second_order_time(
         meta = {"theta": 0.5, "second_order": True}
         if rpe:
             meta.update(runtime_parameter_names=list(rpe), nonaffine_operator=True)
+        if _red_terms:
+            from .utils.solver.mass_redistribution import check_consistent_start
+
+            _r0 = np.asarray(_residual_aug(state0, t0))[n:]
+            check_consistent_start(_N_red, _r0, float(np.abs(np.asarray(sop.residual(jnp.zeros_like(u0)))).max()) or 1.0)
         block = SemidiscreteTimeBlock(
             mass=lambda t, args=None, _M=M_aug: _M,
             residual=_residual_aug,
@@ -11208,11 +11249,16 @@ def _assemble_second_order_time(
     elif not has_param and not has_tv:
         # parameter-free, constant Dirichlet: assemble the augmented block once (the fast, common path)
         M2, C, K, F = gm["A0"], (gc["A0"] if gc else Z), gk["A0"], gk["b0"]
-        M_aug = _dirichlet_M(_bcoo_block([(M2, 0, 0, 1.0), (M2, n, n, 1.0)], (2 * n, 2 * n), dtype))
+        M_aug = _dirichlet_M(_bcoo_block([(M2, 0, 0, 1.0), (M2_dyn, n, n, 1.0)], (2 * n, 2 * n), dtype))
         A_aug = _dirichlet_A(_bcoo_block([(M2, 0, n, -1.0), (K, n, 0, 1.0), (C, n, n, 1.0)], (2 * n, 2 * n), dtype))
         c_aug = jnp.concatenate([jnp.zeros((n,), dtype), F])
         if nrows:
             c_aug = c_aug.at[rows].set(g).at[rows + n].set(0.0)
+        if _red_terms:
+            from .utils.solver.mass_redistribution import check_consistent_start
+
+            _r0 = np.asarray(A_aug @ state0 - c_aug)[n:]
+            check_consistent_start(_N_red, _r0, max(float(np.abs(np.asarray(F)).max()), float(np.abs(_r0).max()), 1e-300))
         block = SemidiscreteTimeBlock(
             M=M_aug, A=A_aug, affine_bias=c_aug, metadata={"theta": 0.5, "second_order": True}, **common
         )
@@ -11238,9 +11284,15 @@ def _assemble_second_order_time(
             return f + _tv_forcing(t) if has_tv else f  # driven-boundary g(t)/ġ(t) on the tv rows
 
         M2s, Cs, Ks = gm["A0"], (gc["A0"] if gc else Z), gk["A0"]
-        M_aug0 = _dirichlet_M(_bcoo_block([(M2s, 0, 0, 1.0), (M2s, n, n, 1.0)], (2 * n, 2 * n), dtype))
+        M_aug0 = _dirichlet_M(_bcoo_block([(M2s, 0, 0, 1.0), (M2_dyn, n, n, 1.0)], (2 * n, 2 * n), dtype))
         A_aug0 = _dirichlet_A(_bcoo_block([(M2s, 0, n, -1.0), (Ks, n, 0, 1.0), (Cs, n, n, 1.0)], (2 * n, 2 * n), dtype))
         c_dir = jnp.zeros((2 * n,), dtype).at[rows].set(g) if int(rows.shape[0]) else jnp.zeros((2 * n,), dtype)
+        if _red_terms:
+            from .utils.solver.mass_redistribution import check_consistent_start
+
+            _f0 = np.asarray(_forcing(t0, None))
+            _r0 = np.asarray(A_aug0 @ state0 - c_dir - _f0)[n:]
+            check_consistent_start(_N_red, _r0, max(float(np.abs(_f0).max()), float(np.abs(_r0).max()), 1e-300))
         rpe = {**gm["rpe"], **(gc["rpe"] if gc else {}), **gk["rpe"]}
         block = SemidiscreteTimeBlock(
             M=M_aug0,

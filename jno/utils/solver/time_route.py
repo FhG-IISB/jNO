@@ -125,7 +125,8 @@ def _strip_temporal_trial_derivative(node: Any) -> Any:
 #: adds up across the arguments, as in a product). Anything else that wraps a rate -- sqrt, sin, abs, where, a
 #: power -- is treated as nonlinear in it.
 _RATE_LINEAR_CALLS = {"inner", "einsum", "trace", "transpose", "sym", "antisym", "matmul", "dot", "sum", "mean",
-                      "reshape", "squeeze", "expand_dims", "getitem", "negative", "multiply", "symgrad"}  # fmt: skip
+                      "reshape", "squeeze", "expand_dims", "getitem", "negative", "multiply", "symgrad",
+                      "redistribute"}  # fmt: skip
 _RATE_STACKING_CALLS = {"stack", "concat", "concatenate"}  # the degree of the stack is the largest part's
 
 

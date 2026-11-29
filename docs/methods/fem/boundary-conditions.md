@@ -760,4 +760,52 @@ the trapezoidal rule. Pinned in `tests/test_fem_nitsche_contact.py`.
     per-step search on a time march, neither of which is wired yet. `jno.np.dot` cannot read the rank of
     `symgrad(u)`, so write `n·σ·n` with `einsum` as above.
 
+### Impact: no inertia on the contact face — `inertia.redistribute(tag)`
+
+With mass on the contact nodes the semi-discrete impact problem is ill-posed: a node stopped by the
+obstacle would lose its kinetic energy for good, so an energy-conserving march makes it bounce instead
+(Khenous, Laborde & Renard, Eur. J. Mech. A/Solids 27, 2008, §3). Nitsche contact is well-posed in
+space, but the trapezoidal rule of a `u.tt` form still chatters in the contact stress and moves the
+energy at each impact (Chouly, Hild & Renard, ESAIM M2AN 49, 2015, part 2, §4.1.2). The cure is a mass
+with no inertia in the normal direction on the contact face, asked for **on the inertia term**:
+
+```python
+inertia = rho * inner(u.bind(x=x, y=y, t=t).tt, v)
+fem = jno.fem([inertia.redistribute("bot"), stiffness, contact, ...])
+```
+
+The term's mass `M` becomes `M_r = Tᵀ M T` in the equation of motion, where `T` replaces each contact
+node's normal velocity by an extrapolation from nearby non-contact nodes, exact for affine fields (a
+velocity discretised differently from the displacement, the frame of Renard's singular dynamic method,
+J. Comput. Appl. Math. 234, 2010). So the contact-normal DOFs carry no inertia, `M_r` is positive
+semidefinite, and every affine velocity field keeps its kinetic energy: total mass, centre of gravity and
+inertia tensor are exact, per component. The tangential direction keeps its mass, and the kinematic row
+`u' = v` keeps the full one. KLR's own construction, the Frobenius-closest matrix with M's pattern, is not
+positive semidefinite in general (two negative eigenvalues on a P1 disk), which is why it is not used.
+The change is local and vanishes with h: on a 1 x 0.5 block the five lowest free frequencies move by at
+most 1.2% (P1) and 0.03% (P2) at h = 0.1, and 0.2% / 0.009% at h = 0.05.
+
+An elastic bar (roller sides, uniaxial strain) dropped on a rigid flat with Nitsche contact; exact: the
+bottom leaves after `2L/c = 1.724` and energy is conserved (h = 0.05, γ0 = 10, dt = 0.01):
+
+| | first lift-off | energy during the run | penetration |
+|---|---|---|---|
+| plain mass, `θN = -1 / 0 / +1` | 0.16 / 0.27 / 0.15 | −1.9 … +3.2% | 1.2e-3 |
+| redistributed, `θN = -1` | 1.740 | −0.17 … 0.00% | 7.8e-5 |
+| redistributed, `θN = 0` | 1.740 | −0.12 … +0.03% | 8.2e-5 |
+| redistributed, `θN = +1` | 1.740 | −0.04 … +0.13% | 8.8e-5 |
+
+Without the redistribution the bottom chatters off the flat long before the wave returns. With it, the
+lift-off time is off by about one step and converges with dt (1.732 at dt = 0.0025). `θN = -1` is slightly
+dissipative, as the energy identity of Chouly, Hild & Renard (part 1, Thm 2.10) predicts for `Θ ≠ 1`;
+`θN = +1` has the smallest energy error. Pinned in `tests/test_fem_mass_redistribution.py`.
+
+!!! warning "Scope — `inertia.redistribute`"
+    One vector field with a constant mass (a coupled, matrix-free or parametric `u.tt` form is refused by
+    name), built once on the host from the reference mesh, so not differentiable in the coordinates. The
+    contact-normal rows of the equation of motion are algebraic without inertia, and the trapezoidal rule
+    enforces them only as a step average: a start out of equilibrium there (a body load acting on the
+    contact nodes at t0) would flip its error's sign every step, so it is refused. A contact face that
+    covers the whole body has nothing to extrapolate from and is refused too.
+
 ---
