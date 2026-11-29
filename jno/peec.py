@@ -1031,6 +1031,12 @@ class PEEC:
                 terms[t] = regions[t]
             elif t in preds:
                 terms[t] = _from_predicate(preds[t])
+            elif t in _FACE_AXIS and regions:
+                # A face of the domain's box ("left", "top", ...), named as on every other box domain:
+                # the conductor's outermost layer of network nodes on that side.
+                los, his = zip(*(sh.bounds() for sh in regions.values()))
+                axis, upper = _FACE_AXIS[t]
+                terms[t] = _face_layer(axis, max(h[axis] for h in his) if upper else min(lo[axis] for lo in los))
             else:
                 raise ValueError(
                     f"jno.peec: {t!r} is neither a region nor a tag of this domain. Mark the terminal "
@@ -1927,6 +1933,32 @@ class BuiltPEEC:
         drive = jnp.stack([jnp.asarray(x) for x in drive])
         sol._port_current = drive[0] if self._scalar_freq else drive
         return sol
+
+
+_FACE_AXIS = {
+    "left": (0, False),
+    "right": (0, True),
+    "front": (1, False),
+    "back": (1, True),
+    "bottom": (2, False),
+    "top": (2, True),
+}
+
+
+class _face_layer:
+    """The network nodes nearest a face of the domain's box, the ``.contains(points)`` :func:`terminal_nodes` reads.
+
+    A lattice puts its nodes at cell centres, half a cell in from the face, and a wire end may sit on the
+    face itself. Either way the outermost layer is the nodes within twice the nearest node's distance of
+    the face: one cell width for a lattice, the face itself for nodes on it; the next layer starts at 1.5 cells.
+    """
+
+    def __init__(self, axis, at):
+        self._axis, self._at = axis, float(at)
+
+    def contains(self, pts):
+        dist = np.abs(np.asarray(pts)[:, self._axis] - self._at)
+        return dist <= 2.0 * dist.min() + 1e-9 * max(float(np.ptp(np.asarray(pts)[:, self._axis])), 1e-300)
 
 
 class _from_predicate:

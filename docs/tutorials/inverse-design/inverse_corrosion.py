@@ -24,10 +24,8 @@ LOSS_TRUE = 0.65  # the answer we pretend not to know: 65 % of the copper gone i
 def busbar(sigma):
     """A 24 mm bar driven end to end at DC; its resistance is the measurement."""
     d = jno.shape.box(0, 0, 0, 24 * mm, 4 * mm, P, size=(P,) * 3).attach(sigma=sigma).name("bar").domain()
-    d.tag("A", lambda x, y, z: x < 0.9 * mm)  # a box domain has no named sides for jno.peec: terminals are tagged
-    d.tag("B", lambda x, y, z: x > 23.1 * mm)
     i, v = d.peec_symbols()
-    a, b = (d.variable(tag, split=True, sample=(2, None))[:3] for tag in ("A", "B"))
+    a, b = (d.variable(side, split=True, sample=(2, None))[:3] for side in ("left", "right"))  # the two end faces
     return jno.peec([v(*a) - v(*b) - 1.0], freq=0.0)
 
 
