@@ -712,4 +712,52 @@ u = fem.solve(contact=jno.solve.contact())     # the march is triggered by the f
     the data, which keeps the sparsity-keyed factorization caches valid). Under `contact=` the same
     blocks are rebuilt per round, and the equivalence is asserted against a **re-paired** table set.
 
+### Contact without a penalty constant — Nitsche, written in the form
+
+A penalty term `max(0, -c g)` makes `c` a physical parameter in disguise: the load at a given
+indentation and the penetration both move with it. **Nitsche's method** is consistent instead — the
+exact solution satisfies the discrete equations for any `γ0` above a stability threshold (Chouly &
+Hild, SIAM J. Numer. Anal. 51, 2013, eq. (2.6); Chouly, Hild & Renard, ESAIM M2AN 49, 2015, §2). It needs
+nothing new: it is a surface term built from the normal stress of the trial and the test function and a
+`min(·, 0)`. Against a **rigid flat** the gap is closed-form, so there is no `u.gap`, no pairing and no
+search:
+
+```python
+I = jno.np.identity(2)
+ε = lambda w, X: symgrad(w, X)
+σ = lambda e: lam * tr(e) * I + 2 * mu * e
+n, n_p = d.variable("arc", normals=True), jno.np.vector(0 * xs, -1 + 0 * xs)   # body, flat (y = 0)
+σn = lambda w: jno.np.einsum("...i,...ij,...j->...", n_p, σ(ε(w, [xs, ys])), n)
+γ = γ0 * E / h
+g, δg = ys + us[1], vs[1]                                                     # gap and its variation
+
+contact = -(θN / γ) * σn(us) * σn(vs) + (1 / γ) * jno.np.minimum(σn(us) + γ * g, 0) * (θN * σn(vs) + γ * δg)
+fem = jno.fem([inner(σ(ε(u, X)), ε(v, X), 2), contact, u(xt, yt) - (0.0, -δ)])
+```
+
+`θN = 1` is the symmetric (energy) form and needs the larger `γ0`, `θN = -1` the skew one, stable for any
+`γ0 > 0`, `θN = 0` the incomplete one. On an elastic cylinder pressed onto the flat (plane strain, patch
+spacing 0.02, about seven surface nodes across the patch), against Hertz (Johnson, *Contact Mechanics*
+§4.2), `γ0 = 100`:
+
+| | half-width | peak pressure | penetration |
+|---|---|---|---|
+| `θN = -1` | +2.4% | −0.5% | 1.2e-6 |
+| `θN = 0` | +1.0% | −0.8% | 1.2e-6 |
+| `θN = +1` | +2.2% | −1.0% | 1.3e-6 |
+| penalty, `c = 100 E/h` | +1.1% | −0.8% | 6.9e-6 |
+| penalty, `c = E/h` | +14% | −10% | 6.1e-4 |
+
+With `θN = 0` the load at a fixed indentation moves by 0.02% between `γ0 = 10` and `100`; the penalty
+reaches the same answer only as `c` grows, and `c` is then the knob that sets it. Small `γ0` is not
+free for the skew form: at `γ0 = 1` its load is 17% low on a finer patch (0.01), worse than the penalty
+at the same constant. The same term works in a `u.tt` form (a block dropped on the flat bounces off), with
+the trapezoidal rule. Pinned in `tests/test_fem_nitsche_contact.py`.
+
+!!! warning "Scope — Nitsche contact"
+    Frictionless, small strain, rigid flat (or any obstacle whose signed distance can be written as a
+    formula of `x + u`). A deformable pair needs `u.gap` with the normal stress of **both** bodies, and a
+    per-step search on a time march, neither of which is wired yet. `jno.np.dot` cannot read the rank of
+    `symgrad(u)`, so write `n·σ·n` with `einsum` as above.
+
 ---
