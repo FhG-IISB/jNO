@@ -334,7 +334,7 @@ then doubled up to the layer thickness, and the layers are joined by Redheffer s
 **no dense eigendecomposition** (no host-bound `eig`, no spectral-degeneracy broadening), with native
 JVPs for differentiation. The layer **thickness is differentiable** too: pass a traced thickness in
 `solve(layers=...)` and `jax.grad` flows through it. It
-imports no external RCWA library. Seven vector formulations plus an `FFT` and a callable hook are
+imports no external RCWA library. Eight vector formulations plus an `FFT` and a callable hook are
 supported, anisotropic 5/10-component layers (including the uniaxial PML material) take an analytic
 per-order fast path, and internal sources are handled by Maxwell jump conditions. How correctness is
 checked is described at the top of this page.
@@ -344,8 +344,56 @@ checked is described at the top of this page.
 `jno.rcwa(..., dtype=...)` and `jno.Rcwa(..., dtype=...)` choose the complex precision of the solve:
 `"complex128"` (needs `jax.config.update("jax_enable_x64", True)`) or `"complex64"`. The default `None` follows
 the x64 flag. complex64 is the fast path on consumer GPUs, which run float64 at a small fraction of their float32
-rate; it is accurate to about 1e-5 in T and R (the error grows slowly with the number of doublings of thick
-layers). Gradients are available in both.
+rate. Its error in T and R is set by float32 roundoff of the films' optical phase: measured against complex128
+on the CPU, 1e-7 to 1e-6 for films up to about a wavelength thick and at most 3.4e-5 for films eight
+wavelengths thick (21 cases, uniform, lossy and patterned). Gradients are available in both. On the GPU every
+matrix product is traced at the highest precision, since the default TF32 products would put an error of up
+to 2.7e-2 into T.
+
+## Speed
+
+Warm solves of one patterned layer (an eps-11 disk, median of 5, 2026-11-28; layer thickness 0.2 and 1.0
+wavelengths, the two numbers of a range). CPU: complex128, 12 P-core threads of an i5-13600K, not exclusive.
+GPU: RTX 3070, shared with desktop services, clocks not held.
+
+| orders | CPU complex128 | GPU complex128 | GPU complex64 |
+|---|---|---|---|
+| 121 | 0.036 s | 0.035-0.047 s | 0.006-0.008 s |
+| 225 | 0.21 s | 0.15-0.19 s | 0.016-0.018 s |
+| 441 | 0.96-1.28 s | 0.88-1.14 s | 0.047-0.060 s |
+| 625 | 2.8-3.6 s | 2.4-3.1 s | 0.10-0.12 s |
+
+On the same problems fmmax took 0.50 / 3.1 / 6.7 s on the CPU at 121 / 441 / 625 orders. complex64 is the
+fast path on a consumer GPU: 6-25x faster than complex128 there, the gap growing with the orders. Thick films
+cost a few percent more since 2026-11-29 (the doublings carry `t - I` for the complex64 accuracy above).
+The first call adds the compile time, about 1-4 s.
+
+## Fourier factorization — `formulation=`
+
+How a patterned layer's transverse permittivity is expanded decides how fast RCWA converges in `orders`.
+`formulation="FFT"` applies Laurent's rule to both in-plane field components; it is the simplest and
+converges slowly at sharp, high-contrast edges. The vector formulations apply Laurent's rule to the field
+component tangential to each interface and the inverse rule to the normal one (Li 1996), with a tangent
+field `t(r)` built from the design. Every built-in rule takes `t` as the smoothest band-limited field that
+follows the interfaces (the least-squares construction of Schubert & Hammond 2023); they differ in what the
+field is fitted to and how it is used:
+
+| `formulation=` | tangent field |
+|---|---|
+| `"JONES_DIRECT_FOURIER"` (default), `"JONES_DIRECT"` | fitted to the Jones form of the interface direction (circular where there is no edge) |
+| `"JONES_FOURIER"`, `"JONES"` | fitted to the unit interface direction, then made elliptical where it is weak (Liu & Fan 2012) |
+| `"NORMAL_FOURIER"`, `"NORMAL"` | the same fit, normalised to unit length at every point |
+| `"POL_FOURIER"`, `"POL"` | the same fit, used as it is |
+| a callable `(eps, expansion, lattice_vectors) -> (tx, ty)` | your own field |
+
+The `_FOURIER` forms penalise roughness of the field in Fourier space, the others on the grid.
+
+Every rule, the tensor rule of anisotropic layers included, gives a Hermitian transverse permittivity for a
+lossless grid, so a lossless patterned layer conserves energy to roundoff at every truncation (`T + R = 1` to
+about 1e-14 in complex128). An energy deficit then comes from loss in the design (or the complex64 floor),
+not from the factorization. Conserved energy says nothing about convergence: check that with a second solve
+at about 1.5× the orders
+([Profiling and convergence sweeps](#profiling-and-convergence-sweeps-solveorders-profile)).
 
 ## Layer detection
 
