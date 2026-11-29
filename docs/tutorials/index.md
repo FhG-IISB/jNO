@@ -335,6 +335,18 @@ differences, finite volumes and a PINN, plus one problem each for RCWA and PEEC.
 
     A quenched slab: many short cracks stop, a few run deep (phase field and heat).
 
+-   ![](multiphysics/microwave_oven_runaway_card.png)
+
+    **[Microwave oven](multiphysics/microwave-oven-runaway.md)** · FEM
+
+    A 2.45 GHz field heats a lossy load; a hot spot runs away and detunes the field.
+
+-   ![](multiphysics/gallium_melting_stefan_card.png)
+
+    **[Melting gallium](multiphysics/gallium-melting-stefan.md)** · FEM
+
+    An enthalpy model of melting, checked against the exact two-phase Stefan solution.
+
 </div>
 
 ## Inverse problems and design

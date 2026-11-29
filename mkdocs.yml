@@ -288,6 +288,8 @@ nav:
       - "Electro-osmosis (patterned wall charge)": tutorials/multiphysics/electro-osmotic-flow.md
       - "A ship in ocean waves": tutorials/multiphysics/ship-in-waves.md
       - "Thermal shock: a quenched slab cracks": tutorials/multiphysics/thermal-shock-cracking.md
+      - "Microwave oven: thermal runaway": tutorials/multiphysics/microwave-oven-runaway.md
+      - "Melting gallium: the Stefan problem": tutorials/multiphysics/gallium-melting-stefan.md
     - Inverse problems and design:
       - "Inverse parameter (PINN)": tutorials/inverse-design/inverse-parameter.md
       - "Inverse source (FDM)": tutorials/inverse-design/inverse-source-fdm.md
