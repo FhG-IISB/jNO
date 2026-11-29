@@ -1,6 +1,6 @@
 # Tutorials
 
-Every tutorial is one complete script that runs on a CPU and ends by checking its own answer against
+Every tutorial is one complete script that ends by checking its own answer against
 a reference: an exact solution, a published benchmark or a conserved quantity. The page explains the
 idea; the script is shown in full at the bottom and can be downloaded.
 

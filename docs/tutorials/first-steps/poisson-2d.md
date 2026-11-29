@@ -12,39 +12,37 @@ finite volumes and the spectral method read **one and the same strong-form term 
 Each panel draws what its method computes: the P1 field over its triangles (FEM), one value per mesh node (FDM),
 one average per cell (FVM), and the Chebyshev interpolant with the lines through its nodes (spectral).
 
-## The weak form: finite elements
+## The problem
 
-The unknown and its test function come from the domain; the gradient is written once:
+$$-\Delta u = f\quad\text{on }[0,1]^2,\qquad u=0\ \text{on the boundary},\qquad u^\*=\sin(2\pi x)\sin(3\pi y),\quad f=13\pi^2u^\* .$$
+
+Finite elements solve the weak form $\int\nabla u\cdot\nabla v=\int fv$; finite differences, finite volumes and the
+spectral method take the strong form $-(u_{xx}+u_{yy})-f=0$.
+
+## The jNO code
+
+The unknown and its test function come from the domain, and the gradient is written once:
 
 ```python
 --8<-- "tutorials/first-steps/poisson_2d.py:fem"
 ```
 
-Boundary conditions are terms in the same list, never separate objects. `prob.solve()` picks a solver for the
-assembled system; the solver slots (`linear=jno.solve.cg()`, `precond=jno.precond.jacobi()`) choose one
-explicitly, see [Choosing the solver](../../methods/solvers/index.md).
-
-## The strong form: FDM, FVM and spectral
-
-The other three take the strong form, $-(u_{xx}+u_{yy}) - f = 0$ in the interior and $u = 0$ on the boundary, and
-they take it as one list. The only difference is which function reads it and what the unknown is:
+The other three methods read one and the same strong-form term list; only the function that reads it changes, and
+for spectral the unknown's space:
 
 ```python
 --8<-- "tutorials/first-steps/poisson_2d.py:strong"
 ```
 
-- `jno.fdm` collocates the equation at the mesh nodes; `ui.xx` on a nodal field is a finite-difference
-  second derivative.
-- `jno.fvm` integrates every term over a control volume: `ui.xx + ui.yy` is read as a divergence, the face sum of
-  the face gradient. The default is cell-centred, one value per triangle (`prob.centroids` says where);
-  `centering="vertex"` builds median-dual volumes around the nodes instead.
-- `jno.spectral` takes an unknown with `space="spectral"`: its values live on Chebyshev–Gauss–Lobatto nodes
-  (Fourier on a periodic axis) and its derivatives come from the basis. No mesh is built.
+- `jno.fdm` collocates the equation at the mesh nodes; `ui.xx` on a nodal field is a finite-difference second derivative.
+- `jno.fvm` integrates every term over a control volume, so `ui.xx + ui.yy` is the face sum of the face gradient, one
+  value per triangle.
+- `jno.spectral` takes an unknown with `space="spectral"`: Chebyshev–Gauss–Lobatto nodes and derivatives from the basis.
+  No mesh is built.
 
 ## Result
 
-Each method runs at two resolutions, mesh size $0.1$ and $0.05$ for the three mesh methods and $12^2$ and $24^2$
-nodes for the spectral one. Relative $L^2$ error at the unknowns:
+Each method at two resolutions, relative $L^2$ error at its own unknowns:
 
 | method | unknowns | rel. $L^2$ error | | error ratio |
 |---|---|---|---|---|
@@ -53,22 +51,10 @@ nodes for the spectral one. Relative $L^2$ error at the unknowns:
 | FVM (cell-centred) | 246 → 946 | $2.8\times10^{-2}$ | $6.9\times10^{-3}$ | 4.1 |
 | spectral (Chebyshev) | 144 → 576 | $2.3\times10^{-5}$ | $1.4\times10^{-12}$ | $1.6\times10^{7}$ |
 
-The three mesh methods are second order: half the mesh size, a quarter of the error (the FEM error is measured at
-the nodes, where P1 is more accurate than in between). The spectral method converges geometrically: at about the
-same number of unknowns it is ten orders of magnitude more accurate, because the solution is smooth and the
-square is a single spectral element. That advantage needs smoothness and a simple domain; on a mesh with holes,
-corners or a discontinuous coefficient the mesh methods are the ones that apply. The script asserts the second
-order of the mesh methods and the round-off-scale spectral error.
-
-## What to notice
-
-- The strong form is written once and handed to `jno.fdm`, `jno.fvm` or `jno.spectral`: switching method is
-  switching the function, and for spectral the unknown's space.
-- FEM needs the weak form, with a test function: `u.test()` and the gradient pairing.
-- Where the values live differs: mesh nodes (FEM, FDM), cell centroids (FVM), Chebyshev nodes (spectral). Each
-  solve's own points are used for its error.
-- See [Finite Volume Method](../../methods/fvm.md), [Finite differences](../../methods/fdm.md) and
-  [Spectral methods](../../methods/spectral.md) for how each reads the terms.
+The three mesh methods are second order: half the mesh size, a quarter of the error. The spectral method converges
+geometrically, because the solution is smooth and the square is a single spectral element. See
+[Finite Volume Method](../../methods/fvm.md), [Finite differences](../../methods/fdm.md) and
+[Spectral methods](../../methods/spectral.md).
 
 ## Full script
 

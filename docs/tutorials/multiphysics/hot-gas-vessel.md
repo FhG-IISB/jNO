@@ -2,48 +2,90 @@
 
 <span class="tutorial-tag">FVM</span> <span class="tutorial-tag">FEM</span> [:material-download: `hot_gas_vessel.py`](hot_gas_vessel.py){ .tutorial-download download="hot_gas_vessel.py" }
 
-A hot gas at rest in a long cylinder (`jno.fvm`: the Euler equations with heat conduction) cools into the thick
-wall around it (`jno.fem`: transient conduction and plane-strain thermo-elasticity). The two meet on the bore
-through the three kinds of interface condition, each written as for one problem: the temperatures agree, the heat
-that leaves the gas enters the wall, and the gas pressure loads the wall.
+A hot gas at rest in a long cylinder cools into the thick steel wall around it. The gas is a finite-volume problem,
+the wall a finite-element one, each on its own mesh. They meet on the bore through three interface conditions,
+each written as for one problem: the temperatures agree, the heat that leaves the gas enters the wall, and the gas
+pressure loads the wall.
 
 ![A quarter of the vessel's cross-section: the computed gas temperature (inner disc, flat cells of the finite-volume mesh) cooling from its hot core while the surrounding wall (finite elements, smooth shading) warms from the bore outward; the gas on magma from 1 to 3, the wall on viridis from 1 to 1.2, each with its own bar. Frames run over the whole time interval, 60 coupling windows.](hot_gas_vessel.gif)
 
-*Computed temperature of the gas (magma) and of the wall (viridis), one frame per coupling window. The wall gets its own, narrower scale: it warms by less than a fifth of what the gas loses, which on one shared scale would not show. The white arc is the bore, where the two problems meet.*
+The temperature of the gas (magma) and of the wall (viridis, a narrower scale), one frame per coupling window. The
+white arc is the bore.
+
+## The problem
+
+**The gas**: the Euler equations with heat conduction, $\mathbf q=(\rho,\rho u,\rho v,E)$,
+
+$$\mathbf q_t + \nabla\cdot\mathbf F(\mathbf q) - \nabla\cdot(0,0,0,k_g\nabla T) = 0,\qquad T=p/\rho .$$
+
+**The wall**: transient conduction and plane-strain thermo-elasticity,
+
+$$\rho c\,T_t = k_w\Delta T,\qquad \nabla\cdot\boldsymbol\sigma=0,\qquad \boldsymbol\sigma = 2\mu\boldsymbol\varepsilon+\lambda\,\mathrm{tr}\,\boldsymbol\varepsilon\,I-(3\lambda+2\mu)\,\alpha\,(T-T_0)\,I .$$
+
+**On the bore**:
+
+$$T_\text{gas}=T_\text{wall},\qquad k_g\,\partial_nT_\text{gas}+k_w\,\partial_nT_\text{wall}=0,\qquad \boldsymbol\sigma\mathbf n + p\,\mathbf n = 0 .$$
+
+## The jNO code
+
+The gas carries its temperature as a fifth, algebraic unknown, so that a condition can name it; the conduction is a
+stacked face flux, so the gas conserves its energy exactly:
+
+```python
+q, T = (
+    dg.unknown.vector(4),
+    dg.unknown.scalar(name="T"),
+)  # (rho, m_x, m_y, E), and the temperature as a fifth, algebraic unknown
+...
+gas = jno.fvm(
+    [
+        qi.t + Fx.d(x, scheme=fv) + Fy.d(y, scheme=fv) + Qx.d(x, scheme=fd) + Qy.d(y, scheme=fd),
+        Ti - p / rho,  # T = p/rho: no time derivative, solved in every cell with the march
+        slip("left"),
+        slip("bottom"),
+        slip("arc"),
+        q(*ci) - rest,
+        T(*ci) - T0,
+    ]
+)
+```
+
+The two problems and the three conditions are one `jno.core`; each condition binds each side to its own boundary:
+
+```python
+core = jno.core(
+    [
+        gas,
+        wall,
+        Tg - Ts,  # the temperatures agree
+        K_G * Tg.d(ng) + K_W * Ts.d(ns),  # what leaves the gas enters the wall
+        traction + pg * ns,  # the gas pressure loads the wall
+    ]
+)
+traj_gas, traj_wall = core.solve(coupling=jno.solve.coupling(time={gas: None, wall: None}))
+```
+
+The coupling decides who takes what: the gas takes the temperature, and the wall takes the heat flux and the pressure.
+The temperature and flux conditions are a Dirichlet–Neumann pair, iterated within each window.
 
 ## Result
 
-Over sixty coupling windows, on a mesh of size 0.02 for both problems, the gas gives 0.0907 of heat to the wall;
-its pressure falls from 3.000 to 2.815, the wall warms to 1.172 at the bore (nondimensional) and the bore moves out
-by $2.76\times10^{-2}$. The heat the wall
-takes in is the heat the gas gave out, to the printed precision (drift 0.00 %). The temperature and flux conditions
-are a Dirichlet-Neumann pair, iterated six to seven times per window; the pressure is a load. With ten windows the same run gives 0.0938, 2.809, 1.178 and $2.77\times10^{-2}$: the figures need
-the smaller windows to look smooth, the numbers do not.
+Sixty coupling windows, mesh size 0.02 for both problems:
 
-## The script
-
-```python
---8<-- "tutorials/multiphysics/hot_gas_vessel.py:code"
-```
-
-## What to notice
-
-- **A gas that takes a wall temperature.** An inviscid gas has no heat conduction, so a temperature on its wall
-  would over-determine it. With conduction in its energy equation it is a diffusion problem for the temperature,
-  and the temperature can be prescribed. `jno.fvm` takes one condition per unknown and face, and a condition must
-  name one unknown: the temperature is therefore a fifth unknown `T` with the algebraic row `T - p/rho`, beside
-  the vector `q` that takes the slip condition.
-- **The conduction in divergence form.** In a vector equation the conduction goes into the energy row as the
-  divergence of a stacked flux, `stack([0, 0, 0, -k T.x]).d(x, scheme="finite_difference") + ...`. It is then a
-  face flux and the gas conserves its energy exactly.
-- **Who takes what.** The coupling probes both sides: the gas, the softer one, takes the temperature, and the wall
-  takes the heat flux and the pressure (a load, since it differentiates only the wall).
-- **One step per window.** Both problems take one backward Euler step per window (`time={gas: None, wall: None}`),
-  about five times the gas's acoustic step limit at ten windows. The heat flux the wall receives is the gas's
-  value over the window, so the heat the wall takes in is the heat the gas gave out. The explicit-implicit stepper
-  for the gas (`time={gas: jno.solve.imex("ars222", cfl=0.5), ...}`, twenty substeps per window) is the other
-  spelling; it currently fails in the coupling driver, which is filed as a bug, so this script does not use it.
-- **The wall's fields are `fem_symbols()`,** not `d.unknown`: coupling conditions do not read `d.unknown` fields of
-  a problem yet (filed as a gap).
+| quantity | value |
+|---|---|
+| heat into the wall | 0.0907 |
+| energy drift of gas plus wall | 0.00 % of it |
+| gas pressure | 3.000 → 2.815 |
+| wall temperature at the bore | up to 1.172 |
+| radial displacement of the bore | $2.76\times10^{-2}$ |
 
 See [Coupling problems on their own meshes](../../methods/coupling.md).
+
+## Full script
+
+??? example "The whole script, as it runs in the tests"
+
+    ```python
+    --8<-- "tutorials/multiphysics/hot_gas_vessel.py:code"
+    ```
