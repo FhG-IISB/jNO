@@ -261,6 +261,8 @@ nav:
       - "Ringing bridge (imported mesh)": tutorials/solids/ringing-bridge.md
       - "Brittle fracture (4th-order phase field)": tutorials/solids/phase-field-fracture-2d.md
       - "Phase-field fracture, SENT": tutorials/solids/phase-field-fracture-sent.md
+      - "Plate with a hole loaded past yield": tutorials/solids/plate-hole-plasticity.md
+      - "Inflating a rubber balloon": tutorials/solids/inflating-balloon.md
     - Waves and electromagnetics:
       - "Vibrating membrane": tutorials/waves-em/wave-membrane-2d.md
       - "Helmholtz with a PML": tutorials/waves-em/helmholtz-pml-2d.md
@@ -284,6 +286,7 @@ nav:
       - "Piezoelectric bimorph (electro-mechanics)": tutorials/multiphysics/piezo-bimorph.md
       - "Electro-osmosis (patterned wall charge)": tutorials/multiphysics/electro-osmotic-flow.md
       - "A ship in ocean waves": tutorials/multiphysics/ship-in-waves.md
+      - "Thermal shock: a quenched slab cracks": tutorials/multiphysics/thermal-shock-cracking.md
     - Inverse problems and design:
       - "Inverse parameter (PINN)": tutorials/inverse-design/inverse-parameter.md
       - "Inverse source (FDM)": tutorials/inverse-design/inverse-source-fdm.md

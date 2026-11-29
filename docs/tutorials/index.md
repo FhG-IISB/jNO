@@ -173,6 +173,18 @@ differences, finite volumes and a PINN, plus one problem each for RCWA and PEEC.
 
     A notched specimen pulled until the crack has crossed it; the whole study as a term list.
 
+-   ![](solids/plate_hole_plasticity_card.png)
+
+    **[Plate with a hole past yield](solids/plate-hole-plasticity.md)** · FEM
+
+    J2 plasticity: plastic bands grow from the hole, residual stress after unloading, Kirsch check.
+
+-   ![](solids/inflating_balloon_card.png)
+
+    **[Inflating a rubber balloon](solids/inflating-balloon.md)** · FEM
+
+    A Neo-Hookean balloon inflated through its pressure maximum, against the exact thick sphere.
+
 </div>
 
 ## Waves and electromagnetics
@@ -310,6 +322,12 @@ differences, finite volumes and a PINN, plus one problem each for RCWA and PEEC.
     **[A ship in ocean waves](multiphysics/ship-in-waves.md)** · FEM · coupling
 
     A free-floating ship in head seas: its heave and pitch radiate waves into a 3-D sea, with the hull-girder stress.
+
+-   ![](multiphysics/thermal_shock_cracking_card.png)
+
+    **[Thermal-shock cracking](multiphysics/thermal-shock-cracking.md)** · FEM
+
+    A quenched slab: many short cracks stop, a few run deep (phase field and heat).
 
 </div>
 
