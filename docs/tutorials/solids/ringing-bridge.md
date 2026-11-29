@@ -53,7 +53,7 @@ gmsh.finalize()
 d = jno.domain(str(mesh_file), time=(0.0, T, N))  # the file's physical groups are the tags
 ```
 
-The file, [`ringing_bridge.msh`](ringing_bridge.msh) (1718 vertices, 2880 triangles, 123 kB), is what jNO
+The file, `ringing_bridge.msh` (1718 vertices, 2880 triangles), is what jNO
 reads; the script writes it again on every run, so the geometry lives in the script. Everything after
 `jno.domain` is as for a `jno.shape` domain: `d.variable("feet")` and `d.variable("deck")` select the groups,
 and `interior` and `initial` are derived by jNO because the file does not define them.
