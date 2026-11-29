@@ -109,11 +109,9 @@ assert molten.any() and molten[-1].sum() == 0  # the pool forms and then freezes
 assert 0 < W[k_def][on_top, 1].max() <= bound  # the bulge stays below free expansion
 
 # von Mises stress (GPa) of the solid, plane strain: the out-of-plane stress s_zz is the one the plate cannot relax
-e = eps(w)
-e_xx, e_yy, e_xy = e[..., 0, 0], e[..., 1, 1], e[..., 0, 1]
-iso = LAM * (e_xx + e_yy) - thermal(1.0)  # the isotropic part of the stress, the blocked thermal expansion included
-s_xx, s_yy = solid * (2 * G_EL * e_xx + iso), solid * (2 * G_EL * e_yy + iso)
-s_zz, s_xy = solid * iso, solid * 2 * G_EL * e_xy
+s = solid * (2 * G_EL * eps(w) + LAM * tr(eps(w)) * I2 - thermal(I2))  # sigma, not lagged: the output of each step
+s_xx, s_yy, s_xy = s[..., 0, 0], s[..., 1, 1], s[..., 0, 1]
+s_zz = solid * (LAM * tr(eps(w)) - thermal(1.0))
 mises = jno.np.sqrt(0.5 * ((s_xx - s_yy) ** 2 + (s_yy - s_zz) ** 2 + (s_zz - s_xx) ** 2) + 3 * s_xy**2) / 1e9
 lump = np.asarray(fem.eval(1.0 * S, traj[0]))[fem.blocks[fem.block_index(T)]]  # nodal weights: rows of a term are integrals
 vm = lambda state: np.asarray(fem.eval(mises * S, state))[fem.blocks[fem.block_index(T)]] / lump  # nodal average per step

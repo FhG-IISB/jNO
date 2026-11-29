@@ -469,6 +469,14 @@ class ScalarView(_DelegatesToPlaceholder):
         """
         return _carry_coord_sets(ScalarView(new_expr), self, other)
 
+    def __getitem__(self, key) -> "ScalarView":
+        """An entry of what the view holds: a bound scalar times a tensor, ``(T * eps(w))[..., 0, 1]``, is a
+        scalar view whose expression is the tensor; its entries are indexed as on the tensor itself. The
+        entry keeps the view's binding, so ``.x`` / ``.y`` still work. ``A[i, j]`` is ``A[..., i, j]``."""
+        if isinstance(key, tuple) and key and key[0] is not Ellipsis and all(isinstance(k, int) for k in key):
+            key = (Ellipsis,) + key
+        return self._rewrap(self._expr[key])
+
     def integrate(self, *args, **kwargs) -> "ScalarView":
         """Integrate the underlying field, keeping the view type.
 
