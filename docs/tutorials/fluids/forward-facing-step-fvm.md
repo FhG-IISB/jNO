@@ -49,10 +49,10 @@ The same `euler` problem is first run on three cases with exact answers:
 | check | computed | exact |
 |---|---|---|
 | closed tube: drift of mass, momentum, energy | $10^{-15}$ | 0 |
-| normal shock reflected by a wall: $p/p_\infty$, $\rho/\rho_\infty$ | 17.205, 4.492 | 17.208, 4.492 (Rankine–Hugoniot) |
+| normal shock reflected by a wall: $p/p_\infty$, $\rho/\rho_\infty$ | 17.206, 4.492 | 17.208, 4.492 (Rankine–Hugoniot) |
 | $15^\circ$ ramp: shock angle, $p/p_\infty$, $\rho/\rho_\infty$ | $32.21^\circ$, 2.822, 2.008 | $32.24^\circ$, 2.822, 2.032 ($\theta$-$\beta$-$M$) |
 
-On the step, $37\,372$ cells up to $t=4$, the density stays in $[0.127,\ 8.412]$.
+On the step, $37\,372$ cells up to $t=4$, the density stays in $[0.127,\ 8.411]$.
 
 ## Full script
 

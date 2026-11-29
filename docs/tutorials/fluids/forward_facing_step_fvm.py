@@ -52,11 +52,10 @@ def euler(d, walls, supply, start=None):
 
 
 def march(poly, size, tend, walls, supply, frames=2, start=None):
-    """Solve ``euler`` on the polygon ``poly`` with a fixed step of 0.1 cell (a wave of speed 5 crosses half a cell);
-    return the problem and its states at ``frames`` times, ``(frames, 4, cells)``."""
-    steps = (frames - 1) * int(np.ceil(tend / (0.1 * size) / (frames - 1)))
-    flow = euler(jno.shape.polygon(poly, size=size).domain(time=(0.0, tend, steps + 1)), walls, supply, start)
-    return flow, np.asarray(flow.solve(time=jno.solve.erk("ssprk3"), save_ts=np.linspace(0.0, tend, frames)))
+    """Solve ``euler`` on the polygon ``poly`` at CFL 0.5, the step taken from the fastest wave of each interval;
+    return the problem and its states at ``frames`` equally spaced times, ``(frames, 4, cells)``."""
+    flow = euler(jno.shape.polygon(poly, size=size).domain(time=(0.0, tend, frames)), walls, supply, start)
+    return flow, np.asarray(flow.solve(time=jno.solve.erk("ssprk3", cfl=0.5)))
 
 
 pressure = lambda q: (GAMMA - 1) * (q[..., 3, :] - 0.5 * (q[..., 1, :] ** 2 + q[..., 2, :] ** 2) / q[..., 0, :])
