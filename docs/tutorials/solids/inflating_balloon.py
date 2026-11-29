@@ -34,21 +34,25 @@ inner, axis, equator = (d.variable(name, split=True) for name in ("inner", "axis
 u = d.unknown.vector(2, order=2)  # (u_r, u_z)
 v = u.test()
 ub, vb = u.bind(x=r, y=z), v.bind(x=r, y=z)
-# the components of F = I + grad u of a body of revolution: F_rr, F_rz, F_zr, F_zz and the hoop F_tt = 1 + u_r / r
-F = (1 + ub[0].x, ub[0].y, ub[1].x, 1 + ub[1].y, 1 + ub[0] / r)
-dF = (vb[0].x, vb[0].y, vb[1].x, vb[1].y, vb[0] / r)
-J = (F[0] * F[3] - F[1] * F[2]) * F[4]
-psi = mu / 2 * (J ** (-2 / 3) * sum(f * f for f in F) - 3)  # Neo-Hookean, isochoric part
-vary = lambda W: sum(jno.np.diff(W, f) * df for f, df in zip(F, dF))  # first variation of W along v
+S = jno.np.stack
+
+
+def grad3(w):  # the gradient of a body of revolution in (r, z, theta): the hoop entry is w_r / r
+    zero = 0.0 * w[0].x
+    return S([S([w[0].x, w[0].y, zero], -1), S([w[1].x, w[1].y, zero], -1), S([zero, zero, w[0] / r], -1)], -2)
+
+
+F, dF = jno.np.identity(3) + grad3(ub), grad3(vb)
+J = (F[..., 0, 0] * F[..., 1, 1] - F[..., 0, 1] * F[..., 1, 0]) * F[..., 2, 2]  # det F of the block form
+psi = mu / 2 * (J ** (-2 / 3) * jno.np.sum(F * F, axis=(-2, -1)) - 3)  # Neo-Hookean, isochoric part
+vary = lambda W: jno.np.sum(jno.np.diff(W, F) * dF, axis=(-2, -1))  # first variation of W along v
 p_vol = kappa * (jno.np.cellwise(J) - 1)  # the pressure of the nearly incompressible rubber: a mean over each cell
 mech = (vary(psi) + p_vol * jno.np.cellwise(vary(J))) * 2 * np.pi * r  # the ring measure 2 pi r
 
 # the inner wall is moved radially by g (a runtime parameter): the pressure is then a reaction, not a load
 g = jno.np.parameter((1,), name="g")
 rho = jno.np.sqrt(inner[0] ** 2 + inner[1] ** 2)
-fem = jno.fem(
-    [mech, u(*axis)[0] - 0.0, u(*equator)[1] - 0.0, u(*inner) - (g * inner[0] / rho, g * inner[1] / rho)]
-)
+fem = jno.fem([mech, u(*axis)[0] - 0.0, u(*equator)[1] - 0.0, u(*inner) - (g * inner[0] / rho, g * inner[1] / rho)])
 steps = np.linspace(0.0, 0.7, 281)  # the inner radius A + g runs from 1 to 1.7 A, past the pressure maximum
 family = jno.solve.continuation(keep="all", g=steps)  # each solve starts from the previous one
 sol = np.asarray(

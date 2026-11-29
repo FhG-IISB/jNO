@@ -41,16 +41,20 @@ wall = (
 )
 ```
 
-**The axisymmetric energy.** The deformation gradient of a body of revolution has four in-plane components and the
-hoop one, $F_{\theta\theta}=1+u_r/r$. `jno.np.diff` gives the first variation, and the volumetric pressure is a mean
-over each cell (`cellwise`) against locking:
+**The axisymmetric energy.** The deformation gradient of a body of revolution is a $3\times3$ tensor with four
+in-plane entries and the hoop one, $F_{\theta\theta}=1+u_r/r$. `jno.np.diff` with respect to $F$ gives the first
+Piola stress, and the volumetric pressure is a mean over each cell (`cellwise`) against locking:
 
 ```python
-F = (1 + ub[0].x, ub[0].y, ub[1].x, 1 + ub[1].y, 1 + ub[0] / r)
-dF = (vb[0].x, vb[0].y, vb[1].x, vb[1].y, vb[0] / r)
-J = (F[0] * F[3] - F[1] * F[2]) * F[4]
-psi = mu / 2 * (J ** (-2 / 3) * sum(f * f for f in F) - 3)  # Neo-Hookean, isochoric part
-vary = lambda W: sum(jno.np.diff(W, f) * df for f, df in zip(F, dF))  # first variation of W along v
+def grad3(w):  # the gradient of a body of revolution in (r, z, theta): the hoop entry is w_r / r
+    zero = 0.0 * w[0].x
+    return S([S([w[0].x, w[0].y, zero], -1), S([w[1].x, w[1].y, zero], -1), S([zero, zero, w[0] / r], -1)], -2)
+
+
+F, dF = jno.np.identity(3) + grad3(ub), grad3(vb)
+J = (F[..., 0, 0] * F[..., 1, 1] - F[..., 0, 1] * F[..., 1, 0]) * F[..., 2, 2]  # det F of the block form
+psi = mu / 2 * (J ** (-2 / 3) * jno.np.sum(F * F, axis=(-2, -1)) - 3)  # Neo-Hookean, isochoric part
+vary = lambda W: jno.np.sum(jno.np.diff(W, F) * dF, axis=(-2, -1))  # first variation of W along v
 p_vol = kappa * (jno.np.cellwise(J) - 1)  # the pressure of the nearly incompressible rubber: a mean over each cell
 mech = (vary(psi) + p_vol * jno.np.cellwise(vary(J))) * 2 * np.pi * r  # the ring measure 2 pi r
 ```
@@ -85,7 +89,7 @@ pressure = np.array([(np.asarray(fem.eval(mech, s)).reshape(-1, 2)[rows] * e_r).
 |---|---|---|
 | pressure maximum $p/\mu$ | 0.3197 at $a/A=1.511$ | 0.3227 at 1.514 |
 | largest pressure error over the curve | 1.05 % of the peak | |
-| change in the wall volume | at most 1.24 % | 0 (incompressible) |
+| change in the wall volume | at most 1.26 % | 0 (incompressible) |
 
 The computed curve falls after the maximum, like the exact one.
 

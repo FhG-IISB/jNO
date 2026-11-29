@@ -729,7 +729,20 @@ def concat(items, axis: int = -1) -> FunctionCall:
 
     def _fn(*args):
         if fe_components:
-            return jnp.stack(jnp.broadcast_arrays(*[jnp.asarray(a) for a in args]), axis=-1)
+            # Kernel quantities share their LEADING quadrature axis (see `_prefix_align`). A component written
+            # with a coordinate, `u[0] / r`, is (n_q, 1) next to a bare (n_q,) one: right-aligned the two
+            # broadcast to (n_q, n_q). Pad the lower ranks right after the quadrature axis, and drop the padded
+            # axes again where they stayed singletons (the coordinate's own trailing axis), so the components
+            # of a per-point scalar stay (n_q,) and those of a test function (n_q, n_dof).
+            arrs = [jnp.asarray(a) for a in args]
+            ranks = [a.ndim for a in arrs if a.ndim > 0]
+            rank, low = (builtins.max(ranks), builtins.min(ranks)) if ranks else (0, 0)  # `max` here is jno.np.max
+            arrs = [a.reshape(a.shape[:1] + (1,) * (rank - a.ndim) + a.shape[1:]) if 0 < a.ndim < rank else a for a in arrs]
+            arrs = jnp.broadcast_arrays(*arrs)
+            shape = arrs[0].shape
+            if low < rank and all(n == 1 for n in shape[1 : 1 + rank - low]):
+                arrs = [a.reshape(shape[:1] + shape[1 + rank - low :]) for a in arrs]
+            return jnp.stack(arrs, axis=-1)
         expanded = []
         for a in args:
             a = jnp.asarray(a)
