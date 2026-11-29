@@ -347,6 +347,12 @@ differences, finite volumes and a PINN, plus one problem each for RCWA and PEEC.
 
     An enthalpy model of melting, checked against the exact two-phase Stefan solution.
 
+-   ![](multiphysics/shaft_flange_thermal_stress_card.png)
+
+    **[Heated shaft on a bolted flange](multiphysics/shaft-flange-thermal-stress.md)** · FEM · CAD
+
+    A NIST CAD part from a STEP file: the shaft heats, the bolted flange holds it, the thermal stress follows.
+
 </div>
 
 ## Inverse problems and design
