@@ -38,18 +38,20 @@ def patterned():
     b, c, _, _ = st._patterned_bc(st._prototype[0], st._omega, st._twv)
     p = b @ c
 
-    def transfer(h):  # the exact transfer over h, its doubling count sized for h itself
+    def transfer(h):  # the exact shifted transfer (A - I, B, C, D - I) over h, its doubling count sized for h
         k = layer.series_doublings(layer.matrix_inf_norm(p), h)
-        return layer.slice_transfer(b, c, p, h, k, layer.series_degree(jnp.complex128))
+        return layer.slice_transfer(b, c, p, h, k, layer.series_degree(jnp.complex128), shifted=True)
 
     y_r, z_r = smatrix.reference(st._twv, st._omega, jnp.complex128)
     return st, transfer, y_r, z_r
 
 
 def _full_smatrix(blocks, y_r, z_r):
-    """All four blocks of the chunk S-matrix from the dense change of basis (the reference for the O(n^2) path)."""
+    """All four blocks of the chunk S-matrix from the dense change of basis (the reference for the O(n^2) path), from
+    the shifted blocks ``(A - I, B, C, D - I)``."""
     a, b, c, d = (np.asarray(x) for x in blocks)
     n = y_r.shape[0]
+    a, d = a + np.eye(2 * n), d + np.eye(2 * n)
     y = np.asarray(
         jnp.block([[jnp.diag(y_r[:, 0, 0]), jnp.diag(y_r[:, 0, 1])], [jnp.diag(y_r[:, 1, 0]), jnp.diag(y_r[:, 1, 1])]])
     )
@@ -70,9 +72,9 @@ def test_a_layer_smatrix_is_mirror_symmetric(patterned):
     scale = np.max(np.abs(s12))
     assert np.max(np.abs(s11 - s22)) <= 1e-12 * scale
     assert np.max(np.abs(s12 - s21)) <= 1e-12 * scale
-    r, t = smatrix.chunk_smatrix(blocks, y_r, z_r)
+    r, dt = smatrix.chunk_smatrix(blocks, y_r, z_r)
     assert np.max(np.abs(np.asarray(r) - s11)) <= 1e-12 * scale
-    assert np.max(np.abs(np.asarray(t) - s12)) <= 1e-12 * scale
+    assert np.max(np.abs(np.asarray(dt) + np.eye(s12.shape[0]) - s12)) <= 1e-12 * scale
 
 
 @pytest.mark.parametrize("chunks", [2, 3, 8, 13])
@@ -82,9 +84,9 @@ def test_doublings_equal_the_smatrix_of_the_whole_thickness(patterned, chunks):
     st, transfer, y_r, z_r = patterned
     h = 0.02
     r, t = smatrix.layer_smatrix(*smatrix.chunk_smatrix(transfer(h), y_r, z_r), chunks)
-    r_ref, t_ref = smatrix.chunk_smatrix(transfer(chunks * h), y_r, z_r)
+    r_ref, dt_ref = smatrix.chunk_smatrix(transfer(chunks * h), y_r, z_r)
     np.testing.assert_allclose(np.asarray(r), np.asarray(r_ref), rtol=0, atol=1e-11)
-    np.testing.assert_allclose(np.asarray(t), np.asarray(t_ref), rtol=0, atol=1e-11)
+    np.testing.assert_allclose(np.asarray(t), np.asarray(dt_ref) + np.eye(t.shape[0]), rtol=0, atol=1e-11)
 
 
 def test_star_with_the_identity_and_associativity(patterned):
@@ -94,6 +96,7 @@ def test_star_with_the_identity_and_associativity(patterned):
     ident = (zero, eye, eye, zero)
     ra, ta = smatrix.chunk_smatrix(transfer(0.05), y_r, z_r)
     rb, tb = smatrix.chunk_smatrix(transfer(0.11), y_r, z_r)
+    ta, tb = eye + ta, eye + tb
     sa, sb = (ra, ta, ta, ra), (rb, tb, tb, rb)
     for got, want in zip(smatrix.star(ident, sa), sa):
         np.testing.assert_allclose(np.asarray(got), np.asarray(want), atol=1e-13)

@@ -219,7 +219,7 @@ def chunk_blocks(t: jnp.ndarray) -> Tuple[jnp.ndarray, jnp.ndarray, jnp.ndarray,
 class _LayerRecord:
     """Traced material record of one layer for the interior-field core.
 
-    ``transfer(d)`` is the block tuple ``(A, B, C, D)`` of the transfer over
+    ``transfer(d)`` is the block tuple ``(A - I, B, C, D - I)`` of the transfer over
     a depth ``d`` (the builder the plane-wave solve uses at the chunk
     thickness, evaluated at any sub-chunk depth); ``blocks`` is that tuple at
     the chunk thickness (the chunk S-matrix) and ``load`` the layer's
@@ -554,7 +554,7 @@ class StateStack:
             p_u = b_u @ c_u
 
             def transfer(d, omega=omega, twv=twv, eps=eps_scalars, mu=mu_scalars, k=k):
-                return layer.uniform_aniso_blocks(omega, twv, eps, mu, d, k, dtype=self._cdt)  # per order
+                return layer.uniform_aniso_blocks(omega, twv, eps, mu, d, k, dtype=self._cdt, shifted=True)  # per order
 
             def load(d, p_u=p_u, k=k):
                 return jnp.maximum(layer.series_load(p_u, d, k), thickness_load(d))
@@ -570,7 +570,7 @@ class StateStack:
             eps = jnp.reshape(comps[0], ())
 
             def transfer(d, omega=omega, twv=twv, eps=eps):
-                return layer.uniform_blocks(omega, twv, eps, d, dtype=self._cdt)  # per order
+                return layer.uniform_blocks(omega, twv, eps, d, dtype=self._cdt, shifted=True)  # per order
 
             load = thickness_load
             rec = dict(mode="uniform", eps_zz=eps, mu_zz=jnp.asarray(1.0, dtype=self._cdt), z_eps=None, z_mu=None)
@@ -582,7 +582,7 @@ class StateStack:
             k = k_pat
 
             def transfer(d, b=b, c=c, p=p, k=k):
-                return layer.slice_transfer(b, c, p, d, k, degree)
+                return layer.slice_transfer(b, c, p, d, k, degree, shifted=True)
 
             def load(d, p=p, k=k):
                 return jnp.maximum(layer.series_load(p, d, k), thickness_load(d))

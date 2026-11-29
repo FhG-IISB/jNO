@@ -196,6 +196,34 @@ def test_chunk_invariance_uniform_slab(chunks):
     assert abs(T(jnp.complex64, [chunks]) - exact) < 3e-5
 
 
+@pytest.mark.parametrize(
+    "layers, orders, bound",
+    [
+        ([(3.07, [[4.0]])], 60, 1e-5),
+        ([(0.2, [[2.1]]), (1.0, "disk"), (2.0, [[3.5]])], 121, 4e-5),
+    ],
+    ids=["thick-slab", "mixed-stack"],
+)
+def test_complex64_thick_layers_stay_near_float32_roundoff(layers, orders, bound):
+    """Thick films are built from up to hundreds of doubled chunks. The doublings carry ``t - I``, so a
+    chunk's small transmission correction keeps its relative precision and the complex64 error stays near
+    float32 roundoff of the films' total phase (issue f6c73bf). Measured |T(c64) - T(c128)|: 2.7e-5 and
+    1.1e-4 while the doublings carried ``t``; 5.5e-7 and 2.7e-6 now."""
+    dg = _disk_grid(64)
+    stack = [(d, jnp.asarray(dg if e == "disk" else e)) for d, e in layers]
+
+    def T(dtype):
+        st = StateStack(1.0, (0.6, 0.6), 1.0, 2.25, stack, orders=orders, k_in=(0.2, 0.1), formulation="FFT", dtype=dtype)
+        return float(st.solve(validate=False).T)
+
+    prev = jax.config.jax_enable_x64
+    jax.config.update("jax_enable_x64", True)
+    try:
+        assert abs(T(jnp.complex64) - T(jnp.complex128)) < bound
+    finally:
+        jax.config.update("jax_enable_x64", prev)
+
+
 @pytest.mark.parametrize("chunks", [8, 64])
 def test_chunk_invariance_thick_lossy_slab(chunks):
     """2.4 lambda of lossy material stays chunk-invariant (the recursion's point)."""

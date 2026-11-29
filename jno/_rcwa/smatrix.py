@@ -12,9 +12,10 @@ the Redheffer star product (Redheffer, J. Math. Phys. 41, 1 (1962); the conventi
 * A z-invariant layer is symmetric under the mirror ``z -> -z`` (``(u, v) -> (u, -v)`` maps solutions to
   solutions because ``M_L`` is block off-diagonal, and it swaps ``a+`` and ``a-``). Its S-matrix therefore has
   ``S11 = S22 = r`` and ``S12 = S21 = t``, and is stored as the pair ``(r, t)``.
-* A layer of ``2^m`` identical chunks is ``m`` symmetric doublings of the chunk's ``(r, t)``: each costs four
+* A layer of ``2^m`` identical chunks is ``m`` symmetric doublings of the chunk's ``(r, t)``: each costs five
   ``2n`` matmuls and one solve, and stays bounded however evanescent the orders are -- the stable replacement for
-  ``2^m`` steps of the admittance recursion.
+  ``2^m`` steps of the admittance recursion. The doublings carry ``t - I``, so that a thin chunk's small
+  transmission correction keeps its relative precision through them (:func:`chunk_smatrix`).
 
 Block convention: ``S11`` reflects a wave arriving from above back up, ``S21`` transmits it down, ``S12``
 transmits a wave arriving from below up, ``S22`` reflects it back down.
@@ -73,53 +74,75 @@ def reference(transverse_wavevectors, omega, dtype) -> Tuple[jnp.ndarray, jnp.nd
 
 
 def chunk_smatrix(blocks, y_r, z_r) -> Tuple[jnp.ndarray, jnp.ndarray]:
-    """The symmetric S-matrix ``(r, t)`` of one chunk from its transfer blocks ``(A, B, C, D)``.
+    """The symmetric S-matrix of one chunk as ``(r, t - I)``, from its shifted transfer blocks ``(A - I, B, C, D - I)``.
 
     In the reference modes the transfer is ``T' = W^-1 T W``; with ``a-`` given at the bottom and ``a+`` at the
-    top, ``t = T'22^-1`` and ``r = -T'22^-1 T'21``. Only the lower block row of ``T'`` is needed:
-    ``T'21 = (A + B Y - Z (C + D Y)) / 2`` and ``T'22 = (A - B Y - Z (C - D Y)) / 2``, all block-diagonal
-    products (O(n^2)). A chunk's growth is bounded at build (``|q| d_c <= 1``), so ``T'22`` is well conditioned.
+    top, ``t = T'22^-1`` and ``r = -T'22^-1 T'21``. Only the lower block row of ``T'`` is needed. With
+    ``A = I + a``, ``D = I + d`` and ``Z_r Y_r = I``, ``T'21 = (a + B Y - Z (C + d Y)) / 2`` and
+    ``T'22 = I + E``, ``E = (a - B Y - Z (C - d Y)) / 2``, all block-diagonal products (O(n^2)). Then
+    ``r = -(I + E)^-1 T'21`` and ``t - I = -(I + E)^-1 E``.
+
+    A thin chunk is nearly transparent, ``t = I + O(d_c)``. Carrying ``t - I`` instead of ``t`` keeps that small
+    part to full relative precision, which the doublings need: ``2^m`` chunks multiply a relative error of ``t``
+    by ``2^m``, so in complex64 the stored ``I + small`` alone put an error of ``2^m`` times float32 roundoff into
+    T (issue f6c73bf). A chunk's growth is bounded at build (``|q| d_c <= 1``), so ``I + E`` is well conditioned.
     """
     a, b, c, d = blocks
     if a.ndim == 3:  # per-order (n, 2, 2) blocks of a uniform layer: the same algebra, O(n)
         by, dy = b @ y_r, d @ y_r
         t21 = 0.5 * (a + by - z_r @ (c + dy))
-        t22 = 0.5 * (a - by - z_r @ (c - dy))
-        t = inverse_2x2(t22)
-        return -t @ t21, t
+        e22 = 0.5 * (a - by - z_r @ (c - dy))
+        inv = inverse_2x2(jnp.eye(2, dtype=a.dtype) + e22)
+        return -inv @ t21, -inv @ e22
     by, dy = right(b, y_r), right(d, y_r)
     t21 = 0.5 * (a + by - left(z_r, c + dy))
-    t22 = 0.5 * (a - by - left(z_r, c - dy))
+    e22 = 0.5 * (a - by - left(z_r, c - dy))
     two_n = a.shape[-1]
-    sol = jnp.linalg.solve(t22, jnp.concatenate([t21, jnp.eye(two_n, dtype=a.dtype)], axis=-1))
-    return -sol[..., :two_n], sol[..., two_n:]
+    sol = jnp.linalg.solve(jnp.eye(two_n, dtype=a.dtype) + e22, jnp.concatenate([t21, e22], axis=-1))
+    return -sol[..., :two_n], -sol[..., two_n:]
 
 
-def double(r: jnp.ndarray, t: jnp.ndarray) -> Tuple[jnp.ndarray, jnp.ndarray]:
-    """``S * S`` for a symmetric ``S = (r, t)``: ``t' = t (I - r^2)^-1 t``, ``r' = r + t r (I - r^2)^-1 t``.
+def _solve(m: jnp.ndarray, rhs: jnp.ndarray) -> jnp.ndarray:
+    """``m^-1 rhs``: a dense solve, or the closed-form inverse on per-order ``(n, 2, 2)`` blocks."""
+    return jnp.linalg.solve(m, rhs) if m.ndim == 2 else inverse_2x2(m) @ rhs
 
-    (``r`` commutes with ``(I - r^2)^-1``.) Four matmuls and one solve with ``2n`` right-hand sides; on
-    per-order ``(n, 2, 2)`` blocks the same in O(n).
+
+def double(r: jnp.ndarray, dt: jnp.ndarray) -> Tuple[jnp.ndarray, jnp.ndarray]:
+    """``S * S`` for a symmetric ``S = (r, t)`` given as ``(r, t - I)``; returns the same pair for ``S * S``.
+
+    ``t' = t X`` and ``r' = r + t r X`` with ``X = (I - r^2)^-1 t`` (``r`` commutes with ``(I - r^2)^-1``).
+    Writing ``X = t + xi t``, ``xi t = (I - r^2)^-1 r^2 t``, the new ``t' - I = dt + xi t + dt X`` is a sum of
+    small terms, so it keeps the relative precision of ``dt`` (:func:`chunk_smatrix`). Five products (the two
+    against ``X`` as one) and one solve with ``2n`` right-hand sides; on per-order ``(n, 2, 2)`` blocks the same
+    in O(n).
     """
+    two_n = r.shape[-1]
+    eye = jnp.eye(two_n, dtype=r.dtype)
+    t = eye + dt
+    rr = r @ r
+    xi_t = _solve(eye - rr, rr @ t)
+    x = t + xi_t
+    tr_dt_x = jnp.concatenate([t @ r, dt], axis=-2) @ x  # (t r X ; dt X)
+    return r + tr_dt_x[..., :two_n, :], dt + xi_t + tr_dt_x[..., two_n:, :]
+
+
+def layer_smatrix(r: jnp.ndarray, dt: jnp.ndarray, chunks: int) -> Tuple[jnp.ndarray, jnp.ndarray]:
+    """``S^chunks`` as ``(r, t)`` from a chunk's symmetric ``(r, t - I)`` (:func:`chunk_smatrix`), by repeated
+    doubling (``chunks`` a power of two), or by the binary expansion of ``chunks`` otherwise (the static count is
+    a Python int)."""
     eye = jnp.eye(r.shape[-1], dtype=r.dtype)
-    x = jnp.linalg.solve(eye - r @ r, t) if r.ndim == 2 else inverse_2x2(eye - r @ r) @ t
-    return r + (t @ r) @ x, t @ x
-
-
-def layer_smatrix(r: jnp.ndarray, t: jnp.ndarray, chunks: int) -> Tuple[jnp.ndarray, jnp.ndarray]:
-    """``S^chunks`` of a chunk's symmetric ``(r, t)`` by repeated doubling (``chunks`` a power of two), or by the
-    binary expansion of ``chunks`` otherwise (the static count is a Python int)."""
     if chunks & (chunks - 1) == 0:
         for _ in range(chunks.bit_length() - 1):
-            r, t = double(r, t)
-        return r, t
+            r, dt = double(r, dt)
+        return r, eye + dt
     acc = None
     while chunks:
         if chunks & 1:
+            t = eye + dt
             acc = (r, t, t, r) if acc is None else star(acc, (r, t, t, r))
         chunks >>= 1
         if chunks:
-            r, t = double(r, t)
+            r, dt = double(r, dt)
     return acc[0], acc[1]
 
 

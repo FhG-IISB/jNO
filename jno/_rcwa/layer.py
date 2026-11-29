@@ -181,7 +181,9 @@ def _paterson_stockmeyer_pair(x: jnp.ndarray, a: Tuple[float, ...], b: Tuple[flo
     return horner(a), horner(b)
 
 
-def slice_transfer(b: jnp.ndarray, c: jnp.ndarray, p: jnp.ndarray, h, doublings: int, degree: int):
+def slice_transfer(
+    b: jnp.ndarray, c: jnp.ndarray, p: jnp.ndarray, h, doublings: int, degree: int, shifted: bool = False
+):
     """The four ``2n x 2n`` blocks ``(A, B~, C~, D)`` of ``expm(i M_L h)``, ``M_L = [[0, b], [c, 0]]``.
 
     With ``P = b c`` (passed in, it is shared by every thickness of the layer)::
@@ -200,6 +202,9 @@ def slice_transfer(b: jnp.ndarray, c: jnp.ndarray, p: jnp.ndarray, h, doublings:
         h: Thickness; may be traced.
         doublings: Static ``k``.
         degree: Static series degree (:func:`series_degree`).
+        shifted: Return ``(A - I, B~, C~, D - I)``. A thin slice's ``A`` and ``D`` are ``I`` plus a small
+            correction; in this form the correction keeps its full relative precision (the S-matrix doublings
+            depend on it, ``smatrix.chunk_smatrix``).
     """
     h0 = h / (2.0**doublings)
     x = -p * (h0 * h0)
@@ -214,8 +219,11 @@ def slice_transfer(b: jnp.ndarray, c: jnp.ndarray, p: jnp.ndarray, h, doublings:
         ps2 = p @ s2
         s2 = 2.0 * (s @ s)
         s = 2.0 * (s - s @ ps2)
-    eye = jnp.broadcast_to(jnp.eye(p.shape[-1], dtype=p.dtype), p.shape)
-    return eye - p @ s2, 1j * (s @ b), 1j * (c @ s), eye - c @ (s2 @ b)
+    a, d = -(p @ s2), -(c @ (s2 @ b))
+    if not shifted:
+        eye = jnp.broadcast_to(jnp.eye(p.shape[-1], dtype=p.dtype), p.shape)
+        a, d = eye + a, eye + d
+    return a, 1j * (s @ b), 1j * (c @ s), d
 
 
 def series_load(p: jnp.ndarray, h, doublings: int) -> jnp.ndarray:
@@ -362,11 +370,13 @@ def uniform_blocks(
     eps,
     thickness,
     dtype: jnp.dtype = jnp.complex64,
+    shifted: bool = False,
 ):
     """Per-order ``(n, 2, 2)`` blocks ``(A, B~, C~, D)`` of ``expm(i M_L d)`` for a uniform isotropic layer.
 
     Each order is exactly ``A = D = cos(q d) I`` and ``B~ = i sin(q d)/q B_o``, ``C~ = i sin(q d)/q C_o``, with the
-    order's ``2 x 2`` blocks ``B_o``, ``C_o`` of ``M_L``: O(n), no matrix function at all.
+    order's ``2 x 2`` blocks ``B_o``, ``C_o`` of ``M_L``: O(n), no matrix function at all. ``shifted`` returns
+    ``A - I = D - I = -2 sin^2(q d / 2) I`` instead (see :func:`slice_transfer`).
     """
     omega = jnp.asarray(omega, dtype=dtype)
     eps = jnp.asarray(eps, dtype=dtype)
@@ -374,7 +384,7 @@ def uniform_blocks(
     ky = transverse_wavevectors[:, 1]
     q = uniform_kz(transverse_wavevectors, eps, omega, dtype=dtype)
     qd = q * thickness
-    cos_qd = jnp.cos(qd)
+    cos_qd = -2.0 * jnp.sin(qd / 2) ** 2 if shifted else jnp.cos(qd)
     sin_q = jnp.where(q == 0, thickness, jnp.sin(qd) / jnp.where(q == 0, 1.0, q))
 
     def mat2(a, b_, c_, d):
@@ -463,12 +473,12 @@ def uniform_anisotropic_layer_transfer(
 
 
 def uniform_aniso_blocks(
-    omega, transverse_wavevectors, eps_comps, mu_comps, thickness, doublings: int, dtype=jnp.complex64
+    omega, transverse_wavevectors, eps_comps, mu_comps, thickness, doublings: int, dtype=jnp.complex64, shifted=False
 ):
     """Per-order ``(n, 2, 2)`` blocks ``(A, B~, C~, D)`` of a uniform anisotropic layer's transfer: the thin-slice
-    series on each order's ``2 x 2`` blocks, O(n)."""
+    series on each order's ``2 x 2`` blocks, O(n) (``shifted``: see :func:`slice_transfer`)."""
     b, c = uniform_aniso_bc(omega, transverse_wavevectors, eps_comps, mu_comps, dtype=dtype)
-    return slice_transfer(b, c, b @ c, thickness, doublings, series_degree(dtype))
+    return slice_transfer(b, c, b @ c, thickness, doublings, series_degree(dtype), shifted=shifted)
 
 
 # -----------------------------------------------------------------------------
