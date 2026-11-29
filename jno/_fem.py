@@ -497,14 +497,21 @@ def _lower_unknowns(obj: Any) -> Any:
     for n in nodes:
         if isinstance(n, HistoryRef) and _unknown_symbol_of(n.target) is not None:
             mapping[n] = HistoryRef(_unknown_symbol_of(n.target), n.offset)
-    if not mapping:
-        return obj
+    def has_unknown(node):  # `_walk` stops at a TemporalDerivative, so look into its target too (`.tt` nests two)
+        return any(
+            _unknown_symbol_of(m) is not None or (isinstance(m, TemporalDerivative) and has_unknown(m.target))
+            for m in _walk(node)
+        )
+
     for n in nodes:
         # A nodal field's `.t` is the strong-form TemporalDerivative (a cross-step difference for jno.fdm);
         # the weak-form time derivative of a trial is a Jacobian in the time coordinate, which is what the
-        # fem_symbols view builds and what the transient classifier looks for.
-        if isinstance(n, TemporalDerivative) and any(_unknown_symbol_of(m) is not None for m in _walk(n.target)):
+        # fem_symbols view builds and what the transient classifier looks for. Checked before the early
+        # return below: a term whose only unknown sits under `.t` / `.tt` has nothing else to lower.
+        if isinstance(n, TemporalDerivative) and has_unknown(n.target):
             mapping[n] = Jacobian(_lower_unknowns(n.target), [n.time_var])
+    if not mapping:
+        return obj
     out = substitute(bare, mapping)
     if _is_view(obj):
         cv = getattr(obj, "_coord_vars", None)

@@ -26,7 +26,8 @@ d = jno.shape.disk(0, 0, 1, size=0.015).domain(time=(0.0, T, STEPS + 1))
 x, y, t = d.variable("interior", split=True)
 b = d.variable("boundary", split=True)
 ci = d.variable("initial", split=True)
-u, v = d.fem_symbols()  # the pair that carries u_tt
+u = d.unknown()
+v = u.test()
 ub, vb = u.bind(x=x, y=y, t=t), v.bind(x=x, y=y, t=t)
 grad = lambda w: jno.np.jacobian(w, [x, y])
 
