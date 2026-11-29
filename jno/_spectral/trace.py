@@ -65,9 +65,14 @@ def _models_in(node):
 
 
 def _is_global(c) -> bool:
-    """A constraint whose value is one number (a reduction such as ``psi.mean`` or an integral): a gauge row."""
-    from ..trace import FunctionCall, Integral
+    """A constraint whose value is one number (a reduction such as ``psi.mean`` or an integral): a gauge row.
 
+    Only when every unknown in it sits under a reduction (``psi.mean``, ``psi.mean - 0``). A reduction inside a
+    per-node expression (``th - th.mean``, the fluctuation) is a number broadcast over the nodes, and the row
+    stays the PDE row it is."""
+    from ..trace import FunctionCall, Integral, ModelCall
+
+    reduced, pointwise = False, False
     stack, seen = [_unwrap(c)], set()
     while stack:
         n = _unwrap(stack.pop())
@@ -75,9 +80,12 @@ def _is_global(c) -> bool:
             continue
         seen.add(id(n))
         if isinstance(n, Integral) or (isinstance(n, FunctionCall) and getattr(n, "_name", None) in ("mean", "sum")):
-            return True
+            reduced = True
+            continue
+        if isinstance(n, ModelCall) and _is_spectral_model(n.model):
+            pointwise = True
         stack.extend(_iter(n))
-    return False
+    return reduced and not pointwise
 
 
 def _dealias_of(node):
