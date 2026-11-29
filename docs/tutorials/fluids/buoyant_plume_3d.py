@@ -4,12 +4,13 @@ from pathlib import Path
 # --8<-- [start:code]
 """A buoyant smoke plume in 3-D, Boussinesq: a heated disc launches a plume that rolls up into a mushroom cap.
 
-    u_t + w x u + grad(P) = nu Delta u + A g theta e_z ,    div u = 0 ,
+    u_t + w x u + grad(P) = nu Delta u + A g (theta - <theta>) e_z ,    div u = 0 ,
     theta_t + u . grad(theta) = kappa Delta theta + Q(x, y, z) - sigma(z) theta ,
 
 in a periodic box (velocity-pressure form, ETDRK4, 3/2 dealiasing; P = p + |u|^2 / 2). Q is a Gaussian heat source
 just above the floor of the picture, sigma is an absorbing layer that cools and slows the fluid leaving through the top, so
-the heat balance is  d/dt int theta = int Q - int sigma theta.  Checks: that balance at every saved time and
+the heat balance is  d/dt int theta = int Q - int sigma theta.  The buoyancy is that of theta about its box mean
+<theta>: in a periodic box a net lift would accelerate the whole fluid. Checks: that balance at every saved time and
 div u at round-off.
 """
 
@@ -51,7 +52,7 @@ def march(q0, T, steps, nsaves):
         [
             u1.t + f1 + P.x - NU * lap(u1) + sigma * u1,
             u2.t + f2 + P.y - NU * lap(u2) + sigma * u2,
-            u3.t + f3 + P.z - NU * lap(u3) - AG * th + sigma * u3,  # hot fluid (theta > 0) rises
+            u3.t + f3 + P.z - NU * lap(u3) - AG * (th - th.mean) + sigma * u3,  # hot fluid rises, the box does not
             th.t + u1 * th.x + u2 * th.y + u3 * th.z - KAPPA * lap(th) - heat + sigma * th,
             lap(P)
             + f1.x
@@ -124,7 +125,7 @@ print(
 print(
     f"balance {balance:.1e}, max |div u| {max(div):.1e}, mean w {max(map(abs, uzs)):.1e}, front at z = {front[-1]:.2f} (theta max {max(f.max() for f in theta):.2f})"
 )
-assert balance < 2e-3 and max(div) < 1e-9
+assert balance < 2e-3 and max(div) < 1e-9 and max(map(abs, uzs)) < 1e-12  # the box does not lift
 # --8<-- [end:code]
 
 if out_dir := os.environ.get("JNO_FIGURE_DATA"):
