@@ -4,7 +4,8 @@ The tank solve gives the complex amplitude psi of phi_t at the surface nodes, as
 wave the held hull scatters, and the waves the heaving, pitching, surging hull radiates. The sea is their sum,
 eta = -psi / g, interpolated (linearly, as the P1 solve is) onto a regular grid over the half y >= 0 and mirrored; each
 frame is eta(t) = Re(eta e^{i w t}). The ship is the computed hull's plan with the above-water structure drawn on it
-(topsides, deck, deckhouse, funnel: for orientation, not part of the model), moved by the computed motion.
+(topsides, deck, deckhouse, funnel: for orientation, not part of the model), moved by the computed motion; the deck
+is coloured by the computed deck stress at its station.
 Vertical displacements (waves, heave, pitch, surge) are drawn EXAG times larger; lengths, beam, draft and
 freeboard are true. The strip under the sea is the hull girder's deck stress, sigma(x, t) = Re(sigma e^{i w t}).
 
@@ -131,6 +132,11 @@ SHIP = ship_polys()
 BASE = {"side": "#3B4A5C", "deck": "#C9CFD6", "house": "#F2F4F6", "roof": "#DADFE5", "funnel": "#E69F00"}
 SHIP_V = [np.array(p) for p, _ in SHIP]
 SHIP_RGB = np.array([mpl_c for mpl_c in (plt.matplotlib.colors.to_rgb(BASE[k]) for _, k in SHIP)])
+DECK = np.array([k == "deck" for _, k in SHIP])  # deck panels: coloured by the deck stress at their station
+X_FACE = np.array([p[:, 0].mean() for p in SHIP_V])
+S_MAX = float(np.abs(SIGMA).max())
+S_NORM = plt.Normalize(-S_MAX, S_MAX)
+S_CMAP = plt.get_cmap("RdBu_r")  # tension red, compression blue
 
 
 def move(P, phase):
@@ -156,7 +162,9 @@ def frame_polys(phase):
     sn_ = np.array([np.cross(v[2] - v[0], v[3] - v[1]) for v in sv])
     sn_ /= np.linalg.norm(sn_, axis=1, keepdims=True) + 1e-12
     shade = np.clip(np.abs(sn_ @ LIGHT), 0, 1)
-    scols = SHIP_RGB * np.clip(0.55 + 0.45 * shade, 0, 1)[:, None]
+    sig = np.interp(X_FACE, XST, np.real(SIGMA * np.exp(1j * phase)))  # sigma_xx(x, t) at each panel's station
+    base = np.where(DECK[:, None], S_CMAP(S_NORM(sig))[:, :3], SHIP_RGB)
+    scols = base * np.clip(0.55 + 0.45 * shade, 0, 1)[:, None]
     return list(quad[ok]), rgb[ok], list(sv), scols
 
 
@@ -193,9 +201,6 @@ def thin_bar(fig, rect):
     cb.ax.set_title("$\\eta$ (m)", fontsize=fs.mpl.rcParams["legend.fontsize"], pad=4)
 
 
-S_MAX = float(np.abs(SIGMA).max())
-
-
 def frame(phase, size=(6.4, 3.6)):
     fig = plt.figure(figsize=size, layout=None)
     ax = fig.add_axes([-0.02, 0.10, 0.92, 0.95], projection="3d", computed_zorder=False)
@@ -203,7 +208,8 @@ def frame(phase, size=(6.4, 3.6)):
     thin_bar(fig, [0.905, 0.42, 0.014, 0.4])
     sx = fig.add_axes([0.10, 0.045, 0.62, 0.15])
     s = np.real(SIGMA * np.exp(1j * phase))
-    sx.fill_between(XST, 0, s, color=fs.ORANGE, alpha=0.9, lw=0)
+    sx.fill_between(XST, 0, s, where=s >= 0, color=S_CMAP(0.85), lw=0, interpolate=True)  # the deck's colours
+    sx.fill_between(XST, 0, s, where=s <= 0, color=S_CMAP(0.15), lw=0, interpolate=True)
     sx.plot(XST, s, color=fs.INK, lw=0.8)
     sx.axhline(0, color=fs.INK, lw=0.5)
     sx.set_xlim(-L / 2, L / 2)
@@ -218,7 +224,7 @@ def frame(phase, size=(6.4, 3.6)):
     fig.text(
         0.74,
         0.12,
-        "deck stress $\\sigma_{xx}$ (MPa)\nalong the ship, bow at left",
+        "deck stress $\\sigma_{xx}$ (MPa)\nred tension, blue compression",
         fontsize=fs.mpl.rcParams["legend.fontsize"],
         va="center",
     )

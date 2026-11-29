@@ -10,13 +10,14 @@ the hydrostatic stiffness of the hull, and the exciting force, the added mass an
 tank. Along the hull, the pressure and the inertia are summed into the shear force and the bending moment of the hull
 girder, and beam theory turns the moment into the stress in the deck.
 
-![The sea surface in head seas as a lit three-dimensional surface, drawn over one wave period, with a 60 m ship floating in it. The waves come from the left, the ship's bow, and are coloured by elevation from -1.2 m (brown) to 1.2 m (teal). The ship heaves, pitches and surges with the wave; the surface around it carries the wave the ship reflects, the shadow behind it and the waves it radiates. The strip under the sea shows the stress in the deck along the ship, which swings between compression and tension as the ship sags and hogs.](ship_in_waves.gif)
+![The sea surface in head seas as a lit three-dimensional surface, drawn over one wave period, with a 60 m ship floating in it. The waves come from the left, the ship's bow, and are coloured by elevation from -1.2 m (brown) to 1.2 m (teal). The ship heaves, pitches and surges with the wave; the surface around it carries the wave the ship reflects, the shadow behind it and the waves it radiates. The deck is coloured by its computed stress, red in tension and blue in compression, and the strip under the sea shows the same stress along the ship: it swings between tension and compression as the ship hogs and sags.](ship_in_waves.gif)
 
 *The computed sea surface $\eta(x, y, t)$ and the ship over one wave period. The surface is the sum of three parts the
 solves give: the incident wave, the wave the held hull scatters, and the waves the moving hull radiates. Vertical
 displacements (waves, heave, pitch, surge) are drawn 4 times larger than true; lengths, beam, draft and freeboard are
 true. The hull above the water (topsides, deck, deckhouse, funnel) is drawn for orientation; the model sees only the wetted
-hull. The strip is the deck stress $\sigma_{xx}$ (MPa) along the ship, bow at the left.*
+hull. The deck's colour is the computed deck stress $\sigma_{xx}$ at each station, red tension and blue compression;
+the strip shows the same stress (MPa) along the ship, bow at the left.*
 
 ## What is solved, and what is not
 
