@@ -81,12 +81,10 @@ if out := os.environ.get("JNO_FIGURE_DATA"):  # the same four trainings again, s
     import equinox as eqx
     import jax.numpy as jnp
 
-    from jno.utils.adaptive.callbacks import Callback  # the documented base class (docs/ml/callbacks.md)
-
     GX, GT = np.meshgrid(np.linspace(-1, 1, 201), np.linspace(0, 1, 101))
     grid = jnp.stack([GX.ravel(), GT.ravel()], -1)
 
-    class Snapshots(Callback):
+    class Snapshots(jno.callbacks.Callback):
         """Every `every` epochs: the network on the grid and the interior collocation points."""
 
         def __init__(self, every):

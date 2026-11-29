@@ -15,14 +15,12 @@ solved again, to tell a better structure from distorted elements that under-inte
 import os
 from pathlib import Path
 
-import equinox as eqx
 import jax
 import jax.numpy as jnp
 import numpy as np
 import optax
 
 import jno
-from jno.utils.adaptive.callbacks import Callback
 
 jax.config.update("jax_enable_x64", True)  # the p = 50 geometric aggregates need the exponent range
 run = jno.setup(__file__)
@@ -70,20 +68,6 @@ def bracket(d, density, penal, physical=None):
 # --8<-- [end:bracket]
 
 
-class Frames(Callback):
-    """Keeps the design variables every `every` iterations, for the animation."""
-
-    def __init__(self, every, *params):
-        self.every, self.params, self.frames = every, params, []
-
-    def on_epoch_end(self, *, epoch, trainable, **kw):
-        if epoch % self.every == 0:
-            leaves = lambda p: jax.tree_util.tree_leaves(trainable[p.model.layer_id])
-            self.frames.append(
-                [np.concatenate([np.ravel(a) for a in leaves(p) if eqx.is_inexact_array(a)]) for p in self.params]
-            )
-
-
 d = plate(h).domain()
 pts0 = np.asarray(d.mesh.points)[:, :2]
 cells = np.asarray(d.mesh_connectivity["triangles"])
@@ -122,7 +106,7 @@ perim = rho.perimeter(zeta=0.1)
 beta = jno.np.parameter((1,), name="beta").initialize(lambda k, sh, dtype=None: jnp.full(sh, BETA))
 beta.dtype(jnp.float64)
 beta.optimizer(optax.sgd(1.0))
-frames = Frames(2, rho, mesh_x, mesh_y)
+frames = jno.callbacks.snapshot([rho, mesh_x, mesh_y], every=2)  # the design, for the animation
 callbacks = [
     jno.optimizers.simp_continuation(penal, rho, physical=patch, every=25, watch=0),
     jno.optimizers.geometric_decay(beta, GAMMA, start=BETA, minimum=BETA_MIN),

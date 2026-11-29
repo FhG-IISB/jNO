@@ -12,7 +12,7 @@ Each callback's `on_epoch_end` is called after every outer training step and can
 
 ## Build your own callback
 
-Any subclass of `Callback` is a valid callback — override one or more of four hooks:
+Any subclass of `jno.callbacks.Callback` is a valid callback — override one or more of four hooks:
 
 | Hook | Signature | When it fires |
 |------|-----------|---------------|
@@ -30,9 +30,7 @@ On this path a linear solve inside the step that fails its residual check return
 The `**kw` for each hook is documented in the [base class source](https://github.com/FhG-IISB/jno/blob/main/jno/utils/adaptive/callbacks.py) — the most useful keys inside `on_epoch_end` are `epoch`, `total_loss`, `individual_losses`, `trainable`, `rng`, and `log`.
 
 ```python
-from jno.utils.adaptive.callbacks import Callback
-
-class LossPrinter(Callback):
+class LossPrinter(jno.callbacks.Callback):
     def __init__(self, every: int = 100):
         self.every = every
 
@@ -51,6 +49,18 @@ Hooks you don't need can simply be omitted — the base class supplies no-op def
 ## Built-in callbacks
 
 Each is a `jno.callbacks.*` factory that returns a pre-configured `Callback` instance.
+
+### Snapshots
+
+Keep chosen parameters every few epochs, e.g. a design for an animation or a convergence picture:
+
+```python
+snap = jno.callbacks.snapshot([rho, mesh_x], every=2)
+crux.solve(400, callbacks=[snap])
+rho_k, mesh_x_k = snap.frames[k]  # flat arrays, taken after the update of epoch snap.epochs[k]
+```
+
+The last frame is the design the solve returns. Only parameters the solve trains can be recorded.
 
 ### Early Stopping
 
