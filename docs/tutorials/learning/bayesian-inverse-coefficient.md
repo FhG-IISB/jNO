@@ -2,27 +2,29 @@
 
 <span class="tutorial-tag">Bayesian</span> [:material-download: `bayesian_inverse_coefficient.py`](bayesian_inverse_coefficient.py){ .tutorial-download download="bayesian_inverse_coefficient.py" }
 
-**Inverse uncertainty quantification.**  A steady reaction–diffusion system
-`-λ u''(x) + k u(x) = f(x)` on the unit line with a **known** forcing `f` and an
-**unknown** reaction coefficient `k`.  We observe the field `u` at noisy sensors
-and want the *posterior* over `k` — a value **and** an honest credible interval,
-not just a point estimate.
+A field is measured at a few noisy sensors, and the reaction coefficient of the equation behind it is unknown. The
+answer is not one number but a posterior: a value and an honest credible interval.
 
 ![Left: noisy sensor observations of the field, the true sin(πx) and the neural surrogate fitted to them. Middle: the four NUTS chains of the reaction coefficient k, the shaded 90% credible band and the true k = 2 dashed. Right: the posterior of k as a histogram of all chain samples, on the same vertical axis.](bayesian_inverse_coefficient.png)
 
-The figure shows the posterior itself: the four chains (middle) wander in one band around the posterior mean, the histogram (right) is the density they sample, and the truth sits inside the shaded 90 % interval. The numbers below summarise those same samples.
+Left: the sensors and the fitted surrogate. Middle: four NUTS chains of $k$ with the 90 % band and the truth.
+Right: the posterior.
 
-## The two-stage recipe
+## The problem
 
-Sampling the full ~1 000-weight network posterior on a stiff PINN loss is hard to
-calibrate.  The robust pattern samples only the *tractable* unknown instead:
+A steady reaction–diffusion equation on the unit line with a known forcing and an unknown coefficient $k$:
 
-1. **Fit a neural surrogate** `u_net` to the noisy sensor data with optax
-   (deterministic).  Hard `u·x·(1-x)` factors impose the `u(0)=u(1)=0` BCs.
-2. **`u_net.freeze()`** turns the surrogate into a *fixed* forward map, so NUTS
-   samples a well-defined, **fixed-target** posterior over the single scalar `k`
-   through the physics residual `-λ u'' + k u - f`.  A fixed target is what makes
-   window adaptation well-defined and the posterior cheap and cleanly calibrated.
+$$-\lambda u''(x) + k\,u(x) = f(x),\qquad u(0)=u(1)=0,$$
+
+with sensor data $u^\text{obs}=\sin\pi x+\text{noise}$ and the true $k=2$. The posterior is
+$p(k\mid u^\text{obs})\propto\exp\!\big(-\lVert(-\lambda u''+ku-f)/\sigma\rVert^2/2\big)$, following the B-PINN of
+Yang, Meng & Karniadakis (2021).
+
+## The jNO code
+
+The recipe has two stages. First a neural surrogate is fitted to the sensors. Then `u_net.freeze()` turns it into a
+fixed forward map, and NUTS samples the single scalar $k$ through the physics residual. A fixed target is what makes
+the sampler's adaptation well-defined:
 
 ```python
 u_net.freeze()
@@ -33,26 +35,17 @@ u = (u_net(x) * x * (1 - x)).scalar.bind(x=x)
 jno.core([((-LAMBDA * u.xx + k * u - f) / SIGMA_PHYS).mse]).solve(900)  # -λ u'' + k u - f = 0
 ```
 
-`num_chains=4` makes R-hat meaningful, and `init_jitter` spreads the starting points so it is not optimistic. The posterior samples are then `k.posterior_samples`, shape `(num_chains, keep, 1)`.
+`.bayesian(...)` attaches a blackjax sampler to the parameter, and `crux.solve` runs it. The samples are
+`k.posterior_samples`, shape `(num_chains, keep, 1)`; four chains make R-hat meaningful.
 
-## What to notice
+## Result
 
-- **The credible interval covers the truth.**  `k = 1.948 ± 0.048`, 90% CI
-  `[1.867, 2.026]`, which contains the true `k = 2` — with `R-hat = 1.002` and
-  `ESS ≈ 440` across four chains confirming the chains mixed (the surrogate itself fits `sin(πx)` to rel-L2 `1.6e-2`).
-- **`SIGMA_PHYS` budgets for *model* error, not just observation noise.**  A
-  differentiated neural surrogate carries a small `u''` bias; setting the physics
-  likelihood scale to cover it is what keeps the posterior honest (truth inside
-  the interval) rather than over-confident.
-- **Read the chain, not a point estimate.**  A narrow interval away from the truth
-  would signal an over-tight `SIGMA_PHYS` or a poor surrogate; a very wide interval
-  means the data and physics simply don't pin `k` down.
-
-## Reference
-
-Yang, L., Meng, X., & Karniadakis, G. E. (2021).  *B-PINNs: Bayesian
-physics-informed neural networks for forward and inverse PDE problems with noisy
-data.*  Journal of Computational Physics, 425, 109913.
+| | |
+|---|---|
+| posterior of $k$ | $1.948\pm0.048$ |
+| 90 % credible interval | $[1.867,\ 2.026]$, contains the true 2 |
+| R-hat, ESS | 1.002, 440 |
+| surrogate against $\sin\pi x$ | rel. $L^2$ $1.6\times10^{-2}$ |
 
 ## Full script
 
