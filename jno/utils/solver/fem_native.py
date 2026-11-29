@@ -4009,7 +4009,11 @@ def assemble_fem_native(
             # makes both broadcast against `_jump` (n_q, vec) without a shape branch.
             _nrm2 = jnp.atleast_2d(n_vec)
             _jn = (_jump * _nrm2).sum(axis=1)  # n . D, the normal component of the relative displacement
-            loc["domain_context"][_k] = _g0_f - _jn
+            # `(n_q, 1)`, a per-point SCALAR: the gap Variable is declared `dim=[0, 1]`, and the evaluator
+            # slices that off the LAST axis. Stored as `(n_q,)` the slice took the first quadrature point,
+            # so every face read its first point's gap at all of its points -- silently: a face half in
+            # contact was all open or all closed by where its first point sat (on main since the gap landed).
+            loc["domain_context"][_k] = (_g0_f - _jn)[:, None]
             # `u.slide` is the SAME relative displacement read tangentially -- one packed quantity, two
             # reads, so the normal and tangential parts cannot disagree about the geometry. Only for a
             # slide the form actually declared: see `_declared_slides` above for why not unconditionally.
