@@ -1,7 +1,7 @@
-"""Figures of the Allen-Cahn tutorial: the trained network's field u(x, y, t) over time, t = 0 to 1.
+"""Figures of the Allen-Cahn tutorial: the trained network's field u(x, y, t) next to the exact shrinking front.
 
-The network is evaluated on a fine space-time grid (it is a continuous function of x, y and t). The colours are the
-green half of PiYG, from 0 to 1, fixed for every frame. The card shows t = 0.
+Both are drawn on the same fixed scale, PiYG from -1 to 1, on a fine space-time grid (the network is a continuous
+function of x, y and t). The card shows the network at t = 0.5.
 
     python allen_cahn_2d.py DATA.npz OUT_DIR [--gif]
 """
@@ -13,7 +13,6 @@ import matplotlib.pyplot as plt
 import matplotlib.tri as mtri
 import numpy as np
 import style as fs
-from matplotlib.colors import ListedColormap
 
 
 def save_gif(gif, path, cmap, hold_last=1.5):
@@ -34,32 +33,34 @@ def save_gif(gif, path, cmap, hold_last=1.5):
 
 data, out, make_gif = np.load(sys.argv[1]), Path(sys.argv[2]), "--gif" in sys.argv
 fs.apply()
-STEM, MAX_FRAMES = "allen_cahn_2d", 40
+STEM = "allen_cahn_2d"
 tri = mtri.Triangulation(data["x"], data["y"])
-u, t = data["u"].astype(float), data["t"]
-LOOK = dict(cmap=ListedColormap(plt.get_cmap("PiYG")(np.linspace(0.5, 1.0, 256))), vmin=0.0, vmax=1.0, scale=0.2)
+u, exact, t = data["u"].astype(float), data["exact"].astype(float), data["t"]
+LOOK = dict(cmap="PiYG", vmin=-1.0, vmax=1.0, scale=False, bar=False)
 
-fig, ax = plt.subplots(figsize=(3.6, 3.3))
-im = fs.field(ax, tri, u[0], **LOOK)
-tag = fs.label(ax, "")
+fig, axes = plt.subplots(1, 2, figsize=(6.4, 3.3))
+ims = [fs.field(axes[0], tri, u[0], **LOOK), fs.field(axes[1], tri, exact[0], **LOOK)]
+fs.scale_L(axes[0], 0.2)
+fs.label(axes[0], "network")
+fs.label(axes[1], "exact")
+tag = fs.label(axes[1], "", loc="upper right")
 
 
 def show(k):
-    im.set_array(u[k])
+    ims[0].set_array(u[k])
+    ims[1].set_array(exact[k])
     tag.set_text(f"$t$ = {t[k]:.2f}")
 
 
-show(0)
 cfig, cax = fs.card_axes()
-fs.field(cax, tri, u[0], bar=False, **{**LOOK, "scale": False})
+fs.field(cax, tri, u[len(t) // 2], **LOOK)
 cax.set_ylim(0.5 - 9 / 32, 0.5 + 9 / 32)
 cax.set_aspect("auto")
 fs.save_card(cfig, out / f"{STEM}_card.png")
 
 if make_gif:
-    gif = fs.Gif(fps=20, dpi=150)
-    for k in np.unique(np.linspace(0, len(t) - 1, MAX_FRAMES).round().astype(int)):
+    gif = fs.Gif(fps=16, dpi=100)
+    for k in range(len(t)):
         show(k)
         gif.add(fig)
-    save_gif(gif, out / f"{STEM}.gif", LOOK["cmap"])
-plt.close(fig)
+    save_gif(gif, out / f"{STEM}.gif", "PiYG")

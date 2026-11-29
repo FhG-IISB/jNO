@@ -1,7 +1,7 @@
-"""Figures of the variable-coefficient Poisson tutorial: the network's u(x, y) during training.
+"""Figures of the variable-coefficient Poisson tutorial: the network's u(x, y) during training, next to the exact solution.
 
-The field is the trained network evaluated on a fine regular mesh (the network is a continuous function),
-drawn on the exact solution's colour range. The still is the last frame.
+The field is the trained network evaluated on a fine regular mesh (the network is a continuous function), on
+the exact solution's colour range. The still is the last frame; the dashed line is the diagonal where kappa jumps.
 
     python variable_coefficient_poisson_2d.py DATA.npz OUT_DIR [--gif]
 """
@@ -36,31 +36,36 @@ fs.apply()
 MAX_FRAMES = 60  # keeps the GIF under 2 MB
 STEM = "variable_coefficient_poisson_2d"
 tri = mtri.Triangulation(data["x"], data["y"])
-u, epochs = data["u"].astype(float), data["epochs"]
-LOOK = dict(cmap="viridis", vmin=0.0, vmax=float(data["exact"].max()), scale=0.2)
+u, epochs, exact = data["u"].astype(float), data["epochs"], data["exact"].astype(float)
+V = fs.nice(float(np.abs(exact).max()))
+LOOK = dict(cmap="viridis", vmin=-V * 0.4, vmax=V, scale=False, bar=False)
 
-fig, ax = plt.subplots(figsize=(3.6, 3.3))
-im = fs.field(ax, tri, u[0], **LOOK)
-tag = fs.label(ax, "")
+fig, axes = plt.subplots(1, 2, figsize=(6.4, 3.3))
+im = fs.field(axes[0], tri, u[0], **LOOK)
+fs.field(axes[1], tri, exact, **LOOK)
+for ax in axes:
+    ax.plot([0, 1], [1, 0], color="white", lw=0.6, ls=(0, (3, 3)), alpha=0.8)
+fs.scale_L(axes[0], 0.2)
+fs.label(axes[1], "exact")
+tag = fs.label(axes[0], "")
 
 
 def show(k):
     im.set_array(u[k])
-    tag.set_text(f"epoch {epochs[k]}")
+    tag.set_text(f"network, epoch {epochs[k]}")
 
 
 show(len(epochs) - 1)
 
 fig2, ax2 = fs.card_axes()
-fs.field(ax2, tri, u[-1], bar=False, **{**LOOK, "scale": False})
+fs.field(ax2, tri, u[-1], **LOOK)
 ax2.set_ylim(0.5 - 9 / 32, 0.5 + 9 / 32)
 ax2.set_aspect("auto")
 fs.save_card(fig2, out / f"{STEM}_card.png")
 
 if make_gif:
-    gif = fs.Gif(fps=22, dpi=150)
+    gif = fs.Gif(fps=22, dpi=100)
     for k in np.unique(np.linspace(0, len(epochs) - 1, MAX_FRAMES).round().astype(int)):
         show(k)
         gif.add(fig)
     save_gif(gif, out / f"{STEM}.gif", "viridis")
-plt.close(fig)

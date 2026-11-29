@@ -1,15 +1,12 @@
 import os
 from pathlib import Path
 
-import numpy as np
-
 # --8<-- [start:code]
-"""Gradient and sensitivity analysis of a PINN with u.grad(net): cosine similarity, neural tangent kernel, scale analysis."""
+"""Gradient and sensitivity analysis of a PINN with jno.callbacks: gradient conflict, neural tangent kernel, scale."""
 
-import equinox as eqx
 import foundax
 import jax
-import jax.numpy as jnp
+import numpy as np
 import optax
 
 import jno
@@ -20,52 +17,43 @@ run = jno.setup(__file__)
 # --8<-- [start:setup]
 d = jno.Path(0.0, 0.0).line_to(1.0, 0.0).curve(size=0.001).domain()
 x, _ = d.variable("interior")
+xl, _ = d.variable("left", where=lambda x: x < 0.5)  # the two halves of the domain, as two loss terms
+xr, _ = d.variable("right", where=lambda x: x >= 0.5)
 u_exact = sin(π * x) / π**2  # for the check only, not used in training
 
 u_net = jno.nn(foundax.mlp(in_features=1, hidden_dims=32, num_layers=3, key=jax.random.PRNGKey(0)))
 u_net.optimizer(optax.adam(1e-3))
-u = (u_net(x) * x * (1 - x)).scalar.bind(x=x)  # hard u(0) = u(1) = 0
-pde = -u.xx - sin(π * x)
+field = lambda x: (u_net(x) * x * (1 - x)).scalar.bind(x=x)  # hard u(0) = u(1) = 0
+u = field(x)
+pde = lambda x: -field(x).xx - sin(π * x)  # -u'' = sin(πx)
 # --8<-- [end:setup]
 
-# --8<-- [start:jacobian]
-# The Jacobian ∂u/∂θ of the output-layer weights only (P_out ≪ P_total, so it is cheap to track).
-none = jax.tree_util.tree_map(lambda _: False, u_net.module)
-J = u.grad(u_net.mask(eqx.tree_at(lambda m: m.output_layer.weight, none, True)))  # (N, P_out) at eval
-# --8<-- [end:jacobian]
+# --8<-- [start:callbacks]
+conflict = jno.callbacks.cos_similarity(interval=100)  # cosine similarity between the gradients of the loss terms
+alignment = jno.callbacks.gradient_alignment(interval=100)  # and the total alignment of all of them
+ntk = jno.callbacks.ntk_spectrum(u.grad(u_net), n_points=512, top_k=10, interval=500)  # K = J Jᵀ of the network
 
-
-# --8<-- [start:tracker]
-def cos_halves(J):
-    """Cosine similarity between the mean sensitivities of the left and the right half of the domain."""
-    g_left, g_right = J[: J.shape[0] // 2].mean(0), J[J.shape[0] // 2 :].mean(0)
-    return jnp.dot(g_left, g_right) / (jnp.linalg.norm(g_left) * jnp.linalg.norm(g_right) + 1e-12)
-
-
-crux = jno.core([pde.mse, jno.np.function(cos_halves, [J]).tracker(100)])  # the tracker is logged, not minimised
-crux.solve(5000, log=100)
-# --8<-- [end:tracker]
+crux = jno.core([pde(xl).mse, pde(xr).mse])
+crux.solve(5000, log=1000, callbacks=[conflict, alignment, ntk])
+# --8<-- [end:callbacks]
 
 u_h, u_ref = crux.eval([u, u_exact])
-rel_l2 = float(jnp.linalg.norm(u_h - u_ref) / jnp.linalg.norm(u_ref))
+rel_l2 = float(np.linalg.norm(u_h - u_ref) / np.linalg.norm(u_ref))
 print(f"Relative L² error: {rel_l2:.3e}")
 assert rel_l2 < 1e-1, f"solution error too large: {rel_l2:.3e}"
 
 # --8<-- [start:ntk]
-[J_out] = crux.eval([J])
-cos_sim = float(cos_halves(J_out))
-print(f"cos_sim (left vs right halves) = {cos_sim:.4f}")
+cos_track = conflict.result["cos_sim_matrix"][:, 0, 1]  # left gradient vs right gradient, every 100 epochs
+cos_sim = float(cos_track[-1])
+print(f"cos_sim (left vs right gradient) = {cos_sim:.4f}, total alignment = {alignment.result['alignment'][-1]:.4f}")
 assert -1.0 <= cos_sim <= 1.0
 
-# The neural tangent kernel K = J Jᵀ from the full Jacobian (all parameters).
-[J_full] = crux.eval([u.grad(u_net.mask(None))])  # (N, P_total)
-eigs = jnp.maximum(jnp.sort(jnp.linalg.eigvalsh(J_full @ J_full.T))[::-1], 0.0)  # clip rounding noise
-eff_rank = float(jnp.sum(eigs) ** 2 / (jnp.sum(eigs**2) + 1e-12))  # participation ratio
-cond = float(eigs[0] / (eigs[-1] + 1e-12))
+eigs = np.sort(ntk.result["all_eigvals"][-1])[::-1].clip(0)  # the NTK spectrum at the last sample
+eff_rank = float(eigs.sum() ** 2 / ((eigs**2).sum() + 1e-12))  # participation ratio
+cond = float(ntk.result["condition_number"][-1])
 print(
-    f"NTK {J_full.shape[0]}×{J_full.shape[0]}: λ_max = {eigs[0]:.4f}, λ_min = {eigs[-1]:.4f}, eff. rank = {eff_rank:.2f}, cond = {cond:.1f}"
+    f"NTK {eigs.size}×{eigs.size}: λ_max = {eigs[0]:.4f}, λ_min = {eigs[-1]:.4f}, eff. rank = {eff_rank:.2f}, cond = {cond:.1e}"
 )
-
 # --8<-- [end:ntk]
 
 # --8<-- [start:scale]
@@ -92,7 +80,6 @@ assert float(rescaler.to_physical(1.0)) == U
 
 # ---- data for the figures (tools/tutorial_figures/gradient_conflict.py), only when asked ----
 if out := os.environ.get("JNO_FIGURE_DATA"):
-    log = crux.training_logs[-1]
     xs, us = (np.asarray(v).ravel() for v in crux.eval([x, u]))
     np.savez_compressed(
         Path(out) / "gradient_conflict.npz",
@@ -100,8 +87,8 @@ if out := os.environ.get("JNO_FIGURE_DATA"):
         u=us,
         u_exact=np.asarray(u_ref).ravel(),
         eigs=np.asarray(eigs),
-        cos_track=np.asarray(log["track_stats"]).ravel(),
-        cos_epochs=np.asarray(log["epoch"]),
+        cos_track=cos_track,
+        cos_epochs=conflict.result["epochs"],
         cos_sim=cos_sim,
         eff_rank=eff_rank,
         cond=cond,

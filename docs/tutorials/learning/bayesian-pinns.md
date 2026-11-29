@@ -29,6 +29,7 @@ reference for the `.bayesian()` integration live in
 | # | File | What it shows | Reference |
 |---|---|---|---|
 | 01 | [`bayesian_inverse_coefficient`](bayesian-inverse-coefficient.md) | Bayesian inverse PINN: freeze a neural surrogate, then NUTS on an unknown reaction coefficient `k` — a calibrated posterior (90% CI covers the truth, R-hat ≈ 1, ESS ≈ 440). | Yang et al. 2021; Hoffman & Gelman 2014 |
+| 02 | [`bayesian_poisson_source_2d`](bayesian-poisson-source-2d.md) | The 2-D version: learn 16 solution fields of Poisson with a physics-informed network, freeze it, and sample the 16 source coefficients from 14 noisy sensors in one half of the square. The posterior standard deviation is a map: small near the sensors, 4 times larger away from them, and the 95 % band covers the truth at 93 % of the nodes. | Yang et al. 2021 |
 
 ## When to use a neural surrogate (and when not to)
 

@@ -357,19 +357,19 @@ differences, finite volumes and a PINN, plus one problem each for RCWA and PEEC.
 
     **[Variable-coefficient Poisson](learning/variable-coefficient-poisson-2d.md)** · PINN
 
-    A PINN with a spatially varying conductivity.
+    A conductivity that jumps fivefold along a diagonal, a second scale and a ridge in the solution.
 
 -   ![](learning/allen_cahn_2d_card.png)
 
     **[Allen–Cahn](learning/allen-cahn-2d.md)** · PINN
 
-    A nonlinear reaction term in space and time.
+    A DeepONet learns a shrinking front three hundredths wide.
 
 -   ![](learning/burgers_viscous_1d_card.png)
 
     **[Viscous Burgers](learning/burgers-viscous-1d.md)** · PINN
 
-    Adaptive resampling of the collocation points.
+    A real shock and adaptive resampling: right away from the shock, but the network misplaces it.
 
 -   ![](learning/fredholm_integral_equation_card.png)
 
@@ -387,7 +387,13 @@ differences, finite volumes and a PINN, plus one problem each for RCWA and PEEC.
 
     **[Gradient and sensitivity analysis](learning/gradient-conflict.md)** · PINN
 
-    Watching what a PINN learns while it trains.
+    Gradient conflict, alignment and the NTK spectrum, read from jNO's training callbacks.
+
+-   ![](learning/optimizer_comparison_2d_card.png)
+
+    **[Optimizer comparison](learning/optimizer-comparison-2d.md)** · PINN
+
+    Adam, SOAP, SS-ESOAP and SSBroyden on one hard PINN, same start and budget: error and time.
 
 -   ![](learning/vpinn_poisson_2d_card.png)
 
@@ -432,6 +438,12 @@ differences, finite volumes and a PINN, plus one problem each for RCWA and PEEC.
     **[Bayesian inverse coefficient](learning/bayesian-inverse-coefficient.md)** · Bayesian
 
     A coefficient with its uncertainty.
+
+-   ![](learning/bayesian_poisson_source_2d_card.png)
+
+    **[Bayesian PINN in 2-D](learning/bayesian-poisson-source-2d.md)** · Bayesian
+
+    Noisy sensors on half the square: where the posterior is sure and where it is not, with a calibration check.
 
 -   ![](learning/flow_matching_galaxy_card.png)
 

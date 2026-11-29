@@ -2,48 +2,31 @@
 
 <span class="tutorial-tag">PINN</span> [:material-download: `gradient_conflict.py`](gradient_conflict.py){ .tutorial-download download="gradient_conflict.py" }
 
-This tutorial shows how to use `u.grad(net)` — the **parameter Jacobian** — to monitor what a PINN is learning *during* training. The key technique is computing the **cosine similarity** between domain regions as a `.tracker()`, so you can spot gradient conflict before the solve finishes.
+This tutorial uses jNO's analysis callbacks (`jno.callbacks.cos_similarity`, `gradient_alignment`, `ntk_spectrum`) to monitor what a PINN is learning *during* training: the **gradient conflict** between loss terms, and the **neural tangent kernel** of the network, so you can spot trouble before the solve finishes.
 
-![Three panels. Left: the cosine similarity between the left and right half's sensitivities during training, starting near 1, dipping to about 0.85 and ending at 0.92. Middle: the eigenvalues of the neural tangent kernel on a log axis, falling from about 200 to 1e-10 over a handful of large modes and a long tail near 1e-5. Right: the trained network on top of the exact sin(pi x)/pi^2.](gradient_conflict.png)
+![Three panels. Left: the cosine similarity between the left and right half's loss gradients during training, starting at 0.8, dropping to about -0.95 within 100 epochs, staying near -1 until about epoch 3200 and then jumping between -1 and 0.9. Middle: the eigenvalues of the neural tangent kernel on a log axis, one large value near 100 followed by a long tail between 1e-5 and 1e-8. Right: the trained network on top of the exact sin(pi x)/pi^2.](gradient_conflict.png)
 
-What the analysis computes: the cosine similarity tracked during training (left), the eigenvalue spectrum of the neural tangent kernel after training (middle), and the trained network on the exact solution (right).
+What the analysis computes: the cosine similarity of the left-half and right-half loss gradients during training (left), the eigenvalue spectrum of the neural tangent kernel after training (middle), and the trained network on the exact solution (right).
 
 ## Concepts
 
-### The Parameter Jacobian
+### Gradient conflict between loss terms
 
-Every trained network defines a mapping $\mathbf{u}(\mathbf{x}; \theta)$ from spatial points to outputs.
-The parameter Jacobian is:
-
-$$J_{i,p} = \frac{\partial u(\mathbf{x}_i)}{\partial \theta_p}$$
-
-`u.grad(net)` returns a symbolic `NetworkGradient` expression. It is traced just like any other `Placeholder` — you can pass it to `jnn.function`, include it in a tracker, or evaluate it with `crux.eval`.
-
-### Gradient Cosine Similarity
-
-To compare how two groups of collocation points interact during training, compress each group's Jacobian rows into a single **sensitivity direction**:
-
-$$\mathbf{g}_A = \frac{1}{|A|}\sum_{i \in A} J_i, \qquad \mathbf{g}_B = \frac{1}{|B|}\sum_{i \in B} J_i$$
-
-Then compute the cosine similarity between $\mathbf{g}_A$ and $\mathbf{g}_B$:
+Split the residual into two loss terms, one on each half of the domain, $L_A$ and $L_B$. Their gradients with respect to the network parameters, $\mathbf{g}_A = \nabla_\theta L_A$ and $\mathbf{g}_B = \nabla_\theta L_B$, say how each half wants the parameters to move. Their cosine similarity
 
 $$\text{cos\_sim}(\mathbf{g}_A, \mathbf{g}_B) = \frac{\mathbf{g}_A \cdot \mathbf{g}_B}{\|\mathbf{g}_A\|\,\|\mathbf{g}_B\|}$$
 
 | Value | Meaning |
 |-------|---------|
-| $\approx +1$ | Aligned — learning from group $A$ also helps group $B$ |
-| $\approx 0$ | Orthogonal — the two groups are independent |
-| $\approx -1$ | Conflict — improving group $A$ hurts group $B$ |
+| $\approx +1$ | Aligned: learning from term $A$ also helps term $B$ |
+| $\approx 0$ | Orthogonal: the two terms are independent |
+| $\approx -1$ | Conflict: improving term $A$ hurts term $B$ |
 
-### Why use a sparse mask?
+For more than two terms `gradient_alignment` gives one number, $2\|\tfrac1N\sum_i \hat{\mathbf g}_i\|^2-1$ (equal to the cosine similarity for $N=2$).
 
-Computing the full Jacobian over all $P$ parameters is expensive. For in-training monitoring you only need a signal, not the exact answer. Restricting to the **output-layer weights** gives the dominant gradient directions at a fraction of the cost.
+### The neural tangent kernel
 
-`net.mask(bool_pytree)` stores the selection; the next call to `u.grad(net.mask(...))` reads it:
-
-```python
---8<-- "tutorials/learning/gradient_conflict.py:jacobian"
-```
+The parameter Jacobian $J_{i,p} = \partial u(x_i)/\partial\theta_p$ of the network output is `u.grad(net)`; the kernel $K = JJ^\top$ and its eigenvalues say how uniformly different spatial patterns are learned.
 
 ---
 
@@ -53,7 +36,7 @@ We solve the familiar 1D Poisson equation:
 
 $$-u''(x) = \sin(\pi x), \quad x \in [0, 1], \quad u(0) = u(1) = 0$$
 
-Exact solution: $u(x) = \sin(\pi x) / \pi^2$.
+Exact solution: $u(x) = \sin(\pi x) / \pi^2$. The two halves are named regions (`d.variable("left", where=...)`), and the residual is written once as a function of the points it is evaluated at.
 
 ```python
 --8<-- "tutorials/learning/gradient_conflict.py:setup"
@@ -61,33 +44,19 @@ Exact solution: $u(x) = \sin(\pi x) / \pi^2$.
 
 ---
 
-## Step 1: build the sparse mask
+## Step 1: the callbacks and the solve
 
-The mask selects the output-layer weight and `J` is a symbolic `NetworkGradient` node: nothing is computed yet, it just records the network and the mask (the code is the block above, in *Concepts*). Its shape at evaluation is `(N, P_out_weight)`.
-
----
-
-## Step 2: the cosine similarity as a tracker, and the solve
-
-Wrap the cosine similarity in a plain JAX function, lift it into the symbolic graph with `jno.np.function`, and attach it as a non-loss tracker:
+Each callback is created by a `jno.callbacks` factory and handed to `solve`; it computes its quantity every `interval` epochs from the same compiled loss, and keeps it in `.result`:
 
 ```python
---8<-- "tutorials/learning/gradient_conflict.py:tracker"
+--8<-- "tutorials/learning/gradient_conflict.py:callbacks"
 ```
 
-`.tracker(100)` means it is evaluated and logged every 100 epochs (`log=100` makes the solver log at that rate) without contributing to the gradient. For a smooth, symmetric solution like $\sin(\pi x)/\pi^2$ you expect the value to stay positive (ideally $>0.5$) throughout, meaning both halves of the domain reinforce the same parameter updates: here it dips to about 0.85 early and ends at 0.92.
-
-A value that drops toward zero or turns negative during training is a warning: the network is beginning to represent the two halves in nearly-orthogonal (or conflicting) parts of parameter space.
-
-!!! note "What J measures during training"
-    `u.grad(net)` gives $\partial u / \partial \theta$, the Jacobian of the **network output** w.r.t. parameters.
-    For PDE losses that penalize derivatives of $u$, the cosine similarity gives a correct picture of *output-level* sensitivity.  The true loss gradient involves additional terms from differentiating through spatial derivatives, so treat this as a diagnostic signal rather than an exact measure of gradient conflict.
+`cos_similarity` differentiates every loss term (here the two halves) with respect to all parameters and returns the matrix of cosine similarities; `ntk_spectrum` takes a `NetworkGradient`, `u.grad(u_net)`, subsamples 512 collocation points and returns the eigenvalues of $K$. Read it with care: the two terms are the two halves of one loss, so as training approaches the minimum the total gradient $\mathbf g_A+\mathbf g_B$ goes to zero and the halves *must* point in opposite directions. A value near $-1$ late in training is that equilibrium, not a failure; the informative signal is early, and in the comparison between runs (a conflict that stays strong while the loss is still high).
 
 ---
 
-## Step 3: after training, the cosine similarity and the neural tangent kernel
-
-After solving, evaluate the Jacobian directly. When `crux.eval` receives a **single expression**, it returns the raw array without a batch dimension. The same `cos_halves` gives the final cosine similarity, and the **full** Jacobian (all parameters, `mask(None)`) gives the kernel $K = JJ^\top$:
+## Step 2: read the results
 
 ```python
 --8<-- "tutorials/learning/gradient_conflict.py:ntk"
@@ -97,7 +66,7 @@ The **effective rank** (participation ratio) tells you how many independent lear
 
 ---
 
-## Step 4: scale analysis, units and non-dimensionalisation
+## Step 3: scale analysis, units and non-dimensionalisation
 
 Gradient conflict has a twin: **scale conflict**. When the additive terms of a *single* residual differ in magnitude by orders, the loss is ill-conditioned no matter how well the collocation points align. `jno.units` exposes that structure: annotate the coordinates and the field with `.unit(...)` / `.scale(...)`, and it audits dimensional consistency and reports (then rewrites away) the dimensionless group each term carries (the Fourier / Péclet-type numbers you would otherwise derive by hand).
 
@@ -118,17 +87,16 @@ Take a **thin, anisotropic** domain ($L_x = 1$, $L_y = \tfrac{1}{20}$). Geometry
 
 ## Result
 
-The trained network matches the analytic $\sin(\pi x)/\pi^2$ to rel-$L^2 = 7.2\times10^{-5}$ after 5000 epochs, in about 15 s on a CPU (right panel). The **NTK eigenvalue spectrum** (middle) is the model's own $K=JJ^\top$ on the 1001 collocation points after training: $\lambda_{\max}=217$, the smallest eigenvalue is zero to rounding, so the condition number is $2\times10^{14}$, and the effective rank is $1.06$. A single mode dominates learning while the rest are almost frozen, the quantitative face of the gradient conflict. The cosine similarity between the left and right halves (left panel) ends at $0.92$.
+The trained network matches the analytic $\sin(\pi x)/\pi^2$ to rel-$L^2 = 3.8\times10^{-5}$ after 5000 epochs, in about 50 s on a CPU (right panel). The cosine similarity of the two halves' gradients (left panel) starts at $0.8$ for the untrained network, is $-0.94$ after 100 epochs and stays within a few percent of $-1$ until about epoch 3200; after that the gradients are at rounding level and the value jumps. The total alignment of the two terms equals the cosine similarity ($0.78$ at the last sample, epoch 4900), as it must for $N=2$. The **NTK eigenvalue spectrum** (middle) is the model's own $K=JJ^\top$ on 512 collocation points at epoch 4500: $\lambda_{\max}=111$, the smallest eigenvalue is zero to rounding (condition number $8\times10^{6}$), and the effective rank is $1.06$. A single mode dominates learning while the rest are almost frozen.
 
 ---
 
 ## What to notice
 
-- The cosine similarity **during training** lets you catch gradient conflict early — long before the loss plateaus.
-- A sparse mask (output layer only) makes the tracker cheap enough to run every 100 epochs even on large networks.
-- `crux.eval([single_expr])` returns the array without a batch dimension; you don't need to strip a leading `[0]`.
-- A low effective rank (close to 1) means the network is learning in a near-1D subspace — widen the network or increase collocation points.
-- Cosine similarity $< 0.3$ between two groups that should behave similarly is a warning: consider adding more collocation points or using adaptive resampling.
+- The gradient similarity **during training** is cheap to record (one extra differentiation of each loss term every `interval` epochs); for two halves of one loss it tends to $-1$ at the minimum, so compare it across runs rather than reading one value.
+- `u.grad(net.mask(...))` restricts the kernel to a parameter subset (for example the output layer) when the network is large.
+- A low effective rank (close to 1) means the network is learning in a near-1D subspace: widen the network or increase collocation points.
+- A strongly negative similarity between *different* physics (a PDE term and a boundary or data term) that persists while the loss is high is the real warning: reweight the terms or use adaptive weights.
 
 ## Full script
 
