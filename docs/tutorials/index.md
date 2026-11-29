@@ -149,6 +149,12 @@ differences, finite volumes and a PINN, plus one problem each for RCWA and PEEC.
 
     A bow shock forms in front of a step, reflects and grows a Mach stem, from the Euler equations.
 
+-   ![](fluids/leapfrogging_vortex_rings_3d_card.png)
+
+    **[Leapfrogging vortex rings](fluids/leapfrogging-vortex-rings-3d.md)** · spectral
+
+    Two vortex rings pass through each other twice: 3-D Navier–Stokes, checked against Saffman's ring speed.
+
 </div>
 
 ## Solids and fracture
