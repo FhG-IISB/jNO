@@ -38,18 +38,6 @@ def bar(fig, ax, im):
         t.set_fontstyle("italic")
 
 
-fig, axes = plt.subplots(2, 3, figsize=(6.4, 4.4))
-panels = [("exact", exact)] + [(n, frames[i, -1]) for i, n in enumerate(names)]
-for ax, (name, z) in zip(axes.ravel(), panels):
-    im = fs.field(ax, tri, z, **LOOK)
-    ring(ax)
-    fs.label(ax, name)
-fs.scale_L(axes[0, 0], 0.5)
-last = axes.ravel()[-1]
-last.set_axis_off()
-bar(fig, last, im)
-fs.save(fig, out / f"{STEM}.png", dpi=150)
-
 fig, ax = fs.card_axes()
 fs.field(ax, tri, frames[names.index("Adam, then SSBroyden"), -1], **LOOK)
 ring(ax)
@@ -58,17 +46,29 @@ ax.set_aspect("auto")
 fs.save_card(fig, out / f"{STEM}_card.png")
 
 if make_gif:
-    fig, axes = plt.subplots(2, 2, figsize=(4.4, 4.5))
-    ims, tags = [], []
-    for ax, name, z in zip(axes.ravel(), names, frames[:, 0]):
-        ims.append(fs.field(ax, tri, z, **LOOK))
-        ring(ax)
-        tags.append(fs.label(ax, name))
+    err = np.abs(frames - exact[None, None, :])  # |u - u*| per optimiser and snapshot
+    E_HI = float(np.ceil(err[:, -1].max() * 100) / 100)  # the scale of the worst final error; early frames saturate
+    ERR = dict(cmap="OrRd", vmin=0.0, vmax=E_HI, bar=False, scale=False)
+    fig, axes = plt.subplots(2, 4, figsize=(6.4, 3.55))
+    ims, errs, tags = [], [], []
+    for col, name in enumerate(names):
+        ims.append(fs.field(axes[0, col], tri, frames[col, 0], **LOOK))
+        ring(axes[0, col])
+        tags.append(fs.label(axes[0, col], name))
+        errs.append(fs.field(axes[1, col], tri, err[col, 0], **ERR))
+        ring(axes[1, col])
+    fs.label(axes[1, 0], "error $|u-u^*|$")
     fs.scale_L(axes[1, 0], 0.5)
-    gif = fs.Gif(fps=12, dpi=112)
+    for row, (im, hi, cmap) in enumerate(((ims[0], HI, CMAP), (errs[0], E_HI, "OrRd"))):
+        cax = axes[row, -1].inset_axes([1.04, 0.1, 0.05, 0.8])
+        cb = fig.colorbar(im, cax=cax, ticks=[LO if row == 0 else 0.0, hi])
+        cb.outline.set_visible(False)
+        cb.ax.tick_params(length=0, pad=2, labelsize=7)
+    gif = fs.Gif(fps=12, dpi=92)
     for k in range(frames.shape[1]):
-        for im, z in zip(ims, frames[:, k]):
-            im.set_array(z)
+        for col in range(len(names)):
+            ims[col].set_array(frames[col, k])
+            errs[col].set_array(err[col, k])
         for tag, name in zip(tags, names):
             tag.set_text(f"{name}, step {steps[k]}")
         gif.add(fig)

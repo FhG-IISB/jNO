@@ -4,7 +4,9 @@
 
 The same network, the same initialisation and the same budget of 4000 steps, trained with four optimizers from `jno.optimizers` and `optax`. The problem is a Poisson equation $-\Delta u = f$ on the unit square whose solution has a **thin layer** (a step across the circle $r = 0.3$, about $0.017$ wide) and a **fast ripple** ($0.05\,\sin 8\pi x\,\sin 8\pi y$) on top of a smooth bump: first-order methods stall on exactly this kind of ill-conditioned loss.
 
-![Four panels of the network's u(x, y) during training, one per optimizer (Adam, SOAP, SS-ESOAP, Adam then SSBroyden), on one green colour scale from -0.05 to 1.05 with the dashed circle r = 0.3 where the exact solution has its layer. All four start as a faint blob. Adam and the Adam-then-SSBroyden run first overshoot to a dark centre; SOAP rises slowly; by step 4000 the last two show the same dark-green disc with a ripple pattern inside as the exact solution, while Adam's disc is smoother and the ripple is missing.](optimizer_comparison_2d.gif)
+![Two rows of four panels during training, one column per optimizer (Adam, SOAP, SS-ESOAP, Adam then SSBroyden), all from one initialisation. Top: the network's u(x, y) on one green scale, with the dashed circle r = 0.3 where the exact solution has its layer. Bottom: the pointwise error |u - u*| on one orange-red scale set by the worst final error. All four fields soon look alike; the error row shows the difference: Adam ends with a ripple pattern of error spots, SOAP with one error patch, SS-ESOAP and SSBroyden almost clean.](optimizer_comparison_2d.gif)
+
+*The four trained fields look nearly the same; the error row below them, $|u-u^\*|$ on one scale for all four, is where the optimizers differ.*
 
 Each panel is the trained network on a fine $128\times128$ grid (the network is a continuous function), a snapshot every 80 steps.
 
