@@ -4149,6 +4149,17 @@ def assemble_fem_native(
             sbuf = args.get("__surface_history__") if isinstance(args, dict) else None
             if sbuf:
                 loc["qp_history"] = {k: sbuf[k][fi] for k in surface_history_specs if k in sbuf}
+        # The test function as a seeded field, under the SAME rule as the volume path (`_vol_elem_res`):
+        # carried as extra basis axes, a test-derived scalar cannot meet a constant tensor --
+        # `tr(eps(phi)) * I` in a Nitsche term's `n . sigma(eps(phi)) . n` raised a broadcast error here
+        # while the same expression assembles in a volume term. Not when `test_vals` replaces the test
+        # table: the contact reaction reads a per-quadrature-point layout from it, not a nodal residual.
+        if test_vals is None and _seeding_pays(btfi):
+            seed = _seeded_piece(bcoeff)
+            if seed is not None:
+                out = _seeded_element_residual([seed], btfi, per_f, loc, face_w * jac_f)
+                if out is not None:
+                    return out
         return _integrate_term(domain, bcoeff, loc, face_w * jac_f)
 
     def _surf_readout_loc(fi, local_all, region, t=0.0, args=None, pts=None, normals=None, gaps=None):
