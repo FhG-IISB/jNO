@@ -318,6 +318,7 @@ nav:
       - "DeepONet": tutorials/learning/deeponet-poisson-2d.md
       - "FNO": tutorials/learning/fno-poisson-2d.md
       - "A learned time-stepper (FNO rollout)": tutorials/learning/learned-time-stepper-burgers.md
+      - "A neural hyperelastic law inside a finite-strain solve": tutorials/learning/neural-hyperelastic-law.md
       - "Bayesian PINNs": tutorials/learning/bayesian-pinns.md
       - "Bayesian inverse coefficient": tutorials/learning/bayesian-inverse-coefficient.md
       - "Bayesian PINN in 2-D": tutorials/learning/bayesian-poisson-source-2d.md

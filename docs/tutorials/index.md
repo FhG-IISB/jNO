@@ -513,6 +513,12 @@ differences, finite volumes and a PINN, plus one problem each for RCWA and PEEC.
 
     An FNO that advances Burgers by one step, rolled out 160 steps against the solver.
 
+-   ![](learning/neural_hyperelastic_law_card.png)
+
+    **[A neural material law](learning/neural-hyperelastic-law.md)** · FEM
+
+    An input-convex network learns a rubber's strain energy from one stretched plate, then replaces the true law in new solves.
+
 -   **[Bayesian PINNs](learning/bayesian-pinns.md)** · overview
 
     Posterior sampling for PINNs, and how to read a chain.
