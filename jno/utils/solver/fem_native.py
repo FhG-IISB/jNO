@@ -953,14 +953,15 @@ def _time_value_components(value_node, coords, vt, comp, region):
     at ``t = 0`` with the stored parameter values. A value that does not scale with the number of points
     (constant in space) and has several components cannot be laid out per node here: refused with the
     per-component spelling that works."""
-    from ..._fem import _eval_value_node_at_time
+    from ..._fem import _eval_value_node_at_time, _follows_moving_mesh
 
     n = int(coords.shape[0])
     if n == 0:
         return 1
     k = min(2, n)
-    r = np.asarray(_eval_value_node_at_time(value_node, coords[:k], 0.0))
-    r1 = np.asarray(_eval_value_node_at_time(value_node, coords[:1], 0.0))
+    with _follows_moving_mesh():  # on a moving mesh only a side held still gets here (`_held_still`)
+        r = np.asarray(_eval_value_node_at_time(value_node, coords[:k], 0.0))
+        r1 = np.asarray(_eval_value_node_at_time(value_node, coords[:1], 0.0))
     if k == 2 and r.size == r1.size:  # constant in space
         if r1.size == 1:
             return 1
@@ -1521,6 +1522,25 @@ def _matrix_free_mass(mass_residual, mass_jacobian, zeros, zero_dofs=None):
         lambda: mask * jnp.asarray(mass_jacobian(zeros, 0.0, None, diag=True)).reshape(-1),
         n,
     )
+
+
+def _held_still(domain, region) -> bool:
+    """Whether a moving-mesh march holds every vertex of ``region`` still: all of them named by a zero-velocity
+    geometry term and none by a moving one (``_mesh_motion_still``, set by ``run_mesh_motion`` for its build)."""
+    still = domain.__dict__.get("_mesh_motion_still")
+    if not still or not still[0]:
+        return False
+    from ...trace import Variable
+
+    pts = np.asarray(domain.mesh.points)
+
+    def ids(tags):
+        return set().union(
+            *(set(np.asarray(Variable._region_vertex_ids(domain, t, pts), dtype=int).tolist()) for t in tags)
+        )
+
+    mine = ids([region])
+    return bool(mine) and mine <= ids(still[0]) and not (mine & ids(still[1]))
 
 
 def assemble_fem_native(
@@ -2290,17 +2310,20 @@ def assemble_fem_native(
             # the parametric-row route below. Held at the reference it would answer for the old shape.
             from ..._fem import _is_temporal_value_node as _is_tv
 
-            if _is_tv(_vnode):
+            if not _is_tv(_vnode):
+                _found_c: Dict[str, Any] = {}
+                _collect_runtime_parameter_exprs(_vnode, _found_c)
+                _dir_param_exprs.update(_found_c)
+                _dir_param_rows.add(_i)
+                continue
+            if not _held_still(domain, _rg):
                 raise NotImplementedError(
                     f"jno.fem: the essential value on {_rg!r} depends on both position and time, on a "
                     "moving mesh (coordinate parameters). The time-varying path holds it at the reference "
-                    "node positions, so it would not follow the mesh: write it independent of x, or of t."
+                    "node positions, so it would not follow the mesh: write it independent of x, or of t, "
+                    f"or hold {_rg!r} still with a zero-velocity geometry term."
                 )
-            _found_c: Dict[str, Any] = {}
-            _collect_runtime_parameter_exprs(_vnode, _found_c)
-            _dir_param_exprs.update(_found_c)
-            _dir_param_rows.add(_i)
-            continue
+            # a side the march holds still: the time-varying path reads g(x, t) at its fixed nodes
         if (
             isinstance(_vn, ModelCall)
             and getattr(_vn.model, "_is_parameter", False)
@@ -6222,7 +6245,7 @@ def assemble_fem_native(
         # and stashes (dofs, value node, coords) instead, so every branch below must either thread them or
         # refuse: a branch that only reads `d_dofs` drops the condition, and the boundary then marches as if
         # it were free -- a plausible trajectory with nothing to flag it.
-        from ..._fem import _eval_value_node_at_time
+        from ..._fem import _eval_value_node_at_time, _follows_moving_mesh
 
         _tv_entries_t = list(getattr(domain, "_fem_native_dirichlet_tv", []) or [])
         tv_dofs = jnp.concatenate([jnp.asarray(e[0], dtype=jnp.int32) for e in _tv_entries_t]) if _tv_entries_t else None
@@ -6230,10 +6253,12 @@ def assemble_fem_native(
         def _tv_hold(t, args=None, _tv=_tv_entries_t):
             """``g(x_d, t)`` on every time-varying Dirichlet DOF, in ``tv_dofs`` order. ``args`` carries a
             trainable parameter of the value (``u(wall) - a*sin(t)``), so the held value is differentiable in
-            it; ``None`` reads the stored values."""
-            return jnp.concatenate(
-                [jnp.reshape(jnp.asarray(_eval_value_node_at_time(n, c, t, params=args)), (-1,)) for _d, n, c in _tv]
-            )
+            it; ``None`` reads the stored values. On a moving mesh a value that reads position is here only
+            for a side the march holds still (`_held_still`), so its stored coordinates are where it is."""
+            with _follows_moving_mesh():
+                return jnp.concatenate(
+                    [jnp.reshape(jnp.asarray(_eval_value_node_at_time(n, c, t, params=args)), (-1,)) for _d, n, c in _tv]
+                )
 
         # Every row that carries a condition instead of an equation: constant and time-varying alike.
         if tv_dofs is None:
