@@ -85,7 +85,7 @@ pressure = np.array([(np.asarray(fem.eval(mech, s)).reshape(-1, 2)[rows] * e_r).
 |---|---|---|
 | pressure maximum $p/\mu$ | 0.3197 at $a/A=1.511$ | 0.3227 at 1.514 |
 | largest pressure error over the curve | 1.05 % of the peak | |
-| change in the wall volume | at most 1.26 % | 0 (incompressible) |
+| change in the wall volume | at most 1.24 % | 0 (incompressible) |
 
 The computed curve falls after the maximum, like the exact one.
 

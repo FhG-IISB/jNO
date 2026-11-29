@@ -24,6 +24,14 @@ from ..utils.iree import IREEModel
 from ..utils.logger import get_logger
 
 
+def _components(*cs):
+    """Stack vector components on the last axis: per-point scalars ``(..., n, 1)`` become ``(..., n, k)``, constants
+    broadcast against them. A tuple of components is a vector whose points come first, as everywhere in a trace."""
+    cs = [jnp.asarray(c) for c in cs]
+    cs = [c[..., 0] if c.ndim >= 2 and c.shape[-1] == 1 else c for c in cs]
+    return jnp.stack(jnp.broadcast_arrays(*cs), axis=-1)
+
+
 def _matmul(a, b):
     """``a @ b`` for the ``@`` operators of the trace: small products lowered elementwise (see
     :func:`jno.utils.solver.small_linalg.small_matmul`)."""
@@ -356,6 +364,12 @@ class Placeholder:
             # real operand over (re, im). This is what lets `jno.np.parameter() * E` work on a
             # `fem_symbols(complex=True)` field -- the parametric-complex-Maxwell spelling.
             return NotImplemented
+        if isinstance(other, (tuple, list)) and any(
+            isinstance(c, Placeholder) or isinstance(getattr(c, "_expr", None), Placeholder) for c in other
+        ):
+            # `(g0(x), g1(x))`: a vector whose components are expressions, e.g. the value of a vector Dirichlet
+            # condition `u(xb, yb) - (g0, g1)`. One node, the components on the last axis, as `(0.0, 0.0)` has them.
+            return FunctionCall(_components, [self._wrap(c) for c in other], name="components")
         return Literal(other)
 
     def name(self, label: str) -> "Placeholder":

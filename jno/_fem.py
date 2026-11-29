@@ -2363,7 +2363,17 @@ def _eval_value_node_at(
         context[tag] = nrm
     for tag in temporal:
         context[tag] = jnp.full((pts.shape[0], 1), t, dtype=pts.dtype)
-    return jnp.reshape(TraceEvaluator(table).evaluate(value_node, context=context), (-1,))
+    vals = jnp.asarray(TraceEvaluator(table).evaluate(value_node, context=context))
+    n = pts.shape[0]
+    if n > 1 and vals.ndim >= 2 and vals.shape[0] != n and n in vals.shape[1:]:
+        # Flattened, a value with its points on a later axis interleaves wrongly: `jno.np.stack((g0, g1))` is
+        # (2, n, 1), read node-major as (n, 2) it pairs g0 of one point with g0 of the next. Refuse it.
+        raise ValueError(
+            f"jno.fem: a condition value of shape {tuple(vals.shape)} at {n} points has its points on a later axis, "
+            "with the components first (as jno.np.stack(...) puts them). Write the vector value as a tuple of "
+            "components, `u(xb, yb) - (g0, g1)`, which puts the points first."
+        )
+    return jnp.reshape(vals, (-1,))
 
 
 def _is_normal_variable(v: Any) -> bool:

@@ -57,8 +57,7 @@ fem = jno.fem(
         chemical_potential,
         u(*b) - (0.0, 0.0),  # no-slip walls
         p.pin(),  # the pressure is defined up to a constant
-        u(*ci)[0] - U0 * approach,  # the drops are thrown toward each other (a vector condition with a field-valued
-        u(*ci)[1] - 0.0,  # component stays two terms: git-bug e3af287)
+        u(*ci) - (U0 * approach, 0.0),  # the drops are thrown toward each other
         phi(*ci) - (drop(CX1) + drop(CX2) + 1.0),  # two separate drops
     ]
 )

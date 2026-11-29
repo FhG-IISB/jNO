@@ -46,9 +46,8 @@ mech = (vary(psi) + p_vol * jno.np.cellwise(vary(J))) * 2 * np.pi * r  # the rin
 # the inner wall is moved radially by g (a runtime parameter): the pressure is then a reaction, not a load
 g = jno.np.parameter((1,), name="g")
 rho = jno.np.sqrt(inner[0] ** 2 + inner[1] ** 2)
-# u = g e_r on the inner wall, one condition per component (the single vector term with coordinate-dependent components is a known gap)
 fem = jno.fem(
-    [mech, u(*axis)[0] - 0.0, u(*equator)[1] - 0.0, u(*inner)[0] - g * inner[0] / rho, u(*inner)[1] - g * inner[1] / rho]
+    [mech, u(*axis)[0] - 0.0, u(*equator)[1] - 0.0, u(*inner) - (g * inner[0] / rho, g * inner[1] / rho)]
 )
 steps = np.linspace(0.0, 0.7, 281)  # the inner radius A + g runs from 1 to 1.7 A, past the pressure maximum
 family = jno.solve.continuation(keep="all", g=steps)  # each solve starts from the previous one

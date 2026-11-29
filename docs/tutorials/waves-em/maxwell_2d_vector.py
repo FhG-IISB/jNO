@@ -40,14 +40,12 @@ J = [
     for a, c in zip(E_re(x, y, jno.np), E_im(x, y, jno.np))
 ]
 weak = curl(Eb) * curl(vb) + KR * div(Eb) * div(vb) - k2 * Eb.dot(vb) - (J[0] * vb[0] + J[1] * vb[1])
-er, ei = E_re(xb, yb, jno.np), E_im(xb, yb, jno.np)  # E = the exact field on the wall, per component
+er, ei = E_re(xb, yb, jno.np), E_im(xb, yb, jno.np)  # E = the exact field on the wall
 fem = jno.fem(
     [
         weak.real,
-        E.real(xb, yb)[0] - er[0],
-        E.real(xb, yb)[1] - er[1],
-        E.imag(xb, yb)[0] - ei[0],
-        E.imag(xb, yb)[1] - ei[1],
+        E.real(xb, yb) - er,
+        E.imag(xb, yb) - ei,
     ],
     quad_degree=6,
 )
