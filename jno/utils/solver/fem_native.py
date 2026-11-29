@@ -2731,9 +2731,18 @@ def assemble_fem_native(
             # close. Re-evaluate the SAME definition, `g0 = n . (Phi(x_s) - x_s)`, on reference
             # coordinates using the pairing and the normal just found in the deformed one: then
             # `g0 - n . D(u*)` reproduces the measured deformed gap exactly, and stays right as u moves.
+            #
+            # `n` there must be the normal the RESIDUAL contracts `D(u)` with, not the one the search used:
+            # the reference facet normal, unless the secondary region follows its deformed normal
+            # (`follow_normals=True`). Built with the deformed normal while the residual used the
+            # reference one, the gap read `n_def . (Phi - x_ref) - n_ref . u`, off by `(n_def - n_ref) . u`:
+            # first order in the rotation times the displacement. Measured on a block sliding onto a
+            # disk, that error fed back through every round and the per-step search crept instead of
+            # settling (each round moving the state by 0.98x the last).
             xq_ref = _qp(ref)
             phi_ref = np.einsum("sqk,sqkd->sqd", w, ref[ids][..., :dim])
-            g0_ref = np.einsum("sqd,sqd->sq", nrm, phi_ref - xq_ref[..., :dim])
+            n_res = nrm if g["secondary"] in _follow_tags else np.asarray(normals_np)[g["sf"]][:, None, :dim]
+            g0_ref = np.einsum("sqd,sqd->sq", np.broadcast_to(n_res, phi_ref.shape), phi_ref - xq_ref[..., :dim])
             # An INACTIVE slot (nothing within `capture`) carries `w = 0`, so `phi_ref` collapses to the
             # ORIGIN and the formula above would return `-n . x_q` -- a fabricated penetration the size
             # of the body, which a penalty reads as an enormous contact force. Keep such a slot open.
@@ -2751,12 +2760,14 @@ def assemble_fem_native(
         V = np.asarray(pts_f_all[g["fidx"]], dtype=float)[np.asarray(conn.face_nodes)[g["sf"]]]
         return 3.0 * float(np.mean(np.linalg.norm(V.max(axis=1) - V.min(axis=1), axis=-1)))
 
-    def _repair_contact(u_flat, capture=None):
+    def _repair_contact(u_flat, capture=None, allow_open=False):
         """Re-pair every declared gap from the deformed configuration ``x + u``.
 
         Returns the ``args["__gap_tables__"]`` payload -- only the entries a pairing owns, so the shapes
         never move. This is the host-side search that ``fem.solve(contact=...)`` runs between rounds.
-        ``capture=None`` derives the search radius per pair from the local facet size.
+        ``capture=None`` derives the search radius per pair from the local facet size. A steady solve
+        raises when every point lands outside the search radius (the contact would do nothing); a time
+        march passes ``allow_open=True``, since a body that has not arrived yet is open everywhere.
         """
         out = {}
         for _key, g in _gap_geom.items():
@@ -2767,7 +2778,7 @@ def assemble_fem_native(
             disp[:, : min(vt, dim)] = un[:, : min(vt, dim)]
             cap = float(capture) if capture is not None else _capture_default(_key)
             ids, w, g0 = _pair_at(_key, disp, capture=cap)
-            if not int(np.sum(np.asarray(g0) < 0.5 * OPEN_GAP)):
+            if not allow_open and not int(np.sum(np.asarray(g0) < 0.5 * OPEN_GAP)):
                 raise ValueError(
                     "fem.solve(contact=...): re-pairing u.gap({!r}, {!r}) left every one of {} secondary "
                     "quadrature points outside the search radius {:.4g}, so the surfaces would read as "
@@ -4796,7 +4807,6 @@ def assemble_fem_native(
             fidx_m, vt = tb["field"], vecs[tb["field"]]
             fids_np = np.asarray(face_ids, dtype=np.int64)
             ids_f = np.asarray(tb["ids_full"])[fids_np]  # (n_face, n_q, K)
-            w_f = jnp.asarray(np.asarray(tb["w_full"])[fids_np])  # (n_face, n_q, K)
             n_face, n_q, K = ids_f.shape
             pc = np.asarray(parent_j)[fids_np]
             rows_test = np.asarray(cdofs[btfi])[pc]  # (n_face, n_test)
@@ -4822,7 +4832,6 @@ def assemble_fem_native(
                 "cols_ms": jnp.asarray(cols_ms, dtype=jnp.int32),
                 "rows_mm": jnp.asarray(rows_mm, dtype=jnp.int32),
                 "cols_mm": jnp.asarray(cols_mm, dtype=jnp.int32),
-                "w_f": w_f,
                 "n_q": n_q,
                 "K": K,
                 "vt": vt,
@@ -5270,7 +5279,10 @@ def assemble_fem_native(
                         # ---- the gap's NONLOCAL blocks (same append order as the pattern hoist) ----
                         gs = _gap_static(region, face_ids, btfi, args)
                         n_q, vt, gk = gs["n_q"], gs["vt"], gs["key"]
-                        w_f = gs["w_f"]
+                        # The weights are VALUES of the pairing, not its pattern: read live from `args`, so a
+                        # step compiled once per pairing PATTERN (the per-time-step contact march) can take
+                        # them as traced arguments. Only the node ids must be concrete.
+                        w_f = jnp.asarray(_gap_tb(gk, args)["w_full"])[np.asarray(face_ids, dtype=np.int64)]
                         g0_sl, um_sl = gslice[gk]
 
                         # (s,m): jacfwd of the SAME face residual w.r.t. the gathered main values,
@@ -6527,7 +6539,7 @@ def assemble_fem_native(
             M_bc = M if _mdofs is None else bcoo_zero_rows_cols(M, _mdofs)
             if tv_dofs is not None:
                 M_bc = bcoo_zero_rows(M_bc, tv_dofs)  # rows only -- see `_zero_mass_rows`
-            return (
+            _blk = (
                 SemidiscreteTimeBlock(
                     # A state-dependent mass carries no fixed matrix; the mass action is in mass_residual.
                     mass=None
@@ -6550,6 +6562,13 @@ def assemble_fem_native(
                 "transient",
                 offs,
             )
+            if _gap_tables:
+                # the host-side search, for `fem.solve(contact=...)` on a time march: it re-pairs per step
+                # (`run_transient_contact_march`); the whole state is the displacement here
+                _blk[0].repair_contact = _repair_contact
+                _blk[0].contact_pairs = dict(_contact_pairs)
+                _blk[0].contact_state_slice = (0, int(_blk[0].state0.shape[0]) if _blk[0].state0 is not None else None)
+            return _blk
 
         # ---- linear parametric transient: the operator A(t, args) is re-evaluated each step.
         # Row-replacement Dirichlet (rows -> identity, columns kept) needs no args-dependent lift for a

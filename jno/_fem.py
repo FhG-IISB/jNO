@@ -4052,15 +4052,44 @@ class FEM:
                 )
         _marches = bool(getattr(self._op, "history_specs", None) or getattr(self._op, "surface_history_specs", None))
         if contact is not None and self._mode in ("transient", "complex_transient"):
-            # A time march has no step history, so it would fall into the steady driver below, which
-            # neither finds the pair on the time block nor could use it: re-pairing once around the
-            # whole march applies one configuration's pairing to every step.
-            raise NotImplementedError(
-                "fem.solve(contact=...) on a time-dependent form (u.t / u.tt) is not implemented yet: the "
-                "contact search would have to run again at every time step, and that per-step loop does not "
-                "exist for a time march (only for a `tau=` load march). Without `contact=`, the frozen "
-                "pairing of `u.gap` does act in the march -- built once from the reference configuration, so "
-                "it is valid only while the surfaces move far less than an element size against each other."
+            # A time march re-pairs at EVERY time step (`run_transient_contact_march`): wrapping the whole
+            # march in the steady driver below would apply one configuration's pairing to every step.
+            if self._mode == "complex_transient":
+                raise NotImplementedError(
+                    "fem.solve(contact=...) on a complex time-dependent form is not implemented: the search "
+                    "projects a real displacement."
+                )
+            _other = [k for k, v in (("linear", linear), ("precond", precond), ("x0", x0), ("span", span),
+                                      ("solve_fn", solve_fn)) if v is not None]  # fmt: skip
+            from .utils.solver.timeschemes import _ThetaScheme
+
+            if time is not None and not isinstance(time, _ThetaScheme):
+                _other.append(f"time={time!r}")
+            if _other or kwargs:
+                raise NotImplementedError(
+                    f"fem.solve(contact=...) on a time march takes `nonlinear=` and `time=jno.solve.theta(...)`; "
+                    f"{', '.join(_other + list(kwargs))} is not wired into its per-step loop yet. Drop it, or "
+                    "march without `contact=` (the frozen pairing of `u.gap`, valid while the surfaces move far "
+                    "less than an element size against each other)."
+                )
+            if not (getattr(self._op, "is_nonlinear", None) and self._op.is_nonlinear()):
+                raise NotImplementedError(
+                    "fem.solve(contact=...) on this time march: its block was assembled as LINEAR, so the "
+                    "gap's contact law would not act -- the first-order (u.t) classifier does not yet see that "
+                    "`u.gap` depends on u. A u.tt form with contact is marched; for u.t there is no route yet."
+                )
+            from .solve import newton as _newton
+            from .utils.solver.contact_search import run_transient_contact_march
+            from .utils.solver.solver_api import compose_transient_step_solvers
+
+            # Default: the MATRIX-FREE Newton. It needs no tangent pattern, so the whole pairing is a traced
+            # argument and one compiled step serves the march; an assembled tangent is compiled again for
+            # every new pairing pattern (`run_transient_contact_march`). `nonlinear=` overrides it.
+            _nl = compose_transient_step_solvers(
+                nonlinear if nonlinear is not None else _newton(direct=False), None, None, self, self._op, None
+            )[1]
+            return run_transient_contact_march(
+                self, contact, nonlinear_solve=_nl, theta=None if time is None else time.theta
             )
         if contact is not None and not _marches:
             # The contact search owns the sequence of solves the way continuation does: each round is an
@@ -11231,6 +11260,10 @@ def _assemble_second_order_time(
         meta = {"theta": 0.5, "second_order": True}
         if rpe:
             meta.update(runtime_parameter_names=list(rpe), nonaffine_operator=True)
+        _sop_contact = getattr(sop, "repair_contact", None) is not None and bool(getattr(sop, "contact_pairs", None))
+        if _sop_contact:
+            # the tangent's pattern follows the pairing: no host-side merge plan may be built on it
+            meta["pattern_moves"] = True
         if _red_terms:
             from .utils.solver.mass_redistribution import check_consistent_start
 
@@ -11244,6 +11277,11 @@ def _assemble_second_order_time(
             metadata=meta,
             **common,
         )
+        if _sop_contact:
+            # the spatial operator's host-side search, for `fem.solve(contact=...)`: it re-pairs per time step
+            # from the DISPLACEMENT, the first half of y = [u; v] (`run_transient_contact_march`)
+            block.repair_contact, block.contact_pairs = sop.repair_contact, dict(sop.contact_pairs)
+            block.contact_state_slice = (0, n)
     elif _mf:
         block = _matrix_free_second_order_block(gm["A0"], gc["A0"] if gc else None, gk["A0"], gk["b0"], rows, g, common)
     elif not has_param and not has_tv:
