@@ -123,7 +123,7 @@ def test_the_change_is_local_and_vanishes_with_h(order):
 # ----------------------------------------------------------------------------------------------
 # `inertia.redistribute(tag)` in a `u.tt` form
 # ----------------------------------------------------------------------------------------------
-def _falling_block(redistribute=True, nonlinear=False, h=0.2, n=3):
+def _falling_block(redistribute=True, nonlinear=False, h=0.2, n=3, density=1.0, shear=0.0):
     d = jno.shape.rect(0.0, 0.0, 1.0, 0.5, size=h).domain(time=(0.0, 0.1, n))
     _ = d.built_mesh
     d.tag("bot", lambda x, y: y < 1e-9)
@@ -132,13 +132,14 @@ def _falling_block(redistribute=True, nonlinear=False, h=0.2, n=3):
     x0, y0, t0 = d.variable("initial", split=True)
     u, v = d.fem_symbols(value_shape=(2,))
     U, V, X = u.bind(x=x, y=y, t=t), v.bind(x=x, y=y, t=t), [x, y]
-    inertia = inner(U.tt, V, n_contract=1)
+    inertia = density * inner(U.tt, V, n_contract=1)
     stiff = inner(symgrad(U, X), symgrad(V, X), n_contract=2)
     terms = [inertia.redistribute("bot") if redistribute else inertia, stiff]
     if nonlinear:
         Ub, Vb = u.bind(x=xb, y=yb, t=tb), v.bind(x=xb, y=yb, t=tb)
         terms.append(jno.np.minimum(100.0 * (yb + Ub[1]), 0.0) * Vb[1])
-    terms += [u(x0, y0) - (0.0, 0.0), u.bind(x=x0, y=y0, t=t0).t - (0.0, -1.0)]
+    v0 = (0.0, -1.0) if not shear else jno.np.vector(shear * y0, -1.0 + 0.0 * y0)  # a shear flow deforms it
+    terms += [u(x0, y0) - (0.0, 0.0), u.bind(x=x0, y=y0, t=t0).t - v0]
     return d, jno.fem(terms)
 
 
@@ -159,6 +160,93 @@ def test_the_velocity_block_carries_the_redistributed_mass_and_the_kinematic_blo
     np.testing.assert_allclose(Ma[:n, :n], M, atol=1e-15)
     np.testing.assert_allclose(Ma[n:, n:], np.asarray(T.T @ (M @ T.toarray())), atol=1e-14)
     np.testing.assert_allclose(Ma[:n, n:], 0.0)
+
+
+@pytest.mark.parametrize("redistribute", [True, False])
+@pytest.mark.parametrize("nonlinear", [False, True])
+def test_a_trainable_density_is_reformed_every_step(nonlinear, redistribute):
+    """A density that is a trainable parameter: the (redistributed) mass is re-formed from it each step, so the
+    march at rho = r is the march of the form with r written in, and the gradient reaches rho. A nonlinear
+    form (a contact penalty) used to build its mass once at the placeholder and never register rho, with or
+    without redistribution."""
+    import jax
+    import jax.numpy as jnp
+
+    from jno.utils.solver.backend_blocks import _default_transient_integrate
+    from jno.utils.solver.solver_api import compose_transient_step_solvers
+
+    def solvers(fem):
+        # direct per-step solves: the default iterative one leaves ~1e-7 on the massless rows, which a finite
+        # difference of step 1e-5 reads as a 2 % error in the gradient
+        nl = jno.solve.newton(direct=True, rtol=1e-13, atol=1e-13) if nonlinear else None
+        lin, nls = compose_transient_step_solvers(nl, None if nonlinear else jno.solve.lu(), None, fem, fem.operator, None)
+        return {"linear_solve": lin, "nonlinear_solve": nls}
+
+    rho = jno.np.parameter((1,), name="rho")
+    _, fem = _falling_block(redistribute, nonlinear=nonlinear, n=6, density=rho, shear=2.0)
+    blk, kw = fem.operator, solvers(fem)
+    assert "rho" in (blk.runtime_parameter_exprs or {})
+    ts = jnp.linspace(0.0, 0.1, 6)
+
+    def march(r):
+        return _default_transient_integrate(blk, {"rho": r}, ts, **kw)
+
+    for r in (0.5, 2.0):
+        _, ref = _falling_block(redistribute, nonlinear=nonlinear, n=6, density=r, shear=2.0)
+        want = np.asarray(_default_transient_integrate(ref.operator, {}, ts, **solvers(ref)))
+        np.testing.assert_allclose(np.asarray(march(r)), want, rtol=1e-10, atol=1e-12 * np.abs(want).max())
+
+    def loss(r):
+        return jnp.sum(march(r) ** 2)
+
+    g, h = float(jax.grad(loss)(1.5)), 1e-5
+    fd = float((loss(1.5 + h) - loss(1.5 - h)) / (2 * h))
+    assert abs(fd) > 1e-6 and abs(g - fd) <= 1e-6 * abs(fd), f"AD {g:.6e} vs FD {fd:.6e}"
+
+
+def test_a_coupled_form_redistributes_the_marked_field_only():
+    """Two fields with inertia, the displacement's marked: its velocity block is T^T M T, the other field's
+    mass and the kinematic block are untouched."""
+    from jno._fem import _region_node_normals
+    from jno.utils.solver.mass_redistribution import contact_normal_extrapolation
+
+    def build(redistribute):
+        d = jno.shape.rect(0.0, 0.0, 1.0, 0.5, size=0.2).domain(time=(0.0, 0.1, 3))
+        _ = d.built_mesh
+        d.tag("bot", lambda x, y: y < 1e-9)
+        x, y, t = d.variable("interior", split=True)
+        x0, y0, t0 = d.variable("initial", split=True)
+        u, v = d.fem_symbols(value_shape=(2,), names=("u", "v"))
+        w, q = d.fem_symbols(names=("w", "q"))
+        U, V, W, Q, X = u.bind(x=x, y=y, t=t), v.bind(x=x, y=y, t=t), w.bind(x=x, y=y, t=t), q.bind(x=x, y=y, t=t), [x, y]
+        inertia = inner(U.tt, V, n_contract=1)
+        fem = jno.fem(
+            [
+                inertia.redistribute("bot") if redistribute else inertia,
+                inner(symgrad(U, X), symgrad(V, X), n_contract=2) + 0.1 * W * V[1],
+                W.tt * Q + inner(jno.np.grad(W, X), jno.np.grad(Q, X)) + 0.1 * U[1] * Q,
+                u(x0, y0) - (0.0, 0.0),
+                u.bind(x=x0, y=y0, t=t0).t - (0.0, 0.0),
+                w(x0, y0) - 0.0,
+            ]
+        )
+        return d, fem
+
+    d, fem = build(True)
+    _, plain = build(False)
+    o = fem.offsets  # [u, w | u', w']
+    n = o[2]
+    Ma, M0 = _dense(fem.M), _dense(plain.M)
+    fi = [k for k in range(2) if o[k + 1] - o[k] == 2 * len(d._fem_native_dof_points_all[k])][0]
+    lo, hi = o[fi], o[fi + 1]
+    pts = np.asarray(d._fem_native_dof_points_all[fi])[:, :2]
+    cells = np.asarray(d._fem_native_assembly_cells_all[fi])
+    T = contact_normal_extrapolation(pts, cells, _region_node_normals(d, pts, cells, 1, "bot"), vec=2).toarray()
+    want = M0[n:, n:].copy()
+    want[lo:hi, lo:hi] = T.T @ M0[n + lo : n + hi, n + lo : n + hi] @ T
+    np.testing.assert_allclose(Ma[:n, :n], M0[:n, :n], atol=1e-15)
+    np.testing.assert_allclose(Ma[n:, n:], want, atol=1e-14)
+    assert np.abs(want[lo:hi, lo:hi] - M0[n + lo : n + hi, n + lo : n + hi]).max() > 1e-3  # it did change
 
 
 def test_redistribute_off_an_inertia_term_is_refused():

@@ -31,8 +31,14 @@ nodes of the contact node's 1-ring, widened ring by ring until those span an aff
 whose 1-ring is all contact nodes reads its 2-ring). Nearest neighbours first, because moving the mass
 further degrades the solution (Dabaghi, Krejci, Petrov, Pousin & Renard, arXiv:1601.00778, §4).
 
-Scope: host-side, built once from the reference mesh (structure AND values), so it is not differentiable
-in the mesh coordinates or the density. Lagrange elements, one vector field.
+How. ``T`` is fixed (it depends on the mesh only), so ``M_r`` is LINEAR in the values of ``M``: the plan
+(:func:`redistribution_plan`) is one sparse map, built once on the host, from the assembled mass values to
+the redistributed ones, applied on the device. A density that is a runtime or trainable parameter is
+re-assembled each step and mapped again, differentiably; a coupled form maps the marked field's block.
+
+Scope: ``T`` is built on the host from the reference mesh, so the mass is not differentiable in the mesh
+coordinates (a ``u.tt`` form refuses coordinate parameters anyway). Lagrange elements; the marked field is a
+displacement vector with one component per space direction.
 """
 
 from __future__ import annotations
@@ -109,25 +115,6 @@ def contact_normal_extrapolation(points, cells, normals: Dict[int, np.ndarray], 
     return T
 
 
-def redistribute_mass(M, T: sp.csr_matrix):
-    """``T^T M T`` for a BCOO (or dense) ``M``, returned as BCOO in M's dtype. Host-side, once."""
-    import jax.numpy as jnp
-    from jax.experimental import sparse as jsparse
-
-    if hasattr(M, "indices"):
-        idx = np.asarray(M.indices)
-        Ms = sp.csr_matrix((np.asarray(M.data), (idx[:, 0], idx[:, 1])), shape=M.shape)
-    else:
-        Ms = sp.csr_matrix(np.asarray(M))
-    Mr = (T.T @ Ms @ T).tocoo()
-    Mr.sum_duplicates()
-    Mr = 0.5 * (Mr + Mr.T)  # exact symmetry (the products above are symmetric only to round-off)
-    Mr = Mr.tocoo()
-    dtype = M.dtype
-    ind = jnp.asarray(np.stack([Mr.row, Mr.col], axis=1).astype(np.int32))
-    return jsparse.BCOO((jnp.asarray(Mr.data, dtype=dtype), ind), shape=tuple(M.shape))
-
-
 def redistribution_tags(expr) -> list:
     """The tags of every ``.redistribute(tag)`` marker inside ``expr`` (in walk order, repeats kept)."""
     from ...trace import FunctionCall, _mass_redistribution
@@ -173,36 +160,131 @@ def check_markers(terms) -> None:
         walk(t, seen)
 
 
-def redistributed_mass(domain, M_all, M_by_tag, vec: int):
-    """``(M, N)``: ``M = M_all - sum_t M_t + sum_t T_t^T M_t T_t`` as BCOO, the equation-of-motion mass,
-    where ``M_by_tag`` maps each tag to the mass of the inertia terms marked with it; ``N`` (scipy CSC,
-    ``n x m``) holds one column per contact node, its unit normal on that node's DOFs -- the directions
-    that now carry no inertia. Host-side, once."""
+def _embed(T_f: sp.csr_matrix, lo: int, n: int) -> sp.csr_matrix:
+    """``T_f`` (one field's ``m x m`` block) placed at DOFs ``lo:lo+m`` of an ``n x n`` identity."""
+    m = T_f.shape[0]
+    C = T_f.tocoo()
+    keep = np.r_[0:lo, lo + m : n]
+    rows = np.concatenate([C.row + lo, keep])
+    cols = np.concatenate([C.col + lo, keep])
+    vals = np.concatenate([C.data, np.ones(keep.size)])
+    return sp.csr_matrix((vals, (rows, cols)), shape=(n, n))
+
+
+def _congruence_entries(idx: np.ndarray, T: sp.csr_matrix):
+    """``(a, b, k, w)``: entry ``k = (i, j)`` of a matrix with pattern ``idx`` contributes ``w M_k`` to
+    ``(T^T M T)_{ab}``, ``w = T_ia T_jb``, split in two halves on ``(a, b)`` and ``(b, a)`` so the result is
+    exactly symmetric (the two triple products differ in summation order only)."""
+    i, j = idx[:, 0].astype(np.int64), idx[:, 1].astype(np.int64)
+    ptr, ind, dat = T.indptr, T.indices, T.data
+    ci, cj = ptr[i + 1] - ptr[i], ptr[j + 1] - ptr[j]
+    # expand every entry over the row of T at i, then over the row of T at j
+    k1 = np.repeat(np.arange(idx.shape[0]), ci)
+    p1 = ptr[i[k1]] + (np.arange(k1.size) - np.repeat(np.cumsum(ci) - ci, ci))
+    c2 = cj[k1]
+    k2 = np.repeat(np.arange(k1.size), c2)
+    p2 = ptr[j[k1[k2]]] + (np.arange(k2.size) - np.repeat(np.cumsum(c2) - c2, c2))
+    a, b, k = ind[p1[k2]], ind[p2], k1[k2]
+    w = 0.5 * dat[p1[k2]] * dat[p2]
+    return np.concatenate([a, b]), np.concatenate([b, a]), np.concatenate([k, k]), np.concatenate([w, w])
+
+
+class RedistributionPlan:
+    """``M = M_all - sum_t M_t + sum_t T_t^T M_t T_t`` from the assembled ``M_all`` and ``M_t``, on the device.
+
+    Built once on the host from the inputs' sparsity (their index arrays, positionally); applied as one fixed
+    sparse matrix to their concatenated values, so it is differentiable in them and costs one SpMV. ``N``
+    (scipy CSC, ``n x m``) holds one column per contact node, its unit normal on that node's DOFs -- the
+    directions that now carry no inertia."""
+
+    def __init__(self, M_all, M_by_tag: dict, T_by_tag: dict, N):
+        import jax.numpy as jnp
+        from jax.experimental import sparse as jsparse
+
+        n = int(M_all.shape[0])
+        self.shape, self.N, self.tags = (n, n), N, list(M_by_tag)
+        self._idx = [np.asarray(M_all.indices)] + [np.asarray(M_by_tag[t].indices) for t in self.tags]
+        rows, cols, ks, ws = (
+            [self._idx[0][:, 0]],
+            [self._idx[0][:, 1]],
+            [np.arange(len(self._idx[0]))],
+            [np.ones(len(self._idx[0]))],
+        )
+        off = len(self._idx[0])
+        for t, idx in zip(self.tags, self._idx[1:]):
+            a, b, k, w = _congruence_entries(idx, T_by_tag[t])
+            rows += [idx[:, 0], a]
+            cols += [idx[:, 1], b]
+            ks += [off + np.arange(len(idx)), off + k]
+            ws += [-np.ones(len(idx)), w]
+            off += len(idx)
+        rows, cols = np.concatenate(rows).astype(np.int64), np.concatenate(cols).astype(np.int64)
+        key, out = np.unique(rows * n + cols, return_inverse=True)
+        S = sp.csr_matrix((np.concatenate(ws), (out, np.concatenate(ks))), shape=(key.size, off))
+        S.sum_duplicates()
+        S.eliminate_zeros()  # where T is the identity, -M_t + T^T M_t T cancels exactly
+        live = np.flatnonzero(np.diff(S.indptr))  # output entries that some input reaches
+        S = S[live]
+        key = key[live]
+        So = S.tocoo()
+        self._S = jsparse.BCOO(
+            (jnp.asarray(So.data), jnp.asarray(np.stack([So.row, So.col], 1).astype(np.int32))), shape=S.shape
+        )
+        self._out_idx = jnp.asarray(np.stack([key // n, key % n], 1).astype(np.int32))
+        self._checked = False
+
+    def __call__(self, M_all, M_by_tag: dict):
+        import jax
+        import jax.numpy as jnp
+        from jax.experimental import sparse as jsparse
+
+        mats = [M_all] + [M_by_tag[t] for t in self.tags]
+        if not self._checked:
+            # The map is positional in each input's values: an input assembled with another entry order would be
+            # mapped wrongly without any error, so the order is checked, once, wherever it is concrete.
+            for X, ref in zip(mats, self._idx):
+                if not isinstance(X.indices, jax.core.Tracer) and not np.array_equal(np.asarray(X.indices), ref):
+                    raise RuntimeError(
+                        "inertia.redistribute(...): the mass was re-assembled with a different sparsity layout than "
+                        "the one its redistribution was built for."
+                    )
+            self._checked = True
+        data = jnp.concatenate([jnp.asarray(X.data).reshape(-1) for X in mats])
+        dtype = mats[0].data.dtype
+        return jsparse.BCOO(((self._S @ data).astype(dtype), self._out_idx), shape=self.shape)
+
+
+def redistribution_plan(domain, M_all, M_by_tag: dict, field_of_tag: dict) -> RedistributionPlan:
+    """The :class:`RedistributionPlan` of a ``u.tt`` form. ``field_of_tag`` maps each tag to the marked
+    inertia terms' field: ``(field index, first DOF, DOF stop)`` in the (possibly coupled) system."""
     from ..._fem import _region_node_normals
 
-    pts = np.asarray((getattr(domain, "_fem_native_dof_points_all", None) or [None])[0])
-    cells = np.asarray((getattr(domain, "_fem_native_assembly_cells_all", None) or [None])[0])
-    order = int((getattr(domain, "_fem_native_field_orders", None) or [1])[0])
-    if pts.ndim != 2 or cells.ndim != 2:
+    pts_all = getattr(domain, "_fem_native_dof_points_all", None)
+    cells_all = getattr(domain, "_fem_native_assembly_cells_all", None)
+    orders = getattr(domain, "_fem_native_field_orders", None) or [1]
+    if pts_all is None or cells_all is None:
         raise RuntimeError("inertia.redistribute(...): the assembly mesh of the field is not available.")
-    dim = int(vec)  # DOF points of a 2-D mesh may carry a zero z column
-    total = M_all
-    cols = []
-    for tag, Mt in M_by_tag.items():
+    n = int(M_all.shape[0])
+    T_by_tag, cols = {}, []
+    for tag in M_by_tag:
+        fi, lo, hi = field_of_tag[tag]
+        pts, cells, order = np.asarray(pts_all[fi]), np.asarray(cells_all[fi]), int(orders[fi])
+        vec = (hi - lo) // pts.shape[0]
         normals = _region_node_normals(domain, pts, cells, order, tag)
         if not normals:
             raise ValueError(
                 f"inertia.redistribute({tag!r}): the tag matched no boundary facets on the assembly mesh, so "
                 "there is no contact surface to take the inertia off. Check the name and that it tags a boundary."
             )
-        T = contact_normal_extrapolation(pts[:, :dim], cells, normals, vec=vec)
-        total = _bcoo_add(_bcoo_add(total, Mt, -1.0), redistribute_mass(Mt, T), 1.0)
-        cols += [(int(i), np.asarray(nv, float) / np.linalg.norm(nv)) for i, nv in sorted(normals.items())]
-    n = int(M_all.shape[0])
-    r = np.concatenate([i * dim + np.arange(dim) for i, _ in cols])
-    c = np.repeat(np.arange(len(cols)), dim)
+        T_by_tag[tag] = _embed(contact_normal_extrapolation(pts[:, :vec], cells, normals, vec=vec), lo, n)
+        cols += [
+            (lo + int(i) * vec + np.arange(vec), np.asarray(nv, float)[:vec] / np.linalg.norm(nv))
+            for i, nv in sorted(normals.items())
+        ]
+    r = np.concatenate([d for d, _ in cols])
+    c = np.repeat(np.arange(len(cols)), [len(d) for d, _ in cols])
     N = sp.csc_matrix((np.concatenate([nv for _, nv in cols]), (r, c)), shape=(n, len(cols)))
-    return total, N
+    return RedistributionPlan(M_all, M_by_tag, T_by_tag, N)
 
 
 def check_consistent_start(N, r_dyn, scale: float) -> None:
@@ -220,18 +302,3 @@ def check_consistent_start(N, r_dyn, scale: float) -> None:
             "in equilibrium on the contact face: no body or surface load acting on the contact nodes at t0, or "
             "an initial displacement that balances it there."
         )
-
-
-def _bcoo_add(A, B, s: float):
-    """``A + s B`` for two BCOO matrices of one shape (host-side, once)."""
-    import jax.numpy as jnp
-    from jax.experimental import sparse as jsparse
-
-    def to_sp(X):
-        i = np.asarray(X.indices)
-        return sp.coo_matrix((np.asarray(X.data), (i[:, 0], i[:, 1])), shape=X.shape)
-
-    C = (to_sp(A) + s * to_sp(B)).tocoo()
-    C.sum_duplicates()
-    ind = jnp.asarray(np.stack([C.row, C.col], axis=1).astype(np.int32))
-    return jsparse.BCOO((jnp.asarray(C.data, dtype=A.dtype), ind), shape=tuple(A.shape))

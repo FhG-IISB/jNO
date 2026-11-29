@@ -11019,11 +11019,13 @@ def _assemble_second_order_time(
     # unstored operators and the augmented block below is applied, never stored. A nonlinear or parametric form
     # assembles as before (``jno.fem`` restores the flag when it returns).
     _mf = bool(_MATRIX_FREE[0]) and not is_nonlinear and not has_param
-    if _red_terms and (multifield or _mf or has_param):
+    if _red_terms and _mf:
+        # `matrix_free=True` covers LINEAR u.tt forms only, and the contact law that redistribution exists for makes a
+        # form nonlinear (such a form is assembled, and redistributed, whatever the flag says).
         raise NotImplementedError(
-            "inertia.redistribute(...) is built for a single-field `u.tt` form with a constant mass: "
-            + ("a coupled form" if multifield else "a matrix-free form" if _mf else "runtime / trainable parameters")
-            + " would need the redistributed mass re-formed per step, which is not wired."
+            "inertia.redistribute(...) on a linear `jno.fem(matrix_free=True)` u.tt form is not wired: the "
+            "redistributed mass is built from the assembled one. Leave matrix_free out; a form with a contact law "
+            "is nonlinear and is assembled either way."
         )
     _MATRIX_FREE[0] = _mf
 
@@ -11075,13 +11077,37 @@ def _assemble_second_order_time(
     gm = _native_group(mass2_raw, {})  # u_tt -> M2 (mass; block-diagonal + couplings for multifield)
     n = int(gm["A0"].shape[0])
     dtype = gm["A0"].dtype
-    M2_dyn = gm["A0"]  # the mass of the equation of motion (redistributed when asked, below)
-    if _red_terms:
-        from .utils.solver.mass_redistribution import redistributed_mass
 
-        M2_dyn, _N_red = redistributed_mass(
-            domain, gm["A0"], {t: _native_group(ts, {})["A0"] for t, ts in _red_terms.items()}, _vec_asm
-        )
+    def _group_at(grp, args):  # a group's matrix at the runtime args (its static one when parameter-free)
+        return grp["op"](args) if grp["is_param"] else grp["A0"]
+
+    # `inertia.redistribute(tag)`: the equation-of-motion mass M2 - M_t + T^T M_t T, one fixed sparse map of
+    # the assembled values (`RedistributionPlan`), so a parametric density is mapped again each step.
+    _red_groups, _red_plan, _N_red = {}, None, None
+    if _red_terms:
+        from .utils.solver.mass_redistribution import redistribution_plan
+
+        _fkeys = list(getattr(domain, "_fem_native_field_keys", []) or [])
+        _field_of = {}
+        for _t, _ts in _red_terms.items():
+            _ks = {_field_key_of(_x) for _x in _ts}
+            if len(_ks) != 1 or (multifield and next(iter(_ks)) not in _fkeys):
+                raise ValueError(
+                    f".redistribute({_t!r}) marks inertia terms of {len(_ks)} fields; a contact surface takes the "
+                    "inertia off ONE displacement field: mark that field's inertia term alone."
+                )
+            _fi = _fkeys.index(next(iter(_ks))) if multifield else 0
+            _field_of[_t] = (_fi, int(gm["offs"][_fi]), int(gm["offs"][_fi + 1]))
+            _red_groups[_t] = _native_group(_ts, {})
+        _red_plan = redistribution_plan(domain, gm["A0"], {t: g["A0"] for t, g in _red_groups.items()}, _field_of)
+        _N_red = _red_plan.N
+
+    def _M_dyn_at(args):  # the mass of the equation of motion at the runtime args
+        M2 = _group_at(gm, args)
+        return M2 if _red_plan is None else _red_plan(M2, {t: _group_at(g, args) for t, g in _red_groups.items()})
+
+    M2_dyn = _M_dyn_at(None) if _red_plan is not None else gm["A0"]
+    _mass_param = gm.get("is_param", False) or any(g["is_param"] for g in _red_groups.values())
     Z = None if _mf else _bcoo_empty(n, n, dtype)  # the zero block / zero damping — sparse, so the 2N block never densifies
     gc = _native_group(damp_raw, {}) if damp_raw else None  # u_t -> C (damping)
     # A nonlinear spatial operator is assembled as a residual/jacobian below, not a linear K matrix.
@@ -11221,6 +11247,15 @@ def _assemble_second_order_time(
                 "supported; use a constant Dirichlet value."
             )
         M2, C = gm["A0"], (gc["A0"] if gc else Z)
+        # A runtime / trainable density or damping is re-formed from the args (it froze at the placeholder).
+        _C_param = gc is not None and gc["is_param"]
+
+        def _M2_at(args, _M2=M2):
+            return _group_at(gm, args) if gm["is_param"] else _M2
+
+        def _C_at(args, _C=C):
+            return _group_at(gc, args) if _C_param else _C
+
         sop, _sm, _soffs = assemble_fem_native(
             domain, stiff_raw, boundary_terms, [], [], vec=_vec_asm, quad_degree=quad_degree
         )
@@ -11235,12 +11270,25 @@ def _assemble_second_order_time(
                 f"{gm['offs']} — a mixed-order coupling is not supported."
             )
         M_aug = _dirichlet_M(_bcoo_block([(M2, 0, 0, 1.0), (M2_dyn, n, n, 1.0)], (2 * n, 2 * n), dtype))
-        rpe = dict(getattr(sop, "runtime_parameter_exprs", {}) or {})
+
+        def _M_aug_at(args):
+            return _dirichlet_M(
+                _bcoo_block([(_M2_at(args), 0, 0, 1.0), (_M_dyn_at(args), n, n, 1.0)], (2 * n, 2 * n), dtype)
+            )
+
+        rpe = {
+            **gm["rpe"],
+            **(gc["rpe"] if gc else {}),
+            **{k: v for g in _red_groups.values() for k, v in g["rpe"].items()},
+            **dict(getattr(sop, "runtime_parameter_exprs", {}) or {}),
+        }
 
         def _residual_aug(y, t=0.0, args=None):
             y = jnp.asarray(y).reshape(-1)
             u_, v_ = y[:n], y[n:]
-            r = jnp.concatenate([-(M2 @ v_), jnp.asarray(sop.residual(u_, args)).reshape(-1) + (C @ v_)])
+            r = jnp.concatenate(
+                [-(_M2_at(args) @ v_), jnp.asarray(sop.residual(u_, args)).reshape(-1) + (_C_at(args) @ v_)]
+            )
             if int(rows.shape[0]):  # u[d]=g on displacement rows, v[d]=0 on velocity rows (constant g)
                 r = r.at[rows].set(u_[rows] - g).at[rows + n].set(v_[rows])
             return r
@@ -11248,7 +11296,8 @@ def _assemble_second_order_time(
         def _jacobian_aug(y, t=0.0, args=None):
             y = jnp.asarray(y).reshape(-1)
             jn = _to_bcoo(sop.jacobian(y[:n], args))  # ∂N/∂u (BCOO — composed into the augmented block sparsely)
-            return _dirichlet_A(_bcoo_block([(M2, 0, n, -1.0), (jn, n, 0, 1.0), (C, n, n, 1.0)], (2 * n, 2 * n), dtype))
+            blocks = [(_M2_at(args), 0, n, -1.0), (jn, n, 0, 1.0), (_C_at(args), n, n, 1.0)]
+            return _dirichlet_A(_bcoo_block(blocks, (2 * n, 2 * n), dtype))
 
         meta = {"theta": 0.5, "second_order": True}
         if rpe:
@@ -11263,7 +11312,7 @@ def _assemble_second_order_time(
             _r0 = np.asarray(_residual_aug(state0, t0))[n:]
             check_consistent_start(_N_red, _r0, float(np.abs(np.asarray(sop.residual(jnp.zeros_like(u0)))).max()) or 1.0)
         block = SemidiscreteTimeBlock(
-            mass=lambda t, args=None, _M=M_aug: _M,
+            mass=(lambda t, args=None: _M_aug_at(args)) if _mass_param else (lambda t, args=None, _M=M_aug: _M),
             residual=_residual_aug,
             jacobian=_jacobian_aug,
             runtime_parameter_exprs=rpe,
@@ -11306,7 +11355,7 @@ def _assemble_second_order_time(
 
         def _M_of(args):
             M2 = gm["op"](args)
-            return _dirichlet_M(_bcoo_block([(M2, 0, 0, 1.0), (M2, n, n, 1.0)], (2 * n, 2 * n), dtype))
+            return _dirichlet_M(_bcoo_block([(M2, 0, 0, 1.0), (_M_dyn_at(args), n, n, 1.0)], (2 * n, 2 * n), dtype))
 
         def _forcing(t, args):
             f = jnp.concatenate([jnp.zeros((n,), dtype), gk["rhs"](args)])
@@ -11330,7 +11379,7 @@ def _assemble_second_order_time(
             A=A_aug0,
             affine_bias=c_dir,
             operator_fn=(lambda t, args=None: _A_of(args)) if has_param else None,
-            mass_fn=((lambda t, args=None: _M_of(args)) if (has_param and gm["is_param"]) else None),
+            mass_fn=((lambda t, args=None: _M_of(args)) if (has_param and _mass_param) else None),
             forcing_vector_fn=lambda t, args=None: _forcing(t, args),
             runtime_parameter_exprs=rpe,
             metadata={"theta": 0.5, "second_order": True, "runtime_parameter_names": list(rpe), "nonaffine_operator": True},

@@ -1581,8 +1581,9 @@ class Placeholder:
             fem = jno.fem([inertia.redistribute("ball"), stiffness, contact, ...])
 
         Only on a term carrying ``u.tt``; ``tag`` names the boundary that can touch (a ``domain.tag``).
-        Built once on the host from the reference mesh: not differentiable in the coordinates or a
-        parametric density, both of which are refused. Details: ``jno/utils/solver/mass_redistribution.py``.
+        ``T`` is built once on the host from the reference mesh, so the mass is not differentiable in the
+        coordinates; a runtime or trainable density is redistributed again every step and differentiates, and
+        on a coupled form only the marked field's block changes. Details: ``jno/utils/solver/mass_redistribution.py``.
         """
         if not isinstance(tag, str) or not tag:
             raise TypeError(f".redistribute(tag): tag must name a boundary tag, got {tag!r}.")

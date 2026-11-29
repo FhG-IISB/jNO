@@ -804,8 +804,11 @@ dissipative, as the energy identity of Chouly, Hild & Renard (part 1, Thm 2.10) 
 `θN = +1` has the smallest energy error. Pinned in `tests/test_fem_mass_redistribution.py`.
 
 !!! warning "Scope — `inertia.redistribute`"
-    One vector field with a constant mass (a coupled, matrix-free or parametric `u.tt` form is refused by
-    name), built once on the host from the reference mesh, so not differentiable in the coordinates. The
+    `T` is built once on the host from the reference mesh, so the mass is not differentiable in the
+    coordinates (a `u.tt` form refuses coordinate parameters anyway). `M_r` is linear in the assembled mass,
+    so a runtime or trainable density is redistributed again at every step and differentiates; on a coupled
+    form the marked field's block is redistributed and the others are kept. A linear
+    `jno.fem(matrix_free=True)` form is refused by name (a form with a contact law is assembled). The
     contact-normal rows of the equation of motion are algebraic without inertia, and the trapezoidal rule
     enforces them only as a step average: a start out of equilibrium there (a body load acting on the
     contact nodes at t0) would flip its error's sign every step, so it is refused. A contact face that
