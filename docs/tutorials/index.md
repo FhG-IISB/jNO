@@ -239,6 +239,12 @@ differences, finite volumes and a PINN, plus one problem each for RCWA and PEEC.
 
     A 3-D pulse on Q5 hexahedra with GLL quadrature: reflection and refraction at a layer, against the exact spherical wave.
 
+-   ![](waves-em/hydrogen_orbitals_3d_card.png)
+
+    **[The hydrogen atom](waves-em/hydrogen-orbitals-3d.md)** · FEM
+
+    Orbitals from a 3-D finite-element eigenproblem, energies against −1/(2n²).
+
 </div>
 
 ## Multiphysics and coupling
@@ -393,7 +399,7 @@ differences, finite volumes and a PINN, plus one problem each for RCWA and PEEC.
 
     **[Viscous Burgers](learning/burgers-viscous-1d.md)** · PINN
 
-    A real shock and adaptive resampling: right away from the shock, but the network misplaces it.
+    The shock on the x–t plane: fixed, RAD, RAR-D and R3 collocation points compared as they gather at the shock.
 
 -   ![](learning/fredholm_integral_equation_card.png)
 

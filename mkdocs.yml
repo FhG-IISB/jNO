@@ -272,6 +272,7 @@ nav:
       - "Halbach magnets (vector potential)": tutorials/waves-em/halbach-magnets.md
       - "Schrödinger double slit (spectral)": tutorials/waves-em/schrodinger-double-slit.md
       - "Sound pulse in a two-layer room (spectral elements)": tutorials/waves-em/spectral-wave-layers-3d.md
+      - "The hydrogen atom: orbitals in 3-D": tutorials/waves-em/hydrogen-orbitals-3d.md
     - Multiphysics and coupling:
       - "Thermal barrier coating": tutorials/multiphysics/tied-coating-multiscale.md
       - "Droplets merging (Cahn–Hilliard)": tutorials/multiphysics/droplet-merge-chns-2d.md
@@ -297,7 +298,7 @@ nav:
     - Machine learning:
       - "Variable-coefficient Poisson (PINN)": tutorials/learning/variable-coefficient-poisson-2d.md
       - "Allen–Cahn (PINN)": tutorials/learning/allen-cahn-2d.md
-      - "Viscous Burgers (PINN)": tutorials/learning/burgers-viscous-1d.md
+      - "Viscous Burgers: moving the collocation points": tutorials/learning/burgers-viscous-1d.md
       - "Fredholm integral equation": tutorials/learning/fredholm-integral-equation.md
       - "Fokker–Planck": tutorials/learning/fokker-planck-2d.md
       - "Gradient and sensitivity analysis": tutorials/learning/gradient-conflict.md
