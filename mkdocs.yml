@@ -256,6 +256,7 @@ nav:
       - "Sod shock tube (FVM)": tutorials/fluids/sod-shock-tube-fvm.md
       - "Lid-driven cavity (FVM)": tutorials/fluids/lid-driven-cavity-fvm.md
       - "2-D turbulence (spectral)": tutorials/fluids/turbulence-2d-spectral.md
+      - "Mach 3 flow over a forward-facing step (FVM)": tutorials/fluids/forward-facing-step-fvm.md
     - Solids and fracture:
       - "Crane hook (3-D)": tutorials/solids/crane-hook-3d.md
       - "Ringing bridge (imported mesh)": tutorials/solids/ringing-bridge.md

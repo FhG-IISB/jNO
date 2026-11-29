@@ -143,6 +143,12 @@ differences, finite volumes and a PINN, plus one problem each for RCWA and PEEC.
 
     Decaying turbulence at 384²: filaments cascade to small scales while vortices merge into large ones.
 
+-   ![](fluids/forward_facing_step_fvm_card.png)
+
+    **[Mach 3 step](fluids/forward-facing-step-fvm.md)** · FVM
+
+    A bow shock forms in front of a step, reflects and grows a Mach stem, from the Euler equations.
+
 </div>
 
 ## Solids and fracture
