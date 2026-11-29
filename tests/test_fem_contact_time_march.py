@@ -33,14 +33,14 @@ def _x64():
     jax.config.update("jax_enable_x64", prev)
 
 
-def _landing_block(first_order=False, per_region=False):
+def _landing_block(first_order=False, per_region=False, penalty=1.0e3, nt=NT):
     """The block over the left flank of a fixed disk, moving at (VX, VY); a penalty contact on its bottom.
     Second order: launched at (VX, VY). First order (``u.t``): driven at that rate by a uniform load, so
     both translate the same way until they land. ``per_region``: one inertia + stiffness term per body,
     the disk's ten times stiffer and denser -- clamped, so the march is the same."""
     blk = jno.shape.rect(X0 - W / 2, YB, X0 + W / 2, YB + H)
     d = jno.shape.regions(disk=jno.shape.disk(0, 0, R).sized(0.1), blk=blk.sized(0.05), conforming=False).domain(
-        time=(0.0, T, NT)
+        time=(0.0, T, nt)
     )
     _ = d.built_mesh
     d.tag("s_blk", lambda x, y: y < YB + 1e-6, region="blk")
@@ -67,13 +67,18 @@ def _landing_block(first_order=False, per_region=False):
                 c * jno.np.inner(Ur.tt, Vr, n_contract=1) + c * jno.np.inner(εr, jno.np.symgrad(Vr, [xr, yr]), n_contract=2)
             )
     terms = body + [
-        jno.np.maximum(0.0, -1.0e3 * g) * jno.np.inner(nb, v.bind(x=sb[0], y=sb[1]), n_contract=1),
+        jno.np.maximum(0.0, -penalty * g) * jno.np.inner(nb, v.bind(x=sb[0], y=sb[1]), n_contract=1),
         u(xd, yd) - 0.0,
         u(x0, y0) - (0.0, 0.0),
     ]
     if not first_order:
         terms.append(u.bind(x=x0, y=y0, t=t0).t - (VX, VY))
     return jno.fem(terms)
+
+
+def _ev(sol):
+    """A trajectory as a host array: a transient `fem.solve` is a deferred node."""
+    return np.asarray(sol.eval() if hasattr(sol, "eval") else sol)
 
 
 def _discrete_landing_time(pts, blk):
@@ -105,7 +110,7 @@ def test_the_block_lands_at_the_first_step_after_the_discrete_landing_time():
     dt = T / (NT - 1)
     expected = ts[np.searchsorted(ts, t_land)]
 
-    traj = np.asarray(fem.solve(contact=jno.solve.contact()))
+    traj = _ev(fem.solve(contact=jno.solve.contact()))
     assert traj.shape == (NT, 2 * n)
     assert _first_deceleration(traj, n, blk, ts) == pytest.approx(expected, abs=1e-9), (
         f"landed at {_first_deceleration(traj, n, blk, ts)}, the first step after {t_land:.4f} is {expected}"
@@ -116,8 +121,7 @@ def test_the_block_lands_at_the_first_step_after_the_discrete_landing_time():
     rigid[:, 0::2][:, blk], rigid[:, 1::2][:, blk] = VX * ts[before, None], VY * ts[before, None]
     np.testing.assert_allclose(traj[before, :n], rigid, atol=1e-10)
 
-    frozen = fem.solve()
-    frozen = np.asarray(frozen.eval() if hasattr(frozen, "eval") else frozen)
+    frozen = _ev(fem.solve())
     assert np.isnan(_first_deceleration(frozen, n, blk, ts)), (
         "the frozen pairing now catches the landing too: this test no longer shows what the per-step search is for"
     )
@@ -126,8 +130,8 @@ def test_the_block_lands_at_the_first_step_after_the_discrete_landing_time():
 def test_one_term_per_body_marches_the_same_landing():
     """The two-body form written the way an impact of one material on another is: an inertia + stiffness
     term per region. The disk is clamped, so its material cannot change the march."""
-    one = np.asarray(_landing_block().solve(contact=jno.solve.contact()))
-    per = np.asarray(_landing_block(per_region=True).solve(contact=jno.solve.contact()))
+    one = _ev(_landing_block().solve(contact=jno.solve.contact()))
+    per = _ev(_landing_block(per_region=True).solve(contact=jno.solve.contact()))
     np.testing.assert_allclose(per, one, rtol=0, atol=1e-9 * np.abs(one).max())
 
 
@@ -151,18 +155,106 @@ def test_a_first_order_march_lands_at_the_first_step_after_the_landing_time_too(
     n, blk, ts = 2 * pts.shape[0], pts[:, 1] > YB - 1e-6, np.linspace(0.0, T, NT)
     expected = ts[np.searchsorted(ts, _discrete_landing_time(pts, blk))]
 
-    traj = np.asarray(fem.solve(contact=jno.solve.contact()))
+    traj = _ev(fem.solve(contact=jno.solve.contact()))
     assert traj.shape == (NT, n)
     assert _first_departure(traj, n, blk, ts) == pytest.approx(expected, abs=1e-9)
 
-    frozen = fem.solve()
-    frozen = np.asarray(frozen.eval() if hasattr(frozen, "eval") else frozen)
+    frozen = _ev(fem.solve())
     assert np.isnan(_first_departure(frozen, n, blk, ts))
 
 
 def test_unsupported_slots_are_refused_by_name():
     fem = _landing_block()
-    with pytest.raises(NotImplementedError, match="linear"):
-        fem.solve(contact=jno.solve.contact(), linear=jno.solve.cg())
+    with pytest.raises(NotImplementedError, match="solve_fn"):
+        fem.solve(contact=jno.solve.contact(), solve_fn=lambda *a: None)
     with pytest.raises(ValueError, match="relax"):
         fem.solve(contact=jno.solve.contact(relax=1.5))
+
+
+def _mean_block_uy(fem, traj):
+    pts = np.asarray(fem.points)[:, :2]
+    n, blk = 2 * pts.shape[0], pts[:, 1] > YB - 1e-6
+    return float(traj[-1, :n][1::2][blk].mean())
+
+
+def test_the_start_of_step_contact_force_is_the_gap_of_that_state():
+    """The trapezoidal step also evaluates R(y_n). With the pairing's weights frozen at the END state, the gap
+    at y_n was the linearisation about it, a first-order-in-dt error in the impulse. Measured, mean block u_y
+    at T: frozen weights -0.094618 / -0.095617 / -0.096293 / -0.096535 at 25 / 50 / 100 / 200 steps, creeping
+    to the -0.09657 the consistent gap (closest point re-derived from the state) gives at every step count."""
+    coarse, fine = _landing_block(nt=26), _landing_block(nt=101)
+    a = _mean_block_uy(coarse, _ev(coarse.solve(contact=jno.solve.contact())))
+    b = _mean_block_uy(fine, _ev(fine.solve(contact=jno.solve.contact())))
+    assert abs(a - b) < 2e-4, f"u_y at T moved by {abs(a - b):.2e} between 25 and 100 steps (frozen weights: 1.7e-3)"
+
+
+def test_the_contact_march_differentiates_through_the_search():
+    """A gradient through the whole re-pairing march: the rounds run on stop-gradient copies, the step is
+    re-solved at the converged pairing from the differentiable start. Oracle: a central difference of the
+    full march, re-pairing included (the pairing does not change within +-h). With the weights frozen the
+    gradient missed the sliding term and was 33 % off (measured)."""
+    import jax
+    import jax.numpy as jnp
+
+    kp = jno.np.parameter((1,), name="kp")
+    fem = _landing_block(penalty=kp)
+    node = fem.solve(contact=jno.solve.contact(), nonlinear=jno.solve.newton(rtol=1e-12, atol=1e-12))
+
+    def loss(k):
+        return jnp.sum(node.fn(jnp.reshape(k, (1,)))[-1] ** 2)
+
+    g = float(jax.grad(loss)(1.0e3))
+    h = 1.0
+    fd = float((loss(1.0e3 + h) - loss(1.0e3 - h)) / (2 * h))
+    assert abs(fd) > 1e-6 and abs(g - fd) <= 2e-4 * abs(fd), f"AD {g:.6e} vs FD {fd:.6e}"
+    # and under jit it is the same march
+    np.testing.assert_allclose(float(jax.jit(loss)(1.0e3)), float(loss(1.0e3)), rtol=1e-12)
+
+
+def test_the_per_step_solve_slots_compose():
+    """`linear=` / `precond=` configure the march's Newton; `x0=` + `span=` restart it mid-way, the search
+    re-run from that state, and land on the same trajectory. `newton()` (direct=None) runs matrix-free in a
+    contact march, traced; `precond=` needs an assembled tangent, so it goes with `direct=True`."""
+    fem = _landing_block()
+    ref = _ev(fem.solve(contact=jno.solve.contact()))
+    gm = _ev(fem.solve(contact=jno.solve.contact(), linear=jno.solve.gmres()))  # the matrix-free Newton's inner solve
+    tol = 1e-5 * np.abs(ref).max()  # another inner solver stops at another iterate
+    np.testing.assert_allclose(gm, ref, atol=tol)
+    # an assembled tangent (eager march: its pattern needs the pairing's node ids) solved iteratively takes a
+    # preconditioner; `reuse=True` keeps it assembled
+    nl = jno.solve.newton(reuse=True)
+    pc = _ev(fem.solve(contact=jno.solve.contact(), nonlinear=nl, linear=jno.solve.gmres(), precond=jno.precond.jacobi()))
+    np.testing.assert_allclose(pc, ref, atol=tol)
+    ts = np.linspace(0.0, T, NT)
+    k = 15  # before the landing at 0.385, so the restart re-pairs from a state in flight
+    tail = _ev(fem.solve(contact=jno.solve.contact(), x0=ref[k], span=(ts[k], T)))
+    np.testing.assert_allclose(tail, ref[k:], atol=1e-6 * np.abs(ref).max())
+
+
+@pytest.mark.parametrize("scheme", ["sdirk", "bdf2", "adaptive"])
+def test_other_implicit_schemes_re_pair_inside_their_solves(scheme):
+    """Any scheme that steps through the block re-pairs inside each implicit solve it takes (SDIRK: each
+    stage; BDF2: each step from its shifted state; the adaptive controller: each attempt). Driven at a
+    constant rate, the free block's motion is linear in t, which all three reproduce exactly, so the fixed
+    grid ones land at the first step after the discrete landing time, like the theta march."""
+    time = {
+        "sdirk": jno.solve.sdirk(2),
+        "bdf2": jno.solve.bdf2(),
+        "adaptive": jno.solve.theta(1.0).adaptive(rtol=1e-3, atol=1e-5),
+    }[scheme]
+    fem = _landing_block(first_order=True)
+    pts = np.asarray(fem.points)[:, :2]
+    n, blk, ts = 2 * pts.shape[0], pts[:, 1] > YB - 1e-6, np.linspace(0.0, T, NT)
+    expected = ts[np.searchsorted(ts, _discrete_landing_time(pts, blk))]
+    traj = _ev(fem.solve(contact=jno.solve.contact(), time=time))
+    landed = _first_departure(traj, n, blk, ts)
+    if scheme == "adaptive":  # its steps are its own; the frames are interpolated onto the grid
+        assert expected - 0.05 <= landed <= expected + 1e-9, f"landed at {landed}, expected about {expected}"
+    else:
+        assert landed == pytest.approx(expected, abs=1e-9)
+
+
+def test_a_scheme_that_does_not_step_through_the_block_is_refused_by_name():
+    fem = _landing_block(first_order=True)
+    with pytest.raises(NotImplementedError, match="explicit"):
+        fem.solve(contact=jno.solve.contact(), time=jno.solve.erk())

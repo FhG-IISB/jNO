@@ -689,14 +689,23 @@ u = fem.solve(contact=jno.solve.contact())     # the march is triggered by the f
     then follow the normal.
 
 !!! warning "Scope — `contact=`"
-    A contact march is a **host loop, not a `lax.scan`**, so it gives up the load path's reverse-mode
-    differentiability — the scanned march keeps that, at a frozen pairing. `tau=jno.solve.adaptive(...)`
-    and `tau=jno.solve.arclength(...)` are refused by name: both replay or root-find under a scan, where
-    a host-side search cannot run. Each round is its own solve, so there is no gradient through the
-    round loop either, and the search itself is host-side and not differentiable in the mesh coordinates.
-    A **time march** (`u.t` or `u.tt`) re-pairs at every time step, by the same two tests per step: a host loop,
-    not differentiable, one compiled step reused while the pairing keeps its pattern, the matrix-free
-    Newton per step unless `nonlinear=` is given. The frozen pairing can miss a landing entirely: a
+    A contact **load path** is a **host loop, not a `lax.scan`**, so it gives up the load path's
+    reverse-mode differentiability — the scanned march keeps that, at a frozen pairing.
+    `tau=jno.solve.adaptive(...)` and `tau=jno.solve.arclength(...)` are refused by name: both replay or
+    root-find under a scan, where a host-side search cannot run. A steady solve runs each round as its own
+    solve, so there is no gradient through its round loop, and the search itself is host-side and not
+    differentiable in the mesh coordinates.
+
+    A **time march** (`u.t` or `u.tt`) re-pairs inside every implicit solve and stays **traced**: the
+    rounds are a `lax.while_loop` with the search as a host callback, so the march runs under `jit` and
+    differentiates in the form's parameters (`jax.grad` of a loss on the trajectory matches a central
+    difference of the full re-pairing march). The gradient is exact while each point keeps its main facet,
+    because the gap re-derives the closest point on that facet from the state; a point crossing to another
+    facet is a kink. The traced march needs the matrix-free Newton, the default (`jno.solve.newton()` runs
+    matrix-free here); `newton(direct=True)`, `reuse=True` or `ptc` assemble the tangent from the pairing's
+    node ids and march eagerly, theta only, refused with trainable parameters. `linear=`, `precond=`, `x0=`
+    and `span=` compose, and `time=` takes `theta`, `sdirk`, `bdf2` and `adaptive(...)` over them;
+    `bdf`, `rosenbrock`, `exponential` and `erk` are refused by name. The frozen pairing can miss a landing entirely: a
     block sliding onto a disk's flank (`tests/test_fem_contact_time_march.py`) falls through it
     unpaired, and re-paired it decelerates at the first step after the mesh-exact landing time, at every
     step size tried; a first-order (`u.t`) block driven onto the disk lands at the same step.
@@ -759,9 +768,8 @@ the trapezoidal rule. Pinned in `tests/test_fem_nitsche_contact.py`.
 
 !!! warning "Scope — Nitsche contact"
     Frictionless, small strain, rigid flat (or any obstacle whose signed distance can be written as a
-    formula of `x + u`). A deformable pair needs `u.gap` with the normal stress of **both** bodies, and a
-    per-step search on a time march, neither of which is wired yet. `jno.np.dot` cannot read the rank of
-    `symgrad(u)`, so write `n·σ·n` with `einsum` as above.
+    formula of `x + u`). A deformable pair needs `u.gap` with the normal stress of **both** bodies, which
+    is not wired yet.
 
 ### Impact: no inertia on the contact face — `inertia.redistribute(tag)`
 

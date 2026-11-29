@@ -4059,19 +4059,33 @@ class FEM:
                     "fem.solve(contact=...) on a complex time-dependent form is not implemented: the search "
                     "projects a real displacement."
                 )
-            _other = [k for k, v in (("linear", linear), ("precond", precond), ("x0", x0), ("span", span),
-                                      ("solve_fn", solve_fn)) if v is not None]  # fmt: skip
-            from .utils.solver.timeschemes import _ThetaScheme
 
-            if time is not None and not isinstance(time, _ThetaScheme):
-                _other.append(f"time={time!r}")
-            if _other or kwargs:
+            if solve_fn is not None:
                 raise NotImplementedError(
-                    f"fem.solve(contact=...) on a time march takes `nonlinear=` and `time=jno.solve.theta(...)`; "
-                    f"{', '.join(_other + list(kwargs))} is not wired into its per-step loop yet. Drop it, or "
-                    "march without `contact=` (the frozen pairing of `u.gap`, valid while the surfaces move far "
-                    "less than an element size against each other)."
+                    "fem.solve(contact=..., solve_fn=...): a bring-your-own integrator owns the whole march, and the "
+                    "contact search has to run between its steps. Configure the per-step solve with `nonlinear=` / "
+                    "`linear=` / `precond=` instead."
                 )
+            from .utils.solver import timeschemes as _ts
+
+            # The contact march re-pairs inside every implicit solve the scheme asks the block for
+            # (`transient_contact_stepper`), so it takes any scheme that advances through `block.step`.
+            _base = getattr(time, "base", time)
+            _off = {
+                _ts._BDFScheme: "the variable-order BDF solves its steps with its own Newton, not the block's step",
+                _ts._RosenbrockScheme: "a Rosenbrock step linearises the residual itself, with no solve to re-pair in",
+                _ts._ExponentialScheme: "an exponential integrator is for a LINEAR block, and contact is nonlinear",
+                _ts._ERKScheme: "an explicit Runge-Kutta step evaluates the residual, with no implicit solve to re-pair in",
+            }
+            for _cls, _why in _off.items():
+                if isinstance(_base, _cls):
+                    raise NotImplementedError(
+                        f"fem.solve(contact=..., time={time!r}): {_why}. The contact march takes the schemes that "
+                        "step through the block: jno.solve.theta, sdirk, bdf2 and adaptive(...) over them."
+                    )
+            _unknown = sorted(set(kwargs) - {"save_ts", "values"})
+            if _unknown:
+                raise TypeError(f"fem.solve(contact=...) on a time march: unexpected argument(s) {_unknown}.")
             if not (getattr(self._op, "is_nonlinear", None) and self._op.is_nonlinear()):
                 raise NotImplementedError(
                     "fem.solve(contact=...) on this time march: its block was assembled as LINEAR, so the "
@@ -4079,18 +4093,53 @@ class FEM:
                     "the form (e.g. `max(0, -k * g) * inner(n, v)` on the secondary surface)."
                 )
             from .solve import newton as _newton
-            from .utils.solver.contact_search import run_transient_contact_march
+            from .utils.logger import get_logger
+            from .utils.solver.backend_blocks import _block_time_grid, window_block
+            from .utils.solver.contact_search import transient_contact_stepper
             from .utils.solver.solver_api import compose_transient_step_solvers
 
-            # Default: the MATRIX-FREE Newton. It needs no tangent pattern, so the whole pairing is a traced
-            # argument and one compiled step serves the march; an assembled tangent is compiled again for
-            # every new pairing pattern (`run_transient_contact_march`). `nonlinear=` overrides it.
-            _nl = compose_transient_step_solvers(
-                nonlinear if nonlinear is not None else _newton(direct=False), None, None, self, self._op, None
-            )[1]
-            return run_transient_contact_march(
-                self, contact, nonlinear_solve=_nl, theta=None if time is None else time.theta
+            # Default: the MATRIX-FREE Newton. It needs no tangent pattern, so the pairing rides in as traced
+            # values and the march is one traced program, under jit and grad (`transient_contact_stepper`); an
+            # assembled tangent builds its pattern from the pairing's node ids and marches eagerly instead.
+            # `linear=` / `precond=` configure that Newton's inner solve, as on any nonlinear march.
+            _spec = nonlinear if nonlinear is not None else _newton(direct=False)
+            _cfg = dict(getattr(_spec, "config", {}) or {})
+            if (
+                getattr(_spec, "name", None) == "newton"
+                and _cfg.get("direct", False) is None
+                and not (_cfg.get("reuse") or _cfg.get("ptc"))
+            ):
+                # `newton()`'s default assembles the tangent, whose pattern is built from the pairing's node ids:
+                # that would march eagerly, outside jit and grad. Same root, matrix-free: traced and differentiable.
+                get_logger().info(
+                    "fem.solve(contact=...) time march: jno.solve.newton() runs matrix-free (direct=False), so the "
+                    "march stays traced; pass direct=True for the assembled sparse-direct Newton (eager)."
+                )
+                _spec = _newton(**{**_cfg, "direct": False})
+            _lin, _nl = compose_transient_step_solvers(_spec, linear, precond, self, self._op, time)
+            _march = transient_contact_stepper(
+                self, contact, nonlinear_solve=_nl, linear_solve=_lin, theta=getattr(time, "theta", None), time=time
             )
+            if x0 is not None or span is not None:  # march a window from a given state (checked here, once)
+                _window_grid = _block_time_grid(window_block(self._op, span, x0, who="fem.solve"))
+                if kwargs.get("save_ts") is None:
+                    kwargs = {**kwargs, "save_ts": _window_grid}
+
+            def _contact_stepper(block, args, save_ts):
+                return _march(window_block(block, span, x0, who="fem.solve"), args, save_ts)
+
+            _eager = getattr(_march, "eager", None)
+            if _eager is None:
+                return self._op.solve(_contact_stepper, **kwargs)
+            if self._op.runtime_parameter_exprs and not kwargs.get("values"):
+                raise NotImplementedError(
+                    f"fem.solve(contact=...) on this time march runs as a host loop ({_eager}), so it cannot be a "
+                    "deferred node that jno.core evaluates with trainable parameters. Use the default matrix-free "
+                    "Newton (drop `nonlinear=`, or `jno.solve.newton(direct=False)`), which marches traced and "
+                    "differentiates; or pass the parameter values to fem.solve(...)."
+                )
+            out = self._op.solve(_contact_stepper, **kwargs)
+            return out if kwargs.get("values") else out.fn()  # evaluated now, eagerly
         if contact is not None and not _marches:
             # The contact search owns the sequence of solves the way continuation does: each round is an
             # ordinary solve with the current pairing threaded on ``args``, and the loop re-runs the
@@ -11323,6 +11372,7 @@ def _assemble_second_order_time(
             # the spatial operator's host-side search, for `fem.solve(contact=...)`: it re-pairs per time step
             # from the DISPLACEMENT, the first half of y = [u; v] (`run_transient_contact_march`)
             block.repair_contact, block.contact_pairs = sop.repair_contact, dict(sop.contact_pairs)
+            block.contact_consistent = getattr(sop, "contact_consistent", frozenset())
             block.contact_state_slice = (0, n)
     elif _mf:
         block = _matrix_free_second_order_block(gm["A0"], gc["A0"] if gc else None, gk["A0"], gk["b0"], rows, g, common)

@@ -2841,7 +2841,8 @@ def contact(*, capture: float | None = None, rounds: int = 12, tol: float = 1e-4
       which is why this stays on the ``nonlinear=`` slot that already owns the choice.
     * **The search is host-side and not differentiable in the mesh coordinates.** As with the frozen
       pairing, the gap is differentiable in the DOF *values*; ``d(pairing)/d(x)`` does not exist.
-      Each round is its own solve, so a gradient through the *loop* is not provided either.
+      A steady solve runs each round as its own solve, so a gradient through its *loop* is not
+      provided; a time march differentiates (below).
     * **A load path re-pairs per STEP, and is not differentiable.** On a form that marches (step
       history plus a ``domain(tau=...)`` grid) the march owns the loop and runs the search at every
       load step — because the pairing that is right at the end of the path is not the one that was
@@ -2849,10 +2850,19 @@ def contact(*, capture: float | None = None, rounds: int = 12, tol: float = 1e-4
       the load path's reverse-mode differentiability; the scanned march keeps it, at a frozen pairing.
       ``tau=jno.solve.adaptive(...)`` and ``tau=jno.solve.arclength(...)`` are refused by name: both
       replay or root-find under a scan, where a host-side search cannot run.
-    * **A time march** (``u.t`` or ``u.tt``) **re-pairs at every time step**, by the same two tests per
-      step. It is a host loop too, so not reverse-mode differentiable; each step is compiled once and reused while the
-      pairing keeps its pattern, and the per-step solve is the matrix-free Newton unless ``nonlinear=``
-      says otherwise. A point the search finds nothing for is open (a body still in flight).
+    * **A time march** (``u.t`` or ``u.tt``) **re-pairs inside every implicit solve**, by the same two
+      tests, and stays TRACED: the rounds are a ``lax.while_loop`` with the search as a host callback on
+      fixed-shape tables, so the march runs under ``jit`` and is reverse-mode differentiable in the form's
+      parameters. Each solve ends with one more Newton solve from the differentiable start at the
+      converged pairing, and its implicit gradient is the step's. The gap re-derives the closest point on
+      each paired facet from the state, so the gradient is exact while each point keeps its facet; a point
+      crossing to another facet is a kink, where it is one-sided. That needs the matrix-free Newton (the
+      default, and what ``newton()`` with ``direct=None`` becomes here); ``newton(direct=True)``,
+      ``reuse=True`` or ``ptc`` assemble the tangent from the pairing's node ids and march EAGERLY, theta
+      only, evaluated at once and refused with trainable parameters. ``linear=``, ``precond=``, ``x0=``
+      and ``span=`` compose; ``time=`` takes ``theta``, ``sdirk``, ``bdf2`` and ``adaptive(...)`` over
+      them (each stage or attempt re-pairs), and refuses ``bdf``, ``rosenbrock``, ``exponential`` and
+      ``erk`` by name. A point the search finds nothing for is open (a body still in flight).
     * The pairing is closest-point; there is no smoothing (no NTS-to-mortar blending, no C1 surface),
       so a secondary point crossing a main facet edge moves discontinuously. That is what ``rounds``
       iterates on and what the raise reports when it oscillates.
