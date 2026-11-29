@@ -167,6 +167,18 @@ differences, finite volumes and a PINN, plus one problem each for RCWA and PEEC.
 
     Pulsatile flow through an artery with a saccular aneurysm: the vortex in the sac and the wall shear on the dome.
 
+-   ![](fluids/rayleigh_taylor_3d_card.png)
+
+    **[Rayleigh–Taylor in 3-D](fluids/rayleigh-taylor-3d.md)** · spectral
+
+    Heavy fluid over light: falling columns roll up into mushroom caps; checked against the linear growth rate.
+
+-   ![](fluids/buoyant_plume_3d_card.png)
+
+    **[A buoyant plume in 3-D](fluids/buoyant-plume-3d.md)** · spectral
+
+    A heated disc in still air launches a plume that rises, necks and rolls up into a mushroom head.
+
 </div>
 
 ## Solids and fracture
