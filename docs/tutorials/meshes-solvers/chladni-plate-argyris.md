@@ -100,8 +100,8 @@ $10^{-6}$ keeps a margin of two orders. The free plate's frequencies are the con
 | 0.05 | 4543 | 13.4682 | 19.5961 | 24.2702 | 34.8009 | 61.0932 |
 
 The first three frequencies keep their five digits from 260 unknowns on, and the last digit of $\Omega_6$ is
-settled from the 0.15 mesh. The whole run (four free meshes, one supported, dense eigensolves of up to 4 543
-unknowns) takes about half a minute on one CPU.
+settled from the 0.15 mesh. The runs use four free meshes and one supported, with dense eigensolves of up to 4 543
+unknowns.
 
 ## How the figure is drawn
 

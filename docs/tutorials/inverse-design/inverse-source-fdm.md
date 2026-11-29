@@ -45,7 +45,7 @@ The recovered quantity is a single scalar amplitude, so what the animation shows
 $s_k f$ at iteration $k$ against the true $f$, on one colour scale. From $s = 2.5$ the misfit gradient
 drives $s \to 1$: $|s-1|$ is $0.78$ after one step, $2.2\times10^{-3}$ after ten, $8\times10^{-5}$ after
 fifteen, and then settles at $10^{-12}$, the tolerance of the iterative forward solve. On the mesh used
-here (size $0.025$, 1931 nodes; the run takes about ten seconds) the recovered amplitude is
+here (size $0.025$, 1931 nodes) the recovered amplitude is
 $s = 1.0000$.
 
 At the coarse mesh the page used before (size $0.08$, 232 nodes) the same code gave the same first

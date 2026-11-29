@@ -101,7 +101,7 @@ There is no closed-form field here, but four statements are exact and are assert
 
 ## Result
 
-The $\pm1$ curve is flat at exactly zero through the sub-wavelength region and turns on at $\Lambda=\lambda$: in the 13-period sweep of the script the first period with power in $\pm1$ is $\Lambda=1.05$, the first step above the cutoff, and $R+T$ stays at $1$ across all of them. Beyond the cutoff the $\pm1$ orders carry up to about 0.64 of the incident power (at $\Lambda=1.99$); the narrow resonance near $\Lambda=1.5$, where $R$ rises to 0.87 at $\Lambda=1.49$ and the $\pm1$ orders fall to 0.08, shows as a dip in their curve and a peak in the reflectance. The script itself runs in about a minute; the dense sweep behind the animation (72 solves with fields) takes about eight minutes on four cores.
+The $\pm1$ curve is flat at exactly zero through the sub-wavelength region and turns on at $\Lambda=\lambda$: in the 13-period sweep of the script the first period with power in $\pm1$ is $\Lambda=1.05$, the first step above the cutoff, and $R+T$ stays at $1$ across all of them. Beyond the cutoff the $\pm1$ orders carry up to about 0.64 of the incident power (at $\Lambda=1.99$); the narrow resonance near $\Lambda=1.5$, where $R$ rises to 0.87 at $\Lambda=1.49$ and the $\pm1$ orders fall to 0.08, shows as a dip in their curve and a peak in the reflectance. The dense sweep behind the animation has 72 solves with fields.
 
 ## Going further
 

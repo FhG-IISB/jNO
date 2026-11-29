@@ -17,8 +17,7 @@ Over sixty coupling windows, on a mesh of size 0.02 for both problems, the gas g
 its pressure falls from 3.000 to 2.815, the wall warms to 1.172 at the bore (nondimensional) and the bore moves out
 by $2.76\times10^{-2}$. The heat the wall
 takes in is the heat the gas gave out, to the printed precision (drift 0.00 %). The temperature and flux conditions
-are a Dirichlet-Neumann pair, iterated six to seven times per window; the pressure is a load. It runs in under five
-minutes on a CPU. With ten windows the same run gives 0.0938, 2.809, 1.178 and $2.77\times10^{-2}$: the figures need
+are a Dirichlet-Neumann pair, iterated six to seven times per window; the pressure is a load. With ten windows the same run gives 0.0938, 2.809, 1.178 and $2.77\times10^{-2}$: the figures need
 the smaller windows to look smooth, the numbers do not.
 
 ## The script

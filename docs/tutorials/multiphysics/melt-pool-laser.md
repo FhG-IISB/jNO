@@ -136,7 +136,7 @@ from an earlier gmsh; the graded row is this script's run.)
 
 ## What it produces
 
-4,280 nodes / **12,840 DOFs**, 2000 steps of 10 µs over 20 ms — about **11 minutes** on a CPU.
+4,280 nodes / **12,840 DOFs**, 2000 steps of 10 µs over 20 ms.
 
 | | |
 |---|---|
@@ -197,7 +197,7 @@ keeps no residual stress once the temperature is uniform again. Residual stress 
       viscosity used to work around it was unnecessary.
     * **The Carman–Kozeny constant sets the conditioning.** $C = 10^{7}$ puts $10^{10}$ in the solid
       against a viscous scale of ~$4\times10^{2}$, and the transient march will not step through the
-      melt onset. At $C = 10^{5}$–$10^{6}$ it marches in about a minute.
+      melt onset. At $C = 10^{5}$–$10^{6}$ it marches.
     * **The coupled transient is still not trustworthy.** With the Marangoni traction on, the march
       either fails to finish or converges to a thermally wrong state — 907 K where conduction alone
       gives 2490 K at the same instant, with velocities of order $10^{-5}$ m/s that cannot explain the

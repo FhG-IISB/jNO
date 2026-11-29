@@ -28,19 +28,19 @@ Every run builds a fresh network from the same key, so the initial weights are i
 
 ## Result
 
-| optimizer | relative $L^2$ error | time for 4000 steps |
-|---|---|---|
-| Adam | $1.0\times10^{-1}$ | 191 s |
-| SOAP | $8.2\times10^{-2}$ | 227 s |
-| SS-ESOAP | $3.9\times10^{-2}$ | 141 s |
-| Adam, then SSBroyden | $3.6\times10^{-2}$ | 113 s |
+| optimizer | relative $L^2$ error |
+|---|---|
+| Adam | $1.0\times10^{-1}$ |
+| SOAP | $8.2\times10^{-2}$ |
+| SS-ESOAP | $3.9\times10^{-2}$ |
+| Adam, then SSBroyden | $3.6\times10^{-2}$ |
 
-Times are from one run on a shared CPU, so read them as rough (the queue was busy); the whole study took about 18 minutes. The two optimizers that use curvature information, SS-ESOAP and the Adam-to-SSBroyden hand-over, reach less than half of Adam's error, and the script asserts that. SOAP, the preconditioned Adam, helps only a little here with this learning-rate schedule.
+The two optimizers that use curvature information, SS-ESOAP and the Adam-to-SSBroyden hand-over, reach less than half of Adam's error, and the script asserts that. SOAP, the preconditioned Adam, helps only a little here with this learning-rate schedule.
 
 ## What to notice
 
 - Adam's field is the smooth bump with the layer in place but the ripple missing: it fits the large scale first and has not reached the fast one at this budget.
-- A short Adam phase followed by a quasi-Newton one is the cheapest route to the lower error: SSBroyden takes over where Adam's progress flattens.
+- A short Adam phase followed by a quasi-Newton one is the route to the lower error: SSBroyden takes over where Adam's progress flattens.
 - The ranking belongs to this problem and budget; a smooth problem would not separate them this clearly. Change `STEPS`, `WARM` or the layer width to see where the ordering changes.
 - Other entries of `jno.optimizers` (`nncg`, `lm`, `engd`, `score`) plug into the same loop through `net.optimizer(...)`; see [the optimizer guide](../../ml/optimizer-lr.md).
 

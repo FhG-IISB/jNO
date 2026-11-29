@@ -60,8 +60,7 @@ for _ in range(150):  # 1500 Adam steps, with a snapshot every 10 for the animat
 ## Result
 
 On a mesh of size $0.0125$ (15,001 nodes) the hidden field is recovered to relative $L^2$ error
-$4.7\times10^{-2}$, with values from 0.90 to 2.50 against the true 1 to 2.5; the run takes about 45 minutes on the
-GPU. The letters are legible after about 200 steps; the rest of the run sharpens the strokes and
+$4.7\times10^{-2}$, with values from 0.90 to 2.50 against the true 1 to 2.5. The letters are legible after about 200 steps; the rest of the run sharpens the strokes and
 opens the hole of the O. The faint lines in the background are the prior and the data balancing where
 the measurements say least, near the corners.
 

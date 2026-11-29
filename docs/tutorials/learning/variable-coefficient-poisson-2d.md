@@ -43,7 +43,7 @@ Training runs in 100 chunks of epochs with a snapshot of the network on the fine
 
 ## Result
 
-After 10 000 epochs (about 11 minutes on a CPU) the network reproduces the manufactured solution to rel-$L^2 = 4.7\times10^{-3}$ everywhere and $4.1\times10^{-3}$ within $0.1$ of the diagonal where $\kappa$ jumps. This is a case where the harder setup did **not** break the method: with a smooth conductivity and a single scale (the earlier version of this page) the error was $10^{-3}$; here, with a 5x jump, a second scale and a ridge, it is less than five times larger and uniform across the jump. The strong form with a steep but smooth coefficient is within reach of a 4 x 64 network; a true discontinuity was not tried here.
+After 10 000 epochs the network reproduces the manufactured solution to rel-$L^2 = 4.7\times10^{-3}$ everywhere and $4.1\times10^{-3}$ within $0.1$ of the diagonal where $\kappa$ jumps. This is a case where the harder setup did **not** break the method: with a smooth conductivity and a single scale (the earlier version of this page) the error was $10^{-3}$; here, with a 5x jump, a second scale and a ridge, it is less than five times larger and uniform across the jump. The strong form with a steep but smooth coefficient is within reach of a 4 x 64 network; a true discontinuity was not tried here.
 
 ## What to notice
 

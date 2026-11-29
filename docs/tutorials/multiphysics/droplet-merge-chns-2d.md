@@ -92,7 +92,7 @@ resolution to where a feature *is going*; it cannot recover what a coarse first 
 
 ## What it produces
 
-17,747 DOFs on 1,627 vertices at the start, 150 steps of 0.008, twelve remeshes (every twelfth step) — **5 min** on a CPU.
+17,747 DOFs on 1,627 vertices at the start, 150 steps of 0.008, twelve remeshes (every twelfth step).
 
 | | start | end |
 |---|---|---|

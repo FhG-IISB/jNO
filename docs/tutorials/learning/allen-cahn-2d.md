@@ -46,7 +46,7 @@ The check runs on a finer grid than the collocation points and in space-time, an
 
 ## Result
 
-After 12 000 epochs (about 11 minutes on a CPU) the network matches the exact front to a relative $L^2$ error of $1.1\times10^{-2}$ over the whole space-time grid, and $2.6\times10^{-2}$ within $0.06$ of the front, where the error concentrates, and an assertion of $0.3$ guards it.
+After 12 000 epochs the network matches the exact front to a relative $L^2$ error of $1.1\times10^{-2}$ over the whole space-time grid, and $2.6\times10^{-2}$ within $0.06$ of the front, where the error concentrates, and an assertion of $0.3$ guards it.
 
 ## What to notice
 

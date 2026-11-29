@@ -130,7 +130,7 @@ was not real.
 
 ## Result
 
-16,668 elements, 17,090 dofs (mesh size $0.5$), 400 iterations, about 4 minutes on a CPU:
+16,668 elements, 17,090 dofs (mesh size $0.5$), 400 iterations:
 
 | quantity | value |
 |---|---|

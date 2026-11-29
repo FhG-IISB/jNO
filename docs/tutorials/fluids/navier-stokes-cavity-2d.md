@@ -55,13 +55,13 @@ traj = np.asarray(fem.solve(linear=jno.solve.lu()).eval())   # (time levels, dof
 
 The momentum and continuity rows form a saddle system with no pressure diagonal, so `lu()` is the right
 linear solver here (without it jNO warns that the default Jacobi-BiCGStab can return a pressure with no
-correct digits); it also makes the run much faster.
+correct digits).
 
 ## Result
 
 From rest, a primary vortex spins up; at Re=200 its centre sits **off-centre** (a convective effect —
 Stokes flow would be symmetric) and secondary **corner eddies** appear at the bottom — the textbook cavity
-structure. On a mesh of size 0.025 (17,053 DOFs) with 80 steps of 0.1 the run takes about two minutes; the
+structure. On a mesh of size 0.025 (17,053 DOFs) with 80 steps of 0.1 the
 last step changes the state by $2.7\times10^{-3}$ (relative) and the centre-line $u_x$ is $+0.249$ in the top
 third and $-0.070$ in the bottom third. On the coarse mesh this tutorial used to run (size 0.045, 32 steps of
 0.25, 5,894 DOFs) the same script gives $6.9\times10^{-3}$, $+0.261$ and $-0.064$.

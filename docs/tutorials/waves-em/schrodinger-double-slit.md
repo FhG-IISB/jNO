@@ -77,7 +77,7 @@ $2\times10^{-3}$ was unstable and blew up.
 ## Checks
 
 The reference is a conservation law and a geometric formula. The solve takes 768 x 512 Fourier modes per field
-(786 432 nodes each), 4 400 steps of $10^{-3}$ to $t=4.4$ and 111 saved instants: 5.3 minutes on four CPU cores.
+(786 432 nodes each), 4 400 steps of $10^{-3}$ to $t=4.4$ and 111 saved instants.
 
 ```python
 # Checks. The box is Fourier on a uniform grid: the norm is a plain sum.

@@ -39,7 +39,7 @@ convergence statement: there is no quietly-unconverged rung.
 
 ## Measured
 
-64×64 structured mesh, 12,675 DOFs, 87 rungs in 130 s on the CPU. The primary vortex strengthens
+64×64 structured mesh, 12,675 DOFs, 87 rungs. The primary vortex strengthens
 monotonically with Re — the classic cavity signature, and its centre migrates toward the middle as the
 corner eddies grow:
 

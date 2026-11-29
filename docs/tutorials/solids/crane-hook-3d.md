@@ -94,7 +94,7 @@ winkler = lambda phi: load * np.cos(phi) / A * (1 + R * (rn - (R - a)) / ((R - r
 ## Result
 
 The mesh has 15 412 vertices and 73 714 tetrahedra ($h=4.5$ mm, 6.7 elements across the bar radius) and
-332 304 degrees of freedom; the solve takes about 8 minutes on the CPU (14 GB).
+332 304 degrees of freedom; the solve needs 14 GB.
 
 ```
 load F=29116 N; Winkler-Bach inner fibre at phi=0: 187.2 MPa

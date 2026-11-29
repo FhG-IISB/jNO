@@ -98,7 +98,7 @@ The optimizer is an `optax.chain` that prepends `optax.clip_by_global_norm(1.0)`
 
 ## Result
 
-The network's stationary density matches the analytic Ornstein-Uhlenbeck Gaussian $p^\infty=e^{-(x^2+y^2)}/\pi$ to rel-$L^2 = 2.3\times10^{-2}$ on the mesh nodes after 15 000 Adam steps (about 3 min on a CPU), with a peak of $0.313$ against the exact $1/\pi\approx0.318$. The animation retrains the same network from the same seed in chunks (the noise draws differ, so it agrees to the noise level: $2.3\times10^{-2}$ on the fine mesh) and shows 60 of 86 snapshots. The density is far from the Gaussian for the first thousand epochs (rel-$L^2$ 0.57 at epoch 1000) and the peak forms between epochs 1000 and 5000.
+The network's stationary density matches the analytic Ornstein-Uhlenbeck Gaussian $p^\infty=e^{-(x^2+y^2)}/\pi$ to rel-$L^2 = 2.3\times10^{-2}$ on the mesh nodes after 15 000 Adam steps, with a peak of $0.313$ against the exact $1/\pi\approx0.318$. The animation retrains the same network from the same seed in chunks (the noise draws differ, so it agrees to the noise level: $2.3\times10^{-2}$ on the fine mesh) and shows 60 of 86 snapshots. The density is far from the Gaussian for the first thousand epochs (rel-$L^2$ 0.57 at epoch 1000) and the peak forms between epochs 1000 and 5000.
 
 ## What to notice
 

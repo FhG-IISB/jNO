@@ -17,7 +17,7 @@ The streamlines trace the heat flux $-\nabla u$, derived from the computed nodal
 
 ## Result
 
-On a mesh of size $0.025$ (1931 nodes, a few seconds on a CPU) the recovered field matches $u^\* = y^2$ to
+On a mesh of size $0.025$ (1931 nodes) the recovered field matches $u^\* = y^2$ to
 rel-$L^2 \approx 1.5\times10^{-4}$; the coarser size $0.05$ (514 nodes) gives $4.5\times10^{-4}$.
 Because the interior field is a quadratic (so the interior FD residual is essentially exact), the
 error lives almost entirely at the boundaries: the one-sided Neumann/Robin edge stencils and the

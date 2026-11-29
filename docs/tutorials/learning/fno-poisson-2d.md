@@ -60,7 +60,7 @@ The loss is a pure supervised MSE between the network's prediction `net(f)` and 
 
 ## Result
 
-On eight held-out forcings drawn from an unseen RNG seed, the trained FNO reproduces the ground-truth Poisson solutions to a mean rel-$L^2 = 0.0995$ (per sample `0.043 0.093 0.193 0.097 0.061 0.091 0.180 0.039`). The six panels above are three of them: the operator's own output on data it never trained on, and the exact solution beside it. Training on 256 samples on the $64 \times 64$ grid takes under three minutes on the CPU.
+On eight held-out forcings drawn from an unseen RNG seed, the trained FNO reproduces the ground-truth Poisson solutions to a mean rel-$L^2 = 0.0995$ (per sample `0.043 0.093 0.193 0.097 0.061 0.091 0.180 0.039`). The six panels above are three of them: the operator's own output on data it never trained on, and the exact solution beside it. Training uses 256 samples on the $64 \times 64$ grid.
 
 ## What to notice
 

@@ -58,7 +58,7 @@ the nodes, where P1 is more accurate than in between). The spectral method conve
 same number of unknowns it is ten orders of magnitude more accurate, because the solution is smooth and the
 square is a single spectral element. That advantage needs smoothness and a simple domain; on a mesh with holes,
 corners or a discontinuous coefficient the mesh methods are the ones that apply. The script asserts the second
-order of the mesh methods and the round-off-scale spectral error; the whole run takes a few seconds on a CPU.
+order of the mesh methods and the round-off-scale spectral error.
 
 ## What to notice
 

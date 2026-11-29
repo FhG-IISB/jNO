@@ -53,7 +53,7 @@ crux.solve(5000)
 
 ## Result
 
-The hard-BC ansatz reproduces the exact line to rel-$L^2 \approx 2.4\times10^{-6}$ after 5000 epochs, in about a second on a CPU. Because the exact solution lives in the trial space, the residual error here is training-limited rather than discretization-limited. The animation retrains the same network from the same seed and evaluates it on a fine grid (mesh size $0.005$) at 83 epochs spaced logarithmically (the untrained network, then up to epoch 5000).
+The hard-BC ansatz reproduces the exact line to rel-$L^2 \approx 2.4\times10^{-6}$ after 5000 epochs. Because the exact solution lives in the trial space, the residual error here is training-limited rather than discretization-limited. The animation retrains the same network from the same seed and evaluates it on a fine grid (mesh size $0.005$) at 83 epochs spaced logarithmically (the untrained network, then up to epoch 5000).
 
 ## What to notice
 

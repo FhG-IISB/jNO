@@ -12,7 +12,7 @@ instead of 2×2. Nothing about SUPG/PSPG is dimension-specific.
 
 ![Speed in the 3-D lid-driven cavity at Re = 100 on two planes through the unit cube, in viridis from dark purple at rest to yellow under the lid, with white in-plane streamlines: on the plane y = 1/2 (left) one large clockwise vortex under the moving lid, on the plane z = 3/4 (right) the flow turning around in the horizontal plane.](cavity_3d_equal_order.png)
 
-The figure is the stabilised P1/P1 solution on a finer $20^3$ cube than the head-to-head below (37,044 DOFs, solved in 213 s on the CPU). It draws the nodal speed $|\mathbf u|$ on two planes of the cube, as the linear field it is; the streamlines follow the in-plane velocity components, interpolated bilinearly between nodes (a derived quantity). The lid moves in $+x$, tapered to zero on its edges.
+The figure is the stabilised P1/P1 solution on a finer $20^3$ cube than the head-to-head below (37,044 DOFs). It draws the nodal speed $|\mathbf u|$ on two planes of the cube, as the linear field it is; the streamlines follow the in-plane velocity components, interpolated bilinearly between nodes (a derived quantity). The lid moves in $+x$, tapered to zero on its edges.
 
 ## The resource wall is the point
 
@@ -34,12 +34,10 @@ difference between a 6³ and a 10³ cube.
 The finest cube where both fit. Structured tets, so the vertical centreline x = y = 0.5 carries nodes
 of *both* velocity spaces and the comparison needs no interpolation of the thing being compared.
 
-| | DOFs | solve |
-|---|---|---|
-| stabilised P1/P1 | 1,372 | 5.8 s |
-| Taylor–Hood P2/P1 | 6,934 | 10.2 s |
-
-(CPU, direct solve, the whole Reynolds continuation.)
+| | DOFs |
+|---|---|
+| stabilised P1/P1 | 1,372 |
+| Taylor–Hood P2/P1 | 6,934 |
 
 Centreline `u_x`: **max deviation 0.036, i.e. 3.3 %** of the profile range, at a fifth of the DOFs.
 

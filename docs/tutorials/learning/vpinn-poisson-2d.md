@@ -44,7 +44,7 @@ interior only and the network converges.
 
 ## Result
 
-The trained network matches the analytic $x(1-x)y(1-y)$ to rel-$L^2 = 8.3\times10^{-4}$ on a test mesh of size $0.04$ after 2500 Adam steps (about 25 s on a CPU). The loss reaches $5\times10^{-8}$ by epoch 2000; the last steps of Adam at learning rate $10^{-2}$ still jump (the loss is $4\times10^{-7}$ at the end), which moves the final error between runs at the level of a few $10^{-4}$.
+The trained network matches the analytic $x(1-x)y(1-y)$ to rel-$L^2 = 8.3\times10^{-4}$ on a test mesh of size $0.04$ after 2500 Adam steps. The loss reaches $5\times10^{-8}$ by epoch 2000; the last steps of Adam at learning rate $10^{-2}$ still jump (the loss is $4\times10^{-7}$ at the end), which moves the final error between runs at the level of a few $10^{-4}$.
 
 ## What to notice
 

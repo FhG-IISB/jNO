@@ -84,12 +84,12 @@ The direct solver is chosen because the default Jacobi-preconditioned BiCGStab d
 
 ![The three held-out coefficients after training: the DeepONet's output (top) and the finite-element reference (bottom), same colour scale.](deeponet_poisson_2d.png)
 
-The trained operator's own output reproduces the finite-element reference to rel-$L^2 = 0.0144$, $0.0079$ and $0.0073$ at $k = 0.7$, $1.234$ and $1.4$ (the error is largest at the small-$k$ end, where the solution is largest). The DeepONet has learned the entire `k → u(·)` map from the PDE residual alone — no ground-truth solution was ever supplied. Training takes about a minute on a GPU; the figure run also repeats it in chunks of 20 epochs for the animation and ends at the same errors.
+The trained operator's own output reproduces the finite-element reference to rel-$L^2 = 0.0144$, $0.0079$ and $0.0073$ at $k = 0.7$, $1.234$ and $1.4$ (the error is largest at the small-$k$ end, where the solution is largest). The DeepONet has learned the entire `k → u(·)` map from the PDE residual alone — no ground-truth solution was ever supplied. The figure run also repeats the training in chunks of 20 epochs for the animation and ends at the same errors.
 
 ## What to notice
 
 - **One network, one training run, 50 PDE solutions.** After convergence, `crux.eval` on a domain carrying any `k` returns the solution field without any retraining.
-- **Branch/trunk factorisation** is the operator-learning interpretation of "separation of variables in parameter space". It's cheap to scale (the trunk is the same for all samples), which makes DeepONet much faster than training one PINN per `k`.
+- **Branch/trunk factorisation** is the operator-learning interpretation of "separation of variables in parameter space". The trunk is the same for all samples, so one DeepONet covers every `k` instead of one PINN per `k`.
 - **Pure PDE-residual training.** No solution data is supplied — the network learns from physics alone. Compare with the [FNO](fno-poisson-2d.md) tutorials, which use a precomputed `(f, u)` dataset.
 
 ## Full script

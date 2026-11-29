@@ -140,7 +140,7 @@ drift = abs(E / E[0] - 1).max()
 ```
 
 Over 1 200 steps of the fourth-order scheme the energy drifts by $1.2\times10^{-8}$ (relative) and the assert allows
-$10^{-6}$. The run takes about a minute on a GPU for the three checks and the layered march together (68 921 unknowns in the layered march).
+$10^{-6}$. The layered march has 68 921 unknowns.
 
 ## What to notice
 

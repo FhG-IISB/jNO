@@ -109,8 +109,8 @@ assert np.ptp(rate) < 0.03 * rate.mean() and vel[-1, :, 0].min() < -0.1  # mass 
 ## What it produces
 
 The patterned channel has 257,130 DOFs on 21,540 nodes, 64 steps of 0.00625 (the Debye time is $\varepsilon^2=0.0025$);
-the straight reference has 74,170 DOFs. Both together take about **14 minutes** on two CPU cores (a sparse direct solve of the
-coupled system, four to five seconds per step on the small mesh, about ten on the large one). The flow is a stream of
+the straight reference has 74,170 DOFs. Both use a sparse direct solve of the
+coupled system. The flow is a stream of
 speed up to 2.03 along the negative top wall; over each positive patch the water at the bottom wall runs backwards
 (down to $u=-0.58$) and closes into a recirculation cell. The space charge reaches 2.03Q at the wall, against
 $\sinh 2=3.63$ for the Gouy-Chapman layer. In the first few steps, while the layers form from a uniform salt, the

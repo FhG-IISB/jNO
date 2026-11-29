@@ -122,7 +122,7 @@ assert err_U < 0.01 and err_p < 0.01 and p_base[1] > 0.99 * Q  # Terzaghi (1923)
 
 ## What it produces
 
-14,796 DOFs under the footing (3,199 triangles, 1,680 vertices, P2 displacement and P1 pressure) and 4,775 in the column, 240 steps of 0.32 day to 76 days, **about 80 s** on a CPU for the pair, 1.8 GB.
+14,796 DOFs under the footing (3,199 triangles, 1,680 vertices, P2 displacement and P1 pressure) and 4,775 in the column, 240 steps of 0.32 day to 76 days, 1.8 GB.
 
 | $T_v=c_vt/H^2$ | 0.05 | 0.1 | 0.2 | 0.4 | 0.8 |
 |---|---|---|---|---|---|

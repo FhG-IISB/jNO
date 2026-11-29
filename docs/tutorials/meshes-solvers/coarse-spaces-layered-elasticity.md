@@ -74,7 +74,7 @@ well above the homogeneous ones. With GenEO the two materials land on the same c
 | rigid-body modes | 46 / 56 / 45 | 73 / 136 / 110 |
 | GenEO | 23 / 39 / 36 | 26 / 38 / 40 |
 
-The problem has 4,068 DOFs, and the whole script runs in about 2 minutes on a CPU. GenEO's vectors are
+The problem has 4,068 DOFs. GenEO's vectors are
 built from local eigenproblems: the one drawn above, from a subdomain that straddles the soft layers, is
 a sliding motion that a translation or a rotation cannot represent.
 

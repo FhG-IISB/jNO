@@ -36,7 +36,7 @@ comparison it would otherwise distort.
 | **p** | 1.918e-04 | 357 (59 % enriched) | 29.1× lower |
 | **h then p** | **1.202e-04** | 771 (62 %) | **46.5× lower** |
 
-The run takes about 5 minutes on a CPU (reference 11,805 DOFs).
+The reference has 11,805 DOFs.
 
 p reaches **3.2× lower error than h with 58 % of the DOFs**, and composing the two beats either alone.
 

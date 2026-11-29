@@ -56,7 +56,7 @@ elasticity = jno.fem(  # unit top displacement; by linearity u = delta * u_hat
 
 The fields couple through two scalars, $g(d)$ and $H$, both passed to `fem.solve` by name through
 `jno.np.parameter` (the field-coefficient path). Each Morley assemble and solve is wrapped in `jax.jit`, so it
-compiles **once** (eager re-assembly in a Python loop is ~100× slower); the sparse-direct `lu` slot solves them.
+compiles **once**; the sparse-direct `lu` slot solves them.
 
 !!! note "A hand-written loop"
     The second-order [SENT tutorial](phase-field-fracture-sent.md) is a single term list (history, bound and
@@ -83,7 +83,7 @@ def separated(dvals):  # a connected set of vertices with d > 0.5 runs from the 
 ## Result
 
 The mesh has 8749 vertices and 17 098 triangles (34 598 damage DOFs), graded from $h=0.008$ in the band where
-the crack may run ($h/\ell=0.13$) to $0.05$ far from it; the 68 load steps take about 14 minutes.
+the crack may run ($h/\ell=0.13$) to $0.05$ far from it; there are 68 load steps.
 
 ```
 fracture of a plate with holes, Morley: nv=8749 nc=17098 damage dofs=34598  ell=0.06  h_min/ell=0.13

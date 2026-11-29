@@ -72,8 +72,7 @@ dropped it is interpolated from the old mesh, the same transfer a remesh uses.
 
 ## What it produces
 
-300 steps of $5\times10^{-4}$ — 5.30 capillary times $t_\sigma=\sqrt{\rho R^3/\sigma}$ — in about **10 minutes** on a CPU
-(a loaded one), with **183 reconnections** and the mesh growing from 701 to 828 nodes (2,484 DOFs at the end).
+300 steps of $5\times10^{-4}$ — 5.30 capillary times $t_\sigma=\sqrt{\rho R^3/\sigma}$ — with **183 reconnections** and the mesh growing from 701 to 828 nodes (2,484 DOFs at the end).
 That is a mesh of $h=0.022$, against $0.04$ before, and a run five times longer.
 
 | $t/t_\sigma$ | bodies | area | width | height | neck | nodes |
@@ -107,8 +106,8 @@ rebuild the problem.
     drop does not oscillate at all — the fitted frequency collapses from Lamb's 63.9 to 0.23 — while a spurious
     $n=4$ mode grows sevenfold. Scaling $\tau$ by $10^{-4}$ recovers the physics.
 
-    **Reconnection must run every step.** At `every=2` the mesh tangles (after 352 s at $h=0.05$, 224 s at
-    $h=0.04$, measured at the earlier, low viscosity): the neck opens faster than the triangulation is refreshed.
+    **Reconnection must run every step.** At `every=2` the mesh tangles (at $h=0.05$ and $h=0.04$, measured at the earlier,
+    low viscosity): the neck opens faster than the triangulation is refreshed.
 
 ## What this model is not
 

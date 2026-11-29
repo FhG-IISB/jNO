@@ -9,7 +9,7 @@ $$-\nu\,\Delta \mathbf{u} + \nabla p = 0, \qquad \nabla\cdot\mathbf{u} = 0.$$
 
 ![Flow past a sphere in a square duct. Top: speed on the mid-plane in plasma, from dark blue at the walls and the sphere to yellow in the free core, with white streamlines that divide around the blank disc of the sphere. Bottom: a 3-D view of streamlines from a 5 by 5 grid of inlet points, coloured by speed, bending around a light grey sphere inside the outline of the duct.](stokes_3d_duct_sphere.png)
 
-The mesh has size $0.03$: $152{,}340$ DOFs ($145{,}548$ velocity, $6{,}792$ pressure), solved with a direct factorisation in about six minutes on the CPU. The speed and the streamlines come from the nodal P2 velocity interpolated linearly between nodes (derived quantities); the streamlines start from the inlet face and are integrated through that field.
+The mesh has size $0.03$: $152{,}340$ DOFs ($145{,}548$ velocity, $6{,}792$ pressure), solved with a direct factorisation. The speed and the streamlines come from the nodal P2 velocity interpolated linearly between nodes (derived quantities); the streamlines start from the inlet face and are integrated through that field.
 
 ## The geometry is CSG
 

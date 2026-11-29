@@ -69,8 +69,7 @@ the wave at $t=0.5$ and the receiver at the antinode $(0.5, 0.5)$, both computed
 so far. Because the initial condition is the fundamental mode, the spatial pattern never changes and only
 its amplitude and phase carry information, which is why the seismogram is the more telling panel.
 
-The mesh has size $0.05$ (514 nodes) and the 60-point time grid is that of the original page; the run takes
-about two and a half minutes on a CPU. At the coarse mesh the page used before (size $0.14$) the same code
+The mesh has size $0.05$ (514 nodes) and the 60-point time grid is that of the original page. At the coarse mesh the page used before (size $0.14$) the same code
 gave the same $c^2 = 2.0000$.
 
 ## Full script

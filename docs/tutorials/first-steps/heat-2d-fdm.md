@@ -15,7 +15,7 @@ where the field changes fastest; height and colour are both the temperature, on 
 
 ## Result
 
-On a mesh of size $0.02$ (3016 nodes, 400 steps, a few seconds on a CPU) the computed field matches the
+On a mesh of size $0.02$ (3016 nodes, 400 steps) the computed field matches the
 sum of decayed modes to rel-$L^2 = 2.4\times10^{-3}$ at $t = 0.02$, while the fine modes still matter,
 and to $8.7\times10^{-4}$ at $t = 0.8$.
 

@@ -61,8 +61,7 @@ and `interior` and `initial` are derived by jNO because the file does not define
 ## Modes, then the ringing
 
 The stiffness is written once as the equation and reused for the modal problem; the mass is a second form.
-The mesh is too large for the dense reduction that `eigs` uses by default (several minutes for 12 000 DOFs on
-a loaded machine), so the four lowest modes are asked by shift-invert about zero (`sigma=0.0`):
+The mesh is too large for the dense reduction that `eigs` uses by default (12 000 DOFs), so the four lowest modes are asked by shift-invert about zero (`sigma=0.0`):
 
 ```python
 K = jno.fem([stiffness, u(xf, yf) - (0.0, 0.0)])
@@ -118,8 +117,7 @@ assert abs(f_ring / freq[0] - 1) < 0.03 and drift < 1e-3 and clamp < 1e-8
 
 ## Result
 
-The mesh has 1718 vertices and 2880 triangles (12 638 degrees of freedom for $u$ with P2 elements, 25 276 in the state $[u;u_t]$); the whole
-run takes about four minutes.
+The mesh has 1718 vertices and 2880 triangles (12 638 degrees of freedom for $u$ with P2 elements, 25 276 in the state $[u;u_t]$).
 
 ```
 ringing bridge: dofs=25276  first modes [17.97 35.37 35.7  39.13] Hz  mid-deck |u| released from 1.49e-04 m

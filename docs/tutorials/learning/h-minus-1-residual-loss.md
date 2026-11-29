@@ -56,7 +56,6 @@ the sum over its components.
   $\|r\|^2_{H^{-1}} = R^\top(M+K)^{-1}R$ with $R = M r$, one solve per evaluation: CG with an AMG
   preconditioner built once from the constant matrix (Jacobi, with a log line, when `pyamg` is not
   installed). `solver=` takes any `jno.solve` solver, `precond=` any `jno.precond` preconditioner. With AMG
-  a training step costs 1.1–1.4× a plain `r.mse` step on a GPU (2-D, ~5k nodes); Jacobi up to 10×.
   Orders $s=\pm 1$ only.
 - **Point cloud**, a shape domain without a mesh (`d.variable("interior", sample=(n, None))`): $H^{-1}$ as
   $\iint r(x)\,G(x-y)\,r(y)$ with $G$ the Green's function of $(\text{scale}-\Delta)$ in $\mathbb{R}^d$, by the point
@@ -76,7 +75,7 @@ per time level, like every constraint; the training loss averages them, as it do
 
 Poisson $-\Delta u = f$ on the unit square with the SV-PINN paper's exact solution
 $u = \sin\pi x \sin\pi y\,[\sin(a(x+y)) + \sin 2\pi x + \cos 3\pi y]$, $a = 10$, the same network (a 4 × 128 tanh MLP), Adam
-schedule (×0.9 every 100 steps) and 2000 steps for both losses, on a 33 × 33 lattice (a few minutes on a CPU):
+schedule (×0.9 every 100 steps) and 2000 steps for both losses, on a 33 × 33 lattice:
 
 | loss | rel-$L^2$ error |
 |---|---|

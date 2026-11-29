@@ -44,7 +44,7 @@ Starting from a narrow Gaussian wavenumber ring peaked at $k_0 = 7.5$ with initi
 
 ![Left: isotropic 1-D kinetic energy spectrum E(k) on log-log axes at t = 0, peak palinstrophy t = 4.5 (with a slope -3 reference triangle), and t = 24 showing energy piling into k = 1..3. Right: normalised time histories of kinetic energy E/E0, enstrophy Z/Z0, and palinstrophy P/P_max.](turbulence_2d_spectral_spectrum.png)
 
-Measured over the $384\times 384$ GPU solve (`85 s` total with compilation):
+Measured over the $384\times 384$ solve:
 
 | diagnostic | at $t = 0$ | peak / final | check |
 |---|---|---|---|

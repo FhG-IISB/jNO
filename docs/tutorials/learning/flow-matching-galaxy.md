@@ -94,7 +94,7 @@ samples = path[-1]
 
 ## Result
 
-Measured on this run (12 000 epochs of 2048 points: 172 s with the sampling, on four CPU cores):
+Measured on this run (12 000 epochs of 2048 points):
 
 | | |
 |---|---|

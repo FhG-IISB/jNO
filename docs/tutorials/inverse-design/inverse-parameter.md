@@ -44,8 +44,7 @@ for n in steps:
 The optimiser recovers all three coefficients to a relative error of at most $4\times10^{-5}$ —
 $a=3.140$, $b=-2.710$, $c=42.000$ — and the fitted field lies on top of the data. Run as one call of
 30 000 iterations the result is the same to the digits printed ($a$ to $4.138\times10^{-5}$ against
-$4.141\times10^{-5}$ chunked; the last digits differ by the order in which floats are summed). The run
-takes about two seconds on a CPU.
+$4.141\times10^{-5}$ chunked; the last digits differ by the order in which floats are summed).
 
 The path in the animation is the interesting part. The three basis functions $\sin\pi x$, $\cos\pi x$ and
 $x(1-x)$ are close to linearly dependent on $[0,1]$, so the misfit has a long, shallow valley: $a$ and $b$

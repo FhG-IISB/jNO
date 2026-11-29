@@ -63,11 +63,10 @@ Temperature is the colour (hot floor → cold lid); the white lines are streamli
 velocity. From rest, the conductive layer is unstable: small perturbations grow into rising hot plumes
 and sinking cold ones, and the flow organises into three counter-rotating rolls — a wide one in the
 middle and a narrower one at each end — whose plumes sharpen up to $t = 0.3$, the end of the run. A mesh of size 0.03 (27,030 DOFs) and 150 steps of 0.002 give a peak
-speed of $\max|u| = 25.61$ and a convective heat flux $\langle u_y T\rangle = +0.895$; the run takes about
-7.5 minutes on two CPU cores. Both fields are the **actual finite-element solution** — nothing
+speed of $\max|u| = 25.61$ and a convective heat flux $\langle u_y T\rangle = +0.895$. Both fields are the **actual finite-element solution** — nothing
 painted in.
 
-At the coarse resolution this tutorial used to run (mesh size 0.11, 26 steps of 0.009, about a minute,
+At the coarse resolution this tutorial used to run (mesh size 0.11, 26 steps of 0.009,
 2,398 DOFs) the same script gives $\max|u| = 25.70$ and $\langle u_y T\rangle = +0.900$: the two global numbers barely
 move, but a mesh that coarse is too rough to draw the roll pattern.
 

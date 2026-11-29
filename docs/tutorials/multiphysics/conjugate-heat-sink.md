@@ -96,7 +96,7 @@ assert gap.max() < 0.03  # energy balance at every step: input = outflow + stora
 ## What it produces
 
 114,302 DOFs (P2 velocity, P1 pressure and temperature) and 100 steps of 8 time units (the air crosses the
-channel in 8), about **9 minutes** on a CPU. At the end the hottest point of the metal is 2.90 and the outlet
+channel in 8). At the end the hottest point of the metal is 2.90 and the outlet
 carries **96.0 %** of the heat input: the sink is close to steady. The energy balance closes at every step to
 within **2.7 %** of the heat put in (1200 in, 901.2 out, 267.2 stored at the end). The imbalance is the
 price of writing the advection as $\mathbf u\cdot\nabla T$ with a velocity that is divergence-free only weakly, and

@@ -60,7 +60,6 @@ The checks are plain numpy and stay separate from the method: how often the trut
 - **The spread says where the data are.** The mean posterior standard deviation of $u$ is $0.024$ in the left half, where the sensors are, and $0.102$ in the right half, 4.3 times larger; the prior standard deviation is $0.31$. The source is the same story: small spread near the sensors, large on the right, where the posterior mean is close to zero, the prior mean, and the truth is not recovered (bottom row).
 - **The 95 % band is honest.** It holds the true $u$ at $93.4\,\%$ of the nodes and the true $f$ at $100\,\%$ (the nodes are strongly correlated, so these are not independent trials; the assertion asks for $85\,\%$ to $100\,\%$). The $f$ band is conservative because most of $f$ is prior-dominated.
 - **The sampler is right.** Compared with the exact Gaussian posterior computed from the same network, the NUTS means differ by at most $0.026$ and the standard deviations agree to three digits; no divergent transitions, mean acceptance $0.93$.
-Total run time about 10 minutes on a CPU, most of it the 16-output physics-informed network; the sampling takes seconds.
 
 ## What to notice
 

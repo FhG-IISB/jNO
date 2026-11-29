@@ -52,7 +52,7 @@ The Cole-Hopf solution is a short Gauss-Hermite quadrature in numpy. The check s
 
 ## Result
 
-After 10 000 epochs (about 13 minutes on a CPU) the relative $L^2$ error over the whole space-time grid is $0.50$, but that number hides a split: **away from the shock the network is good, $7.5\times10^{-2}$; within $0.1$ of $x=0$ (after $t = 0.3$) it is wrong, $1.3$**. The network does form a steep front, but it puts it near $x = -0.1$ instead of at $x = 0$, so near the shock it is off by more than the solution is large. The assertion therefore tests the smooth part only; the shock is the open problem.
+After 10 000 epochs the relative $L^2$ error over the whole space-time grid is $0.50$, but that number hides a split: **away from the shock the network is good, $7.5\times10^{-2}$; within $0.1$ of $x=0$ (after $t = 0.3$) it is wrong, $1.3$**. The network does form a steep front, but it puts it near $x = -0.1$ instead of at $x = 0$, so near the shock it is off by more than the solution is large. The assertion therefore tests the smooth part only; the shock is the open problem.
 
 ## What to notice
 

@@ -114,9 +114,7 @@ SENT: 3287 nodes, 9861 dofs, h_min/ell = 0.17, 10 adaptive load steps
   damage in [0.0e+00, 0.930], crack tip x = 1.00, peak reaction 0.8936, final 0.5430
 ```
 
-The mesh has 3287 nodes and 9861 degrees of freedom; the adaptive march takes about 50 seconds, the refused
-solve about three minutes, and the replay of the explicit 61-point path for the animation another twenty or so (a whole run
-is about 27 minutes on the CPU). The damage stays in $[0,1]$ exactly, grows monotonically, peaks at the notch
+The mesh has 3287 nodes and 9861 degrees of freedom. The damage stays in $[0,1]$ exactly, grows monotonically, peaks at the notch
 tip, and the reaction softens after its peak (0.8936 to 0.5430 at the end of the path).
 
 ## Full script

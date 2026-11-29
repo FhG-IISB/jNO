@@ -14,7 +14,7 @@ own mesh; they meet on the liner through two interface conditions written as for
 
 In eight coupling windows the nozzle starts (exit Mach 2.6) and the liner warms from 1.0 to 1.37 (nondimensional);
 the wall's radial displacement reaches $5.5\times10^{-2}$. Both conditions are loads on the wall, so every window
-takes a single sweep. It runs in about 4 minutes on a CPU (the first window compiles).
+takes a single sweep.
 
 ## The script
 

@@ -75,7 +75,7 @@ exact = kappa * L**2 / 2  # a circular arc of curvature kappa, for small angles
 
 ## What it produces
 
-11,425 DOFs on 1,319 vertices (P2 displacement, P1 temperature), 60 time steps, about **10 s** on a CPU.
+11,425 DOFs on 1,319 vertices (P2 displacement, P1 temperature), 60 time steps.
 
 | | computed | Timoshenko ($\kappa = 0.0291$) |
 |---|---|---|

@@ -70,7 +70,7 @@ Both uses of the network â€” as the integrand inside `C` and as the outer `u` â€
 
 ## Result
 
-The trained network reproduces the analytic solution $u^*(x)=\sin(\pi x)$ to rel-$L^2 = 9.3\times10^{-5}$ after 50 000 Adam steps (about 20 s on a CPU). The accuracy is optimisation-limited (a PINN), not discretisation-limited, so a mesh-refinement sweep would not be meaningful. The animation retrains the same network from the same seed in chunks and evaluates it on the fine grid at 89 epochs spaced logarithmically (the untrained network, then up to epoch 50 000). The error against $\sin(\pi x)$ falls to 1 % by epoch 300 and then keeps shrinking, which the animation cannot show: the curves are drawn on top of each other.
+The trained network reproduces the analytic solution $u^*(x)=\sin(\pi x)$ to rel-$L^2 = 9.3\times10^{-5}$ after 50 000 Adam steps. The accuracy is optimisation-limited (a PINN), not discretisation-limited, so a mesh-refinement sweep would not be meaningful. The animation retrains the same network from the same seed in chunks and evaluates it on the fine grid at 89 epochs spaced logarithmically (the untrained network, then up to epoch 50 000). The error against $\sin(\pi x)$ falls to 1 % by epoch 300 and then keeps shrinking, which the animation cannot show: the curves are drawn on top of each other.
 
 ## What to notice
 

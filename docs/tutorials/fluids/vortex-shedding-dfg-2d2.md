@@ -48,10 +48,9 @@ mesh and step refinement:
 | **0.010** | **42,216** | **0.0025** | **BDF2** | **0.2930** | **−2.3 %** |
 
 Halving `dt` at fixed mesh moves `St` about as much as refining the mesh at fixed `dt`, so **neither**
-error dominates — even the last row (the one the script above runs and the animation shows; 1,827 s on
-the CPU) is coarse in both, and the remaining 2.3 % is consistent with that rather than with a defect in
+error dominates — even the last row (the one the script above runs and the animation shows) is coarse in both, and the remaining 2.3 % is consistent with that rather than with a defect in
 the formulation. The first five rows were measured with an earlier mesher; with the current one, mesh size
-0.022 gives 9,423 DOFs and, at `dt` = 0.005 (1200 steps, about five minutes on the CPU), St = 0.2832.
+0.022 gives 9,423 DOFs and, at `dt` = 0.005 (1200 steps), St = 0.2832.
 
 ## BDF2 versus backward Euler, on a real problem
 
@@ -85,7 +84,7 @@ has not been measured.
 - `tau` carries `2/Δt` and so assumes the fixed grid from `domain(time=…)`. It is wrong under
   `jno.solve.adaptive()`.
 - `linear=jno.solve.lu(backend="host")` is not cosmetic: the device sparse factorisation ran out of
-  cuSolver memory at 4,512 DOFs on an 8 GB card, and the host route was also **3.8× faster** here.
+  cuSolver memory at 4,512 DOFs on an 8 GB card.
 
 ## The stabilised momentum and continuity terms
 

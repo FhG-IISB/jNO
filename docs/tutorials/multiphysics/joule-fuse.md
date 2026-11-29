@@ -89,7 +89,7 @@ assert 0.9 < rate / heating[neck] < 1.0  # adiabatic start: dT/dt = sigma |E|^2 
 
 ## What it produces
 
-13,732 DOFs on 6,866 nodes, 160 steps of 0.5 ms, **25 s** on a CPU. The neck reaches 1358 K at
+13,732 DOFs on 6,866 nodes, 160 steps of 0.5 ms. The neck reaches 1358 K at
 **76.7 ms**; the march runs on to 80 ms and the figure stops at the melting step.
 
 | | first step | at melting |

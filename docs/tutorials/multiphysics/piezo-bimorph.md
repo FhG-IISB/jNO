@@ -126,7 +126,7 @@ assert abs(deflection / corrected - 1) < 0.01 and np.abs(half + disp / 2).max() 
 
 ## What it produces
 
-83,115 DOFs on a mesh of 0.06 mm, **19 s** on a CPU for the two solves.
+83,115 DOFs on a mesh of 0.06 mm, two solves.
 
 | tip deflection (mm) | computed | formula |
 |---|---|---|
