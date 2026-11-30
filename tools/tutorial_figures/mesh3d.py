@@ -5,7 +5,8 @@ tetrahedral mesh: the interior contour (marching tetrahedra), closed with the pa
 where the field is above the level. The surface is exactly the level set of the piecewise-linear field,
 with vertices shared between neighbouring triangles (keyed by mesh edge or node), so smooth shading of
 the render does not change the geometry. `cell_to_nodes` averages a per-cell field to the nodes.
-`write_ply` and `blender_render` hand a coloured mesh to the design skill's Blender script (fleef).
+`write_ply` and `blender_render` hand a coloured mesh to a Blender render script, named by the
+environment variable `BLENDER_RENDER_SCRIPT`.
 """
 
 import os
@@ -15,7 +16,7 @@ from pathlib import Path
 import numpy as np
 
 BLENDER = os.environ.get("BLENDER", str(Path.home() / ".local/bin/blender"))
-RENDER_SCRIPT = Path.home() / ".claude/skills/design/assets/blender_render.py"
+RENDER_SCRIPT = Path(os.environ.get("BLENDER_RENDER_SCRIPT", "blender_render.py"))
 
 _TET_FACES = np.array([[1, 2, 3], [0, 3, 2], [0, 1, 3], [0, 2, 1]])  # face i is opposite vertex i
 
@@ -123,7 +124,7 @@ def level_surface(points, tets, values, level=0.5):
 
 
 def write_ply(path, verts, faces, colors):
-    """Binary PLY with per-vertex RGBA (0-255), the input of the design skill's blender_render.py."""
+    """Binary PLY with per-vertex RGBA (0-255), the input of the Blender render script."""
     colors = np.broadcast_to(np.asarray(colors, np.uint8), (len(verts), 4))
     head = (
         "ply\nformat binary_little_endian 1.0\n"
@@ -144,7 +145,7 @@ def write_ply(path, verts, faces, colors):
 
 
 def blender_render(ply, png, *, cam, target, floor, mode="lit"):
-    """Render a PLY (vertex colours) to an RGBA PNG on white with the design skill's Blender script.
+    """Render a PLY (vertex colours) to an RGBA PNG on white with the Blender render script.
     cam, target: (x, y, z) of the camera and the point it looks at; floor: height of the shadow plane."""
     xyz = lambda p: ",".join(f"{float(c):g}" for c in p)
     args = [BLENDER, "-b", "-noaudio", "-P", str(RENDER_SCRIPT), "--", str(Path(ply).resolve()), str(Path(png).resolve())]

@@ -1,6 +1,6 @@
 """Render many PLY surfaces in ONE Blender process, each surface two-coloured: the side its normals point to gets
 colour `front`, the other side `back` (linear RGB 0-1). Same lights, diffuse material and shadow on a white ground as
-the design skill's blender_render.py; lights scaled to the box with scale=S. For the Rayleigh-Taylor tutorial: the
+the render script `BLENDER_RENDER_SCRIPT`; lights scaled to the box with scale=S. For the Rayleigh-Taylor tutorial: the
 mid-density surface seen from the heavy side and from the light side.
 
     blender -b -noaudio -P this.py -- OUT_DIR WIDTH HEIGHT SAMPLES cam=x,y,z target=x,y,z floor=z front=r,g,b back=r,g,b a.ply ...

@@ -1,5 +1,5 @@
-"""Render many PLY surfaces (vertex colours) in ONE Blender process: the batch form of the design skill's
-blender_render.py (same lights, diffuse material, shadow on a white ground), for the animation frames of the
+"""Render many PLY surfaces (vertex colours) in ONE Blender process: the batch form of the
+render script `BLENDER_RENDER_SCRIPT` (same lights, diffuse material, shadow on a white ground), for the animation frames of the
 shaft-and-flange tutorial. Faces are smooth-shaded below a 34 degree angle, so cylinders are round and edges stay sharp.
 
     blender -b -noaudio -P this.py -- OUT_DIR WIDTH HEIGHT SAMPLES cam=x,y,z target=x,y,z floor=z a.ply b.ply ...

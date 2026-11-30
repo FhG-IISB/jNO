@@ -4,7 +4,7 @@ Each frame draws the surfaces u = +LEVEL (vermillion) and u = -LEVEL (blue) of t
 the spectral nodes to a uniform grid by cubic splines (a smooth interpolant of the Q5 polynomial; the surface is
 the level set of the P1 field on that grid, no smoothing). A pale plane marks the interface between the slow
 layer (below) and the fast layer; the thin frame is the room. One fixed pair of levels serves every frame, so the
-pulse fades as it spreads. Blender (the design skill's `blender_render.py`) lights the scene, the colours carry
+pulse fades as it spreads. Blender (the render script `BLENDER_RENDER_SCRIPT`) lights the scene, the colours carry
 the sign of the pressure only.
 
     python spectral_wave_layers_3d.py DATA.npz OUT_DIR [--gif]

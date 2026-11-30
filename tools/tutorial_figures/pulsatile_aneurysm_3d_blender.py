@@ -1,5 +1,5 @@
-"""Render PLY scenes (vertex colours with alpha) in ONE Blender process: the batch form of the design skill's
-blender_render.py (same lights, soft shadows), for the stills and the animation frames of the pulsatile aneurysm
+"""Render PLY scenes (vertex colours with alpha) in ONE Blender process: the batch form of the
+render script `BLENDER_RENDER_SCRIPT` (same lights, soft shadows), for the stills and the animation frames of the pulsatile aneurysm
 tutorial.
 
     blender -b -noaudio -P this.py -- OUT_DIR WIDTH HEIGHT SAMPLES cam=x,y,z target=x,y,z lens=mm [scale=S] a__flat.ply a__lit.ply ...
