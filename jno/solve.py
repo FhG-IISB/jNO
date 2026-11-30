@@ -425,7 +425,9 @@ def cg(*, tol: float = 1e-8, atol: float = 0.0, maxiter: Optional[int] = 20_000,
     return _krylov("cg", tol, atol, maxiter, truncate)
 
 
-def bicgstab(*, tol: float = 1e-8, atol: float = 0.0, maxiter: Optional[int] = 20_000, truncate: bool = False) -> LinearSolver:
+def bicgstab(
+    *, tol: float = 1e-8, atol: float = 0.0, maxiter: Optional[int] = 20_000, truncate: bool = False
+) -> LinearSolver:
     """BiCGStab (``jax.scipy.sparse.linalg.bicgstab``) -- general non-symmetric systems.
     With ``precond=jno.precond.jacobi()`` this reproduces the historic ``fem.solve()``
     steady-linear default exactly.

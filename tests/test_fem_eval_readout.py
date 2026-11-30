@@ -147,8 +147,12 @@ def test_a_region_asked_for_again_reads_back_the_same(region):
     u = d.unknown.scalar()
     v = u.test()
     at = lambda f, a, b: f.bind(x=a, y=b)  # noqa: E731
-    fem = jno.fem([at(u, x, y).x * at(v, x, y).x + at(u, x, y).y * at(v, x, y).y + at(u, x, y) * at(v, x, y),
-                   -(1.0 + xt) * at(v, xt, yt)])
+    fem = jno.fem(
+        [
+            at(u, x, y).x * at(v, x, y).x + at(u, x, y).y * at(v, x, y).y + at(u, x, y) * at(v, x, y),
+            -(1.0 + xt) * at(v, xt, yt),
+        ]
+    )
     st = fem.solve()
     built = {"top": (xt, yt), "interior": (x, y)}[region]
     xn, yn, _ = d.variable(region, split=True)

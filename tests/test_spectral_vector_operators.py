@@ -30,10 +30,15 @@ def _pressure(spelling, N=6):
     S = d.unknown(space="fourier", order=(N, N, N))
     x, y, z, t = d.variable("interior", split=True)
     ci = d.variable("initial", split=True)
-    ties = [(d.variable(a, split=True), d.variable(b, split=True)) for a, b in (("left", "right"), ("bottom", "top"), ("front", "back"))]
+    ties = [
+        (d.variable(a, split=True), d.variable(b, split=True))
+        for a, b in (("left", "right"), ("bottom", "top"), ("front", "back"))
+    ]
     u, s = U.bind(x=x, y=y, z=z, t=t), S.bind(x=x, y=y, z=z)
     # an ABC-like field with a non-zero curl that is not parallel to u
-    ic = jno.np.stack([jno.np.sin(ci[1]) + jno.np.cos(ci[2]), jno.np.sin(ci[2]), jno.np.cos(ci[0]) * jno.np.sin(ci[1])], axis=-1)
+    ic = jno.np.stack(
+        [jno.np.sin(ci[1]) + jno.np.cos(ci[2]), jno.np.sin(ci[2]), jno.np.cos(ci[0]) * jno.np.sin(ci[1])], axis=-1
+    )
     if spelling == "vector":
         source = u.curl().cross(u).div(x, y, z)
     else:

@@ -2200,7 +2200,9 @@ class SnapshotCallback(Callback):
                 "jno.callbacks.snapshot: a recorded parameter is not trained in this solve (frozen, or not part of "
                 "this problem); snapshot only the parameters the solve updates."
             )
-        leaves = lambda i: [np.ravel(np.asarray(a)) for a in jax.tree_util.tree_leaves(trainable[i]) if eqx.is_inexact_array(a)]
+        leaves = lambda i: [
+            np.ravel(np.asarray(a)) for a in jax.tree_util.tree_leaves(trainable[i]) if eqx.is_inexact_array(a)
+        ]
         self.frames.append([np.concatenate(leaves(i)) for i in self._ids])
         self.epochs.append(int(epoch))
         return False

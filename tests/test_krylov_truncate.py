@@ -43,7 +43,9 @@ def test_truncated_iterates_close_in_on_the_answer():
     ref = np.asarray(fem.solve(linear=jno.solve.lu())).ravel()
     A = np.asarray(fem.A.todense() if hasattr(fem.A, "todense") else fem.A)
     energy = lambda e: float(np.sqrt(e @ A @ e))  # noqa: E731
-    errs = [energy(np.asarray(fem.solve(linear=jno.solve.cg(maxiter=k, truncate=True))).ravel() - ref) for k in (1, 2, 4, 8, 16)]
+    errs = [
+        energy(np.asarray(fem.solve(linear=jno.solve.cg(maxiter=k, truncate=True))).ravel() - ref) for k in (1, 2, 4, 8, 16)
+    ]
     assert all(b < a for a, b in zip(errs, errs[1:])), errs
     assert errs[0] > 1e-3 * energy(ref)  # an early iterate, far from the answer
 

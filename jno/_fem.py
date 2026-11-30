@@ -504,10 +504,10 @@ def _lower_unknowns(obj: Any, only: Any = None) -> Any:
     for n in nodes:
         if isinstance(n, HistoryRef) and symbol_of(n.target) is not None:
             mapping[n] = HistoryRef(symbol_of(n.target), n.offset)
+
     def has_unknown(node):  # `_walk` stops at a TemporalDerivative, so look into its target too (`.tt` nests two)
         return any(
-            symbol_of(m) is not None or (isinstance(m, TemporalDerivative) and has_unknown(m.target))
-            for m in _walk(node)
+            symbol_of(m) is not None or (isinstance(m, TemporalDerivative) and has_unknown(m.target)) for m in _walk(node)
         )
 
     for n in nodes:
