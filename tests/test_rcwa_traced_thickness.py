@@ -4,6 +4,8 @@ A Salisbury screen (a resistive sheet a spacer above a mirror): d(R)/d(spacer) f
 central finite difference, and the half-spaces (``inf``) stay half-spaces.
 """
 
+import importlib.util
+
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -12,6 +14,7 @@ import pytest
 import jno
 
 INF = np.inf
+pytestmark = pytest.mark.skipif(importlib.util.find_spec("fmmax") is None, reason="fmmax (jno.rcwa backend) not installed")
 
 
 @pytest.fixture(autouse=True)
