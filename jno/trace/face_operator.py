@@ -165,9 +165,13 @@ class FaceOpField(Variable):
 
     @classmethod
     def _create(cls, op: FaceOperator, arg):
+        from .._fem import _lower_unknowns
         from ..jnp_ops import _u
         from . import TestFunction, TrialFunction
 
+        # A first-order `d.unknown()` field is a valued nodal field that stands for its trial symbol; lower it here,
+        # as `jno.fem` lowers its terms, so the symbol is found (a bound view keeps its coordinates).
+        arg = _lower_unknowns(arg)
         view, arg = arg, _u(arg)  # a typed view (bound field, vector view) wraps the trace node
         if not isinstance(arg, Placeholder):
             raise TypeError(f"a face operator applies to a traced field expression, got {type(arg).__name__}.")
@@ -180,7 +184,7 @@ class FaceOpField(Variable):
         trial = next(iter(trials.values()))
         dom = getattr(trial, "_domain", None)
         if dom is None:
-            raise ValueError("a face operator applies to the trace of an unknown made by `d.fem_symbols(...)`.")
+            raise ValueError("a face operator applies to the trace of an unknown made by `d.unknown(...)`.")
         from .._fem import _region_and_support, _spatial_coord_vars
 
         # The face: from the trace's coordinates or normal when it names one, else (a `vec(...)` of
