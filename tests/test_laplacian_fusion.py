@@ -269,7 +269,7 @@ def test_temporal_derivative_does_not_fuse():
 def test_weak_form_tree_is_left_alone():
     """FEM trees are lowered by pattern in the variational route; the pass skips them."""
     dom = jno.shape.rect(0, 0, 1, 1, size=0.4).domain()
-    u, phi = dom.fem_symbols("u")
+    u, phi = dom.variational_symbols("u")
     x, y, _ = dom.variable("interior")
     weak = jno.np.inner(u.d(x), phi.d(x)) + jno.np.inner(u.d(y), phi.d(y))
 

@@ -41,8 +41,17 @@ from .solver_helper import iter_children as _iter_children
 
 
 def _is_runtime_scalar_parameter(node) -> bool:
-    """Return True for zero-argument jNO physical parameters (``jno.np.parameter(...)``)."""
-    return isinstance(node, ModelCall) and len(node.args) == 0 and bool(getattr(node.model, "_is_parameter", False))
+    """Return True for zero-argument jNO physical parameters (``jno.np.parameter(...)``).
+
+    A ``d.unknown()`` field is built on the same valued-parameter machinery (``jno.fdm`` solves for its values),
+    but it is the UNKNOWN, not a parameter: it stands for its trial symbol and is never a runtime value.
+    """
+    return (
+        isinstance(node, ModelCall)
+        and len(node.args) == 0
+        and bool(getattr(node.model, "_is_parameter", False))
+        and "_unknown_symbol" not in getattr(node.model, "__dict__", {})
+    )
 
 
 def _is_global_scalar(node) -> bool:

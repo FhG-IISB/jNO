@@ -3968,6 +3968,11 @@ class ModelCall(Placeholder):
             binding = {axis: c for axis, c in zip(("x", "y", "z"), coords)}
             binding.update(named)
             return self.partials(**binding)
+        sym = getattr(self.model, "__dict__", {}).get("_unknown_symbol")
+        if sym is not None:
+            # numbers, arrays or parameters name POINTS (`T(1.0, 1.0, 1.0)`): the trial symbol's point
+            # evaluation, which jno.fem reads -- or refuses by name -- as it does for any FEM field
+            return sym(*coords, **named)
         return super().__call__(*coords, **named)
 
     # ── an unknown from ``domain.unknown()``: the FEM side of the same field ─────────────
@@ -4154,6 +4159,37 @@ class ModelCall(Placeholder):
             The tangential relative displacement, a vector symbol in global coordinates.
         """
         return self._unknown_symbol_or_raise("u.slide()").slide(secondary, main, domain=domain)
+
+    def __getitem__(self, key):
+        """On a ``d.unknown()`` field an index selects a COMPONENT (``u[0]``), as on its trial symbol -- the
+        leading axis is the points, not the components; a scalar field has none to index. Any other model
+        call (a network's output, a parameter array) keeps the array meaning."""
+        sym = getattr(self.model, "__dict__", {}).get("_unknown_symbol")
+        if sym is None:
+            return Placeholder.__getitem__(self, key)
+        keys = key if isinstance(key, tuple) else (key,)
+        if any(k is Ellipsis for k in keys):
+            return Placeholder.__getitem__(self, key)
+        if not tuple(getattr(sym, "value_shape", ()) or ()):
+            raise TypeError(
+                f"{getattr(sym, 'name', 'u')}[{key!r}]: this field is scalar (value_shape == ()), so it has no "
+                "components to index. For a derivative write `u.d(x)` (or `u.x` on a bound view)."
+            )
+        return Placeholder.__getitem__(self, (Ellipsis,) + keys)
+
+    # docstring-from: jno.trace.TrialFunction.across
+    def across(self, main: str, *, domain):
+        """The trace of this field on the tagged boundary face ``main``, as a symbol usable in a weak term
+        integrated on another face (a two-face, thin-layer condition). See :meth:`TrialFunction.across`.
+
+        Args:
+            main: the tag of the face the value is read on.
+            domain: the domain holding both faces.
+
+        Returns:
+            The field's trace on ``main``, facing the point where the term is integrated.
+        """
+        return self._unknown_symbol_or_raise("u.across()").across(main, domain=domain)
 
     # ── proxied helpers (delegate to Model) ─────────────
 
@@ -6872,6 +6908,8 @@ class FrozenField(Placeholder):
     """
 
     def __init__(self, source, values, domain=None, coord_tag=None):
+        # a first-order `d.unknown()` field is a valued nodal field that stands for its trial symbol
+        source = getattr(getattr(source, "model", None), "__dict__", {}).get("_unknown_symbol") or source
         self.name = f"frozen[{getattr(source, 'name', 'u')}]"
         self.value_shape = tuple(getattr(source, "value_shape", ()))
         self.order = int(getattr(source, "order", 1))
@@ -7377,6 +7415,8 @@ class BoundConstraint(Placeholder):
                 return False  # a past value is data, not the live unknown
             if isinstance(node, (TrialFunction, TestFunction)):
                 return True
+            if "_unknown_symbol" in getattr(getattr(node, "model", None), "__dict__", {}):
+                return True  # a `d.unknown()` field is the live unknown it stands for
             for _kind, _attr, child in _iter_placeholder_children(node):
                 kids = [child] if isinstance(child, Placeholder) else list(child)
                 if any(_reads_live_unknown(k, seen) for k in kids):
@@ -7493,6 +7533,9 @@ def mesh_velocity(term):
             return
         if isinstance(n, TrialFunction):
             trial.append(n)
+        _sym = getattr(getattr(n, "model", None), "__dict__", {}).get("_unknown_symbol")
+        if _sym is not None:  # a `d.unknown()` field carries the unknown it stands for
+            trial.append(_sym)
         if isinstance(n, Jacobian) and temporal(n):
             inner = n.target
             if len(temporal(n)) > 1 or (

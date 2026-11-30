@@ -135,7 +135,7 @@ def test_p1_scalar_poisson_matches_jno_fem():
     """-Δu = f, u = sin(πx)sin(πy), homogeneous Dirichlet."""
 
     def build(d):
-        u, w = d.fem_symbols(names=("u", "w"))
+        u, w = d.variational_symbols(names=("u", "w"))
         xi, yi = d.variable("interior", split=True)[:2]
         xb, yb = d.variable("boundary", split=True)[:2]
         vv = w.bind(x=xi, y=yi)
@@ -153,7 +153,7 @@ def test_p1_vector_elasticity_matches_jno_fem():
     """Linear elasticity (vec=2): λ tr(ε(u)) tr(ε(v)) + 2μ ε(u):ε(v) = f·v."""
 
     def build(d):
-        u, w = d.fem_symbols(value_shape=(2,), names=("u", "w"))
+        u, w = d.variational_symbols(value_shape=(2,), names=("u", "w"))
         xi, yi = d.variable("interior", split=True)[:2]
         xb, yb = d.variable("boundary", split=True)[:2]
         eu, ev = symgrad(u, [xi, yi]), symgrad(w, [xi, yi])
@@ -175,7 +175,7 @@ def test_p1_neumann_plus_dirichlet_matches_jno_fem():
     surface integral path alongside the volume assembly."""
 
     def build(d):
-        u, w = d.fem_symbols(names=("u", "w"))
+        u, w = d.variational_symbols(names=("u", "w"))
         xi, yi = d.variable("interior", split=True)[:2]
         vv = w.bind(x=xi, y=yi)
         f = 2 * PI**2 * sin(PI * xi) * sin(PI * yi)
@@ -219,7 +219,7 @@ def test_p1_nonlinear_bratu_matches_jno_fem():
     lam = 1.5
 
     def build(d):
-        u, w = d.fem_symbols(names=("u", "w"))
+        u, w = d.variational_symbols(names=("u", "w"))
         xi, yi = d.variable("interior", split=True)[:2]
         xb, yb = d.variable("boundary", split=True)[:2]
         ub, vv = u.bind(x=xi, y=yi), w.bind(x=xi, y=yi)
@@ -249,8 +249,8 @@ def test_p1_coupled_two_field_matches_jno_fem():
     the fields by first appearance with node-major DOFs, so the block matrix matches."""
 
     def build(d):
-        a, p = d.fem_symbols(names=("a", "p"))
-        b, q = d.fem_symbols(names=("b", "q"))
+        a, p = d.variational_symbols(names=("a", "p"))
+        b, q = d.variational_symbols(names=("b", "q"))
         xi, yi = d.variable("interior", split=True)[:2]
         xb, yb = d.variable("boundary", split=True)[:2]
         pa, qb = p.bind(x=xi, y=yi), q.bind(x=xi, y=yi)
@@ -271,7 +271,7 @@ def test_p1_homogeneous_source_is_trivial():
     and the native load vector is exactly zero."""
 
     def build(d):
-        u, w = d.fem_symbols(names=("u", "w"))
+        u, w = d.variational_symbols(names=("u", "w"))
         xi, yi = d.variable("interior", split=True)[:2]
         xb, yb = d.variable("boundary", split=True)[:2]
         return [inner(grad(u, [xi, yi]), grad(w, [xi, yi]), n_contract=1) - 0.0 * w.bind(x=xi, y=yi), u(xb, yb) - 0.0]
@@ -289,7 +289,7 @@ def test_p1_homogeneous_source_is_trivial():
 
 def _p2_poisson_l2_error(mesh_size):
     def build(d):
-        u, w = d.fem_symbols(names=("u", "w"), order=2)
+        u, w = d.variational_symbols(names=("u", "w"), order=2)
         xi, yi = d.variable("interior", split=True)[:2]
         xb, yb = d.variable("boundary", split=True)[:2]
         vv = w.bind(x=xi, y=yi)
@@ -327,7 +327,7 @@ def test_public_jno_fem_routes_native_and_points_match(order):
     evaluating the manufactured field at ``fem.points`` recovers the solution.
     """
     d = jno.domain(box(0, 0, 1, 1), mesh_size=0.15)
-    u, w = d.fem_symbols(names=("u", "w"), order=order)
+    u, w = d.variational_symbols(names=("u", "w"), order=order)
     xi, yi = d.variable("interior", split=True)[:2]
     xb, yb = d.variable("boundary", split=True)[:2]
     vv = w.bind(x=xi, y=yi)
@@ -358,7 +358,7 @@ def test_3d_tet_poisson_routes_native_and_solves(order):
     manufactured ``sin·sin·sin`` problem; ``fem.points`` indexes the flat solution one-to-one
     (vertices for P1, vertices+edge-midpoints for P2)."""
     d = jno.shape.box(0, 0, 0, 1, 1, 1, size=0.3).domain()
-    u, w = d.fem_symbols(names=("u", "w"), order=order)
+    u, w = d.variational_symbols(names=("u", "w"), order=order)
     xi, yi, zi = d.variable("interior", split=True)[:3]
     vv = w.bind(x=xi, y=yi, z=zi)
     f = 3 * PI**2 * sin(PI * xi) * sin(PI * yi) * sin(PI * zi)
@@ -380,7 +380,7 @@ def test_3d_tet_p2_reproduces_quadratic_exactly():
     the local DOFs) and the robust facet-based boundary-node detection (the geometric containment
     test misses P2 edge-midpoints sitting exactly on a cube face, leaving them unconstrained)."""
     d = jno.shape.box(0, 0, 0, 1, 1, 1, size=0.4).domain()
-    u, w = d.fem_symbols(names=("u", "w"), order=2)
+    u, w = d.variational_symbols(names=("u", "w"), order=2)
     xi, yi, zi = d.variable("interior", split=True)[:3]
     vv = w.bind(x=xi, y=yi, z=zi)
     f = -12.0 + 0.0 * xi  # u = x^2 + 2y^2 + 3z^2 + xy  =>  -lap u = -(2 + 4 + 6) = -12
@@ -403,7 +403,7 @@ def test_3d_tet_neumann_routes_native_and_recovers_flux():
     to the linear-solve tolerance -- pinning the tet-face area element, the parent-basis face
     tabulation and the local-face indexing against ``build_facet_connectivity``."""
     d = jno.shape.box(0, 0, 0, 1, 1, 1, size=0.3).domain()
-    u, w = d.fem_symbols(names=("u", "w"))
+    u, w = d.variational_symbols(names=("u", "w"))
     xi, yi, zi = d.variable("interior", split=True)[:3]
     xr, yr, zr = d.variable("right", split=True)[:3]
     xl, yl, zl = d.variable("left", split=True)[:3]
@@ -428,8 +428,8 @@ def test_3d_tet_multifield_routes_native_and_recovers():
     with the symmetric coupling ``-Δu + p = (3π²+1)g`` / ``-Δp + u = (3π²+1)g`` (which ``u = p = g``
     solves) is recovered in both blocks."""
     d = jno.shape.box(0, 0, 0, 1, 1, 1, size=0.25).domain()
-    u, wu = d.fem_symbols(names=("u", "wu"))
-    p, wp = d.fem_symbols(names=("p", "wp"))
+    u, wu = d.variational_symbols(names=("u", "wu"))
+    p, wp = d.variational_symbols(names=("p", "wp"))
     xi, yi, zi = d.variable("interior", split=True)[:3]
     ui, vi = u.bind(x=xi, y=yi, z=zi), wu.bind(x=xi, y=yi, z=zi)
     pp, qi = p.bind(x=xi, y=yi, z=zi), wp.bind(x=xi, y=yi, z=zi)
@@ -473,7 +473,7 @@ def test_periodic_steady_scalar_routes_native_and_reduces():
     dom.tag("bottom", lambda x, y: y < 1e-6)
     dom.tag("top", lambda x, y: y > 1 - 1e-6)
 
-    u, phi = dom.fem_symbols()
+    u, phi = dom.variational_symbols()
     xi, yi, _ = dom.variable("interior", split=True)
     xb, yb, _ = dom.variable("bottom", split=True)
     xt, yt, _ = dom.variable("top", split=True)
@@ -500,7 +500,7 @@ def test_periodic_transient_routes_native_and_reduces():
     dom.tag("right", lambda x, y: (x > 1 - 1e-6) & (y > 1e-6) & (y < 1 - 1e-6))
     dom.tag("bottom", lambda x, y: y < 1e-6)
     dom.tag("top", lambda x, y: y > 1 - 1e-6)
-    u, phi = dom.fem_symbols()
+    u, phi = dom.variational_symbols()
     xi, yi, ti = dom.variable("interior", split=True)
     xb, yb, _ = dom.variable("bottom", split=True)
     xt, yt, _ = dom.variable("top", split=True)
@@ -532,14 +532,14 @@ def test_large_mesh_assembles_without_blowup(vec):
     """
     d = jno.domain(box(0, 0, 1, 1), mesh_size=0.03)  # ~1.4k P1 nodes / ~2.8k cells
     if vec == 1:
-        u, w = d.fem_symbols(names=("u", "w"))
+        u, w = d.variational_symbols(names=("u", "w"))
         xi, yi = d.variable("interior", split=True)[:2]
         xb, yb = d.variable("boundary", split=True)[:2]
         vv = w.bind(x=xi, y=yi)
         f = 2 * PI**2 * sin(PI * xi) * sin(PI * yi)
         cons = [inner(grad(u, [xi, yi]), grad(w, [xi, yi]), n_contract=1) - f * vv, u(xb, yb) - 0.0]
     else:
-        u, w = d.fem_symbols(value_shape=(2,), names=("u", "w"))
+        u, w = d.variational_symbols(value_shape=(2,), names=("u", "w"))
         xi, yi = d.variable("interior", split=True)[:2]
         xb, yb = d.variable("boundary", split=True)[:2]
         eu, ev = symgrad(u, [xi, yi]), symgrad(w, [xi, yi])
@@ -588,7 +588,7 @@ def test_transient_heat_time_dependent_source_routes_native():
     AL = 1.0
     T = 0.5
     d = jno.domain(box(0, 0, 1, 1), mesh_size=0.1, time=(0.0, T, 26))
-    u, w = d.fem_symbols()
+    u, w = d.variational_symbols()
     xi, yi, ti = d.variable("interior", split=True)
     xb, yb = d.variable("boundary", split=True)[:2]
     ci = d.variable("initial", split=True)
@@ -613,7 +613,7 @@ def test_transient_nonhomogeneous_dirichlet_relaxes_to_one():
     ``u ≡ 1``. Exercises constant non-homogeneous Dirichlet on the native transient path (zero mass
     on Dirichlet rows, the lift carried in the affine bias)."""
     d = jno.domain(box(0, 0, 1, 1), mesh_size=0.2, time=(0.0, 0.5, 51))
-    u, w = d.fem_symbols()
+    u, w = d.variational_symbols()
     xi, yi, ti = d.variable("interior", split=True)
     xb, yb = d.variable("boundary", split=True)[:2]
     ci = d.variable("initial", split=True)
@@ -633,7 +633,7 @@ def test_transient_scalar_parametric_routes_native():
     parametric SemidiscreteTimeBlock whose ``operator_fn(t, args)`` re-assembles A(alpha) per step (used by the
     differentiable inverse solve). The free-row operator scales linearly with alpha here."""
     d = jno.domain(box(0, 0, 1, 1), mesh_size=0.2, time=(0.0, 0.3, 16))
-    u, w = d.fem_symbols()
+    u, w = d.variational_symbols()
     xi, yi, ti = d.variable("interior", split=True)
     xb, yb = d.variable("boundary", split=True)[:2]
     ci = d.variable("initial", split=True)
@@ -661,7 +661,7 @@ def test_transient_scalar_parametric_routes_native():
 def _parametric_poisson(mesh_size=0.2):
     """Parametric Poisson ``-alpha Δu = f`` (recovers exact ``u`` at alpha=1)."""
     d = jno.domain(box(0, 0, 1, 1), mesh_size=mesh_size)
-    u, phi = d.fem_symbols()
+    u, phi = d.variational_symbols()
     xi, yi, _ = d.variable("interior", split=True)
     xb, yb, _ = d.variable("boundary", split=True)
     alpha = jno.np.parameter((1,), name="alpha")
@@ -717,7 +717,7 @@ def test_native_field_parameter_routes_native_and_gradient_flows():
     coordinate-function coefficient (P1 interpolation is exact) -> catches gather/node-order bugs;
     and ∂(solve)/∂k flows through the gather (finite-difference check)."""
     d = jno.domain(box(0, 0, 1, 1), mesh_size=0.25)
-    u, phi = d.fem_symbols()
+    u, phi = d.variational_symbols()
     xi, yi, _ = d.variable("interior", split=True)
     xb, yb, _ = d.variable("boundary", split=True)
     ui, vi = u.bind(x=xi, y=yi), phi.bind(x=xi, y=yi)

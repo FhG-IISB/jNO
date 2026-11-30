@@ -538,6 +538,7 @@ class FEMParticipant(Participant):
         from ..trace import TrialFunction
 
         n = _unwrap(node)
+        n = getattr(getattr(n, "model", None), "__dict__", {}).get("_unknown_symbol") or n  # a `d.unknown()` field
         if not isinstance(n, TrialFunction):
             return False
         keys = getattr(self.problem, "_block_field_keys", None) or getattr(self.problem, "_trial_field_keys", None)

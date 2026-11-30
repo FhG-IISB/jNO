@@ -3144,6 +3144,11 @@ class FieldViewWithPartials(ScalarView):
                     tie_tags, extra = prior, _tag_of_coord_vars(other_cv)
                 else:
                     tie_tags = (_tag_of_coord_vars(cv), _tag_of_coord_vars(other_cv))
+            elif conflict and _tag_of_coord_vars(cv) != _tag_of_coord_vars(other_cv):
+                # Two regions in one expression (`ui.x * vi.x - g * v.bind(x=xr, y=yr)`): no single binding
+                # describes it. Keep this side's binding and BOTH regions in `_coord_sets`, as the view of a FEM
+                # trial symbol does, so jno.fem sees the term as mixed and refuses it by name.
+                pass
             else:
                 merged = dict(cv)
                 for name, var in other_cv.items():

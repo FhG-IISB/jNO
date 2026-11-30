@@ -38,7 +38,7 @@ def _dense(M):
 
 
 def _poisson(d):
-    u, w = d.fem_symbols(names=("u", "w"))
+    u, w = d.variational_symbols(names=("u", "w"))
     xi, yi = d.variable("interior", split=True)[:2]
     xb, yb = d.variable("boundary", split=True)[:2]
     vv = w.bind(x=xi, y=yi)
@@ -87,7 +87,7 @@ def test_transient_block_M_A_are_bcoo_matvec_exact():
     """The transient semidiscrete block carries BCOO ``M`` / ``A``; matvec equals the dense matvec,
     and the block integrates to a finite, bounded field."""
     d = jno.domain(box(0, 0, 1, 1), mesh_size=0.2, time=(0.0, 0.05, 5))
-    u, w = d.fem_symbols()
+    u, w = d.variational_symbols()
     xi, yi, ti = d.variable("interior", split=True)
     xb, yb = d.variable("boundary", split=True)[:2]
     ci = d.variable("initial", split=True)
@@ -223,7 +223,7 @@ def test_a_remeshed_domain_does_not_reuse_a_stale_plan():
     sols, nnzs = [], []
     for res in (6, 9):
         d = jno.domain(box(0.0, 0.0, 1.0, 1.0), mesh_size=1.0 / res)
-        u, v = d.fem_symbols()
+        u, v = d.variational_symbols()
         xi, yi = d.variable("interior", split=True)[:2]
         xb, yb = d.variable("boundary", split=True)[:2]
         ui, vi = u.bind(x=xi, y=yi), v.bind(x=xi, y=yi)

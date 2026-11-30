@@ -2349,6 +2349,12 @@ class domain(MeshIOMixin):
             return trial
         from ..architectures.models import parameter
 
+        if getattr(self, "mesh", None) is None:
+            raise RuntimeError(
+                "domain.unknown(): this domain has no mesh yet, and a field's values live on its nodes. Build it "
+                "first (`d.build_mesh(size)` for a Shapely geometry), or make the domain from a `jno.shape`, which "
+                "meshes when a mesh is needed."
+            )
         u = parameter(trial)  # a valued P1 nodal field sized to this mesh (jno.fdm solves for its values)
         # In jno.fem the same object IS the trial function: the assembler lowers it onto this symbol.
         u.model._unknown_symbol = trial

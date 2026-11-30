@@ -402,6 +402,7 @@ def derived(fn: Callable, *, inputs, on, every: str = "residual", params=None):
 
     def _field(obj, what):
         node = getattr(obj, "_expr", obj)
+        node = _unknown_symbol_of(node) or node  # a `d.unknown()` field stands for its trial symbol
         if getattr(node, "field_key", None) is None:
             raise TypeError(
                 f"jno.derived: {what} must be a trial function of this form (or a bound view of one, "
@@ -524,6 +525,9 @@ def _lower_unknowns(obj: Any, only: Any = None) -> Any:
         cv = getattr(obj, "_coord_vars", None)
         if cv and "_coord_vars" not in getattr(out, "__dict__", {}):
             out._coord_vars = dict(cv)
+        sets = getattr(obj, "_coord_sets", None)  # every region the view's arithmetic combined (a mixed term)
+        if sets and "_coord_sets" not in getattr(out, "__dict__", {}):
+            out._coord_sets = list(sets)
         tie = getattr(obj, "_periodic_tie", None)  # `u(A) - u(B)`: the view is where the two regions survive
         if tie is not None:
             out._periodic_tie = tie
@@ -854,7 +858,10 @@ def _contains_network_call(constraint: Any) -> bool:
     system whose kernel re-evaluates the network at the quadrature points)."""
     from .utils.solver.parametric_helpers import _is_runtime_scalar_parameter
 
-    return any(isinstance(n, ModelCall) and not _is_runtime_scalar_parameter(n) for n in _walk(_bare(constraint)))
+    return any(
+        isinstance(n, ModelCall) and not _is_runtime_scalar_parameter(n) and _unknown_symbol_of(n) is None
+        for n in _walk(_bare(constraint))
+    )
 
 
 def _discover_domain(constraints: List[Any]):
@@ -1302,7 +1309,7 @@ Solution.__hash__ = None
 def _field_names(constraints: List[Any]) -> Dict[Any, str]:
     """``{field_key: symbol name}`` — so a diagnostic can say ``'v'`` rather than a block index."""
     out: Dict[Any, str] = {}
-    for c in constraints:
+    for c in _lower_unknowns(list(constraints)):  # a `d.unknown()` field is named as its trial symbol
         for n in _walk(_bare(c)):
             if isinstance(n, TrialFunction):
                 out.setdefault(getattr(n, "field_key", n.op_id), str(getattr(n, "name", "?")))
