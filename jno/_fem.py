@@ -459,18 +459,25 @@ def _unknown_symbol_of(node: Any) -> Any:
     return None
 
 
-def _lower_unknowns(obj: Any) -> Any:
+def _lower_unknowns(obj: Any, only: Any = None) -> Any:
     """Replace every ``domain.unknown()`` field in a term (or a list of terms) by its trial symbol.
 
     One object serves FEM and FDM: ``jno.fdm`` consumes the unknown's values, ``jno.fem`` its symbol.
     The substitution happens once, at the door, so every classification site downstream sees an ordinary
     ``TrialFunction`` -- exactly what ``fem_symbols`` would have produced. A view's bound coordinates (the
-    region of ``u(xb, yb) - g``) are carried over to the rewritten term."""
+    region of ``u(xb, yb) - g``) are carried over to the rewritten term.
+
+    ``only(symbol) -> bool`` restricts the lowering to some unknowns: a coupling condition lowers the fields of
+    its ``jno.fem`` problems and keeps a ``jno.fdm`` / ``jno.fvm`` problem's unknowns as they are."""
     from .trace import substitute
 
+    def symbol_of(n):
+        sym = _unknown_symbol_of(n)
+        return sym if sym is None or only is None or only(sym) else None
+
     if isinstance(obj, (list, tuple)):
-        return type(obj)(_lower_unknowns(o) for o in obj)
-    sym = _unknown_symbol_of(_bare(obj))
+        return type(obj)(_lower_unknowns(o, only) for o in obj)
+    sym = symbol_of(_bare(obj))
     if sym is not None:
         return sym
     bare = _bare(obj)
@@ -481,30 +488,37 @@ def _lower_unknowns(obj: Any) -> Any:
     if isinstance(bare, HistoryRef):
         # `u.i(k)` on an unknown reads the history of its trial symbol: the buffer is keyed by the field's
         # identity, so the read and the `.evolves` update (lowered below) must name the same symbol.
-        sym = _unknown_symbol_of(bare.target)
+        sym = symbol_of(bare.target)
         return obj if sym is None else HistoryRef(sym, bare.offset)
 
     if isinstance(bare, StateUpdate):
         # `_walk` does not descend into a state update (it is pulled out of the weak-form classification),
         # so its state field and formula are lowered here, each like a term of its own.
-        target, formula = _lower_unknowns(bare.target), _lower_unknowns(bare.expr)
+        target, formula = _lower_unknowns(bare.target, only), _lower_unknowns(bare.expr, only)
         if target is bare.target and formula is bare.expr:
             return obj
         return StateUpdate(target, formula, region=bare.region)
 
     nodes = list(_walk(bare))
-    mapping = {n: _unknown_symbol_of(n) for n in nodes if _unknown_symbol_of(n) is not None}
+    mapping = {n: symbol_of(n) for n in nodes if symbol_of(n) is not None}
     for n in nodes:
-        if isinstance(n, HistoryRef) and _unknown_symbol_of(n.target) is not None:
-            mapping[n] = HistoryRef(_unknown_symbol_of(n.target), n.offset)
-    if not mapping:
-        return obj
+        if isinstance(n, HistoryRef) and symbol_of(n.target) is not None:
+            mapping[n] = HistoryRef(symbol_of(n.target), n.offset)
+
+    def has_unknown(node):  # `_walk` stops at a TemporalDerivative, so look into its target too (`.tt` nests two)
+        return any(
+            symbol_of(m) is not None or (isinstance(m, TemporalDerivative) and has_unknown(m.target)) for m in _walk(node)
+        )
+
     for n in nodes:
         # A nodal field's `.t` is the strong-form TemporalDerivative (a cross-step difference for jno.fdm);
         # the weak-form time derivative of a trial is a Jacobian in the time coordinate, which is what the
-        # fem_symbols view builds and what the transient classifier looks for.
-        if isinstance(n, TemporalDerivative) and any(_unknown_symbol_of(m) is not None for m in _walk(n.target)):
-            mapping[n] = Jacobian(_lower_unknowns(n.target), [n.time_var])
+        # fem_symbols view builds and what the transient classifier looks for. Checked before the early
+        # return below: a term whose only unknown sits under `.t` / `.tt` has nothing else to lower.
+        if isinstance(n, TemporalDerivative) and has_unknown(n.target):
+            mapping[n] = Jacobian(_lower_unknowns(n.target, only), [n.time_var])
+    if not mapping:
+        return obj
     out = substitute(bare, mapping)
     if _is_view(obj):
         cv = getattr(obj, "_coord_vars", None)
@@ -2356,7 +2370,17 @@ def _eval_value_node_at(
         context[tag] = nrm
     for tag in temporal:
         context[tag] = jnp.full((pts.shape[0], 1), t, dtype=pts.dtype)
-    return jnp.reshape(TraceEvaluator(table).evaluate(value_node, context=context), (-1,))
+    vals = jnp.asarray(TraceEvaluator(table).evaluate(value_node, context=context))
+    n = pts.shape[0]
+    if n > 1 and vals.ndim >= 2 and vals.shape[0] != n and n in vals.shape[1:]:
+        # Flattened, a value with its points on a later axis interleaves wrongly: `jno.np.stack((g0, g1))` is
+        # (2, n, 1), read node-major as (n, 2) it pairs g0 of one point with g0 of the next. Refuse it.
+        raise ValueError(
+            f"jno.fem: a condition value of shape {tuple(vals.shape)} at {n} points has its points on a later axis, "
+            "with the components first (as jno.np.stack(...) puts them). Write the vector value as a tuple of "
+            "components, `u(xb, yb) - (g0, g1)`, which puts the points first."
+        )
+    return jnp.reshape(vals, (-1,))
 
 
 def _is_normal_variable(v: Any) -> bool:
@@ -2938,7 +2962,7 @@ class FEM:
         """Per-field DOF ``slice``s into the flat solution (``None`` without block structure).
 
         The structural handle block preconditioners build on: ``jno.precond.block_diag`` /
-        ``triangular`` resolve their field arguments to these slices (see ``docs/solvers.md``).
+        ``triangular`` resolve their field arguments to these slices (see ``docs/methods/solvers/preconditioners.md``).
         These always slice the FULL solution. When a periodic tie, slip ``n·u = 0`` or hanging-node
         constraint makes the solve run on the reduced ``P^T A P``, a preconditioner is handed the
         per-field slices of that reduced system instead (``PrecondContext.blocks``)."""
@@ -3267,7 +3291,7 @@ class FEM:
         linear transient march, and a NONLINEAR solve or march -- which has no operator to partition, so
         its cells are split instead (one all-reduce per residual or ``J.v``). Sparse-direct branches
         (periodic, 1-D, fused-complex, ``lu``) cannot; ``adapt=``, moving geometry and a deferred node
-        evaluated by ``crux`` are not wired. ``docs/fem/inverse.md`` has the full table.
+        evaluated by ``crux`` are not wired. ``docs/methods/fem/inverse.md`` has the full table.
 
         ``profile=True`` runs the (eager, non-parametric) solve inside a JAX Perfetto trace, prints the DOF
         count + wall time, and writes the trace to ``./jno_traces`` — like ``jno.core.solve(profile=True)``.
@@ -3602,7 +3626,7 @@ class FEM:
         linear transient march, and a NONLINEAR solve or march -- which has no operator to partition, so
         its cells are split instead (one all-reduce per residual or ``J.v``). Sparse-direct branches
         (periodic, 1-D, fused-complex, ``lu``) cannot; ``adapt=``, moving geometry and a deferred node
-        evaluated by ``crux`` are not wired. ``docs/fem/inverse.md`` has the full table.
+        evaluated by ``crux`` are not wired. ``docs/methods/fem/inverse.md`` has the full table.
 
         ``profile=True`` runs the (eager, non-parametric) solve inside a JAX Perfetto trace, prints the DOF
         count + wall time, and writes the trace to ``./jno_traces`` — like ``jno.core.solve(profile=True)``.
@@ -3836,7 +3860,7 @@ class FEM:
             # caller to raise to. `block_until_ready` first: the callback fires while the compiled
             # program runs, so an un-materialised result may not have recorded yet. Only on a
             # CONCRETE result -- under an outer jit/grad/vmap the solve returns a tracer, nothing has
-            # run, and there is nothing to drain (the limitation is documented in docs/solvers.md).
+            # run, and there is nothing to drain (the limitation is documented in docs/methods/solvers/diagnostics.md).
             if not any(isinstance(v, jax.core.Tracer) for v in jax.tree_util.tree_leaves(result)):
                 try:
                     jax.block_until_ready(result)  # an asynchronous failure surfaces here
@@ -5490,6 +5514,10 @@ class FEM:
                     "in the jno.fem([...]) term list (a Neumann/Robin flux, a slip condition), or read "
                     "the quantity as a volume term."
                 )
+            # Point its coordinates at the quadrature pool, as the build does with its own terms: a region
+            # variable asked for again (`d.variable("top")` a second time) is a new object still tagged with
+            # the region, and would otherwise be read at the region's sample points instead of the quadrature's.
+            _retag_coords_for_quadrature(t, support, region)
             (vol_bares.append(bare) if support == "volume" else b_bares.setdefault(region, []).append(bare))
         return _as_flat(factory(vol_bares, b_bares or None)(jnp.asarray(u).reshape(-1), t_eval, args))
 
@@ -8354,7 +8382,7 @@ def fem(
             ``k`` with the Gauss-Lobatto-Legendre rule at its own nodes (``k + 1`` points per axis, exact to
             degree ``2k - 1``): the spectral-element rule, under which the mass matrix is diagonal (exact
             lumping) and the stiffness of an affine cell stays exact. ``None`` (the default) is the Gauss rule
-            of ``quad_degree``. See docs/spectral.md.
+            of ``quad_degree``. See docs/methods/spectral.md.
         matrix_free: ``True`` applies a steady linear operator through its element residual and never stores
             it: ``fem.operator`` is ``(A, b)`` with ``A`` a matvec (``A @ v``, ``A.diag()``, ``A.T``), solved by
             Jacobi-preconditioned BiCGStab or the Krylov slot you pass (``linear=jno.solve.cg()``). On a
@@ -8510,7 +8538,7 @@ def _fem_impl(
             ``k`` with the Gauss-Lobatto-Legendre rule at its own nodes (``k + 1`` points per axis, exact to
             degree ``2k - 1``): the spectral-element rule, under which the mass matrix is diagonal (exact
             lumping) and the stiffness of an affine cell stays exact. ``None`` (the default) is the Gauss rule
-            of ``quad_degree``. See docs/spectral.md.
+            of ``quad_degree``. See docs/methods/spectral.md.
         matrix_free: ``True`` applies a steady linear operator through its element residual and never stores
             it: ``fem.operator`` is ``(A, b)`` with ``A`` a matvec (``A @ v``, ``A.diag()``, ``A.T``), solved by
             Jacobi-preconditioned BiCGStab or the Krylov slot you pass (``linear=jno.solve.cg()``). On a
@@ -8584,7 +8612,7 @@ def _fem_impl(
     # A function in the term list is not a term: a nonlocal term is written as math (d.irradiation(T) for
     # radiation, (expr * dV).integrate() - P for an integral equation) and lowered by jno.fem itself.
     for c in constraints:
-        if callable(c) and not isinstance(c, Placeholder):
+        if callable(c) and not isinstance(c, Placeholder) and not _is_view(c):  # a bound view is callable too
             raise TypeError(
                 f"jno.fem: got a callable {type(c).__name__!s} in the term list. Terms are written as math, not as "
                 "residual functions: radiation is d.eps(T) * (SIGMA * T**4 - d.irradiation(T)) * v * dS, an integral "

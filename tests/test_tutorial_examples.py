@@ -1,4 +1,4 @@
-"""Subprocess-based runner for every tutorial under ``docs/tutorial_examples/``.
+"""Subprocess-based runner for every tutorial under ``docs/tutorials/``.
 
 Each tutorial script is the **single source of truth** for both the user-facing
 documentation (rendered through ``--8<--`` includes in mkdocs-material) and for
@@ -21,7 +21,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).parent.parent
-TUT_DIR = ROOT / "docs" / "tutorial_examples"
+TUT_DIR = ROOT / "docs" / "tutorials"
 SCRIPTS = sorted(p for p in TUT_DIR.rglob("*.py") if not p.name.startswith("_"))
 
 # Default per-tutorial timeout (seconds). Tutorials should be quick by design;

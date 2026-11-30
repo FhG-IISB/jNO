@@ -2144,12 +2144,95 @@ class ENGDCallback(Callback):
         return {**grads, self._lid: self._unravel(nat_flat)}
 
 
+class SnapshotCallback(Callback):
+    """Keep the values of chosen parameters every ``every`` epochs, e.g. a design for an animation.
+
+    ``frames[k]`` is a list with one flat array per parameter, in the order given, taken at epoch
+    ``epochs[k]`` after that epoch's update -- so the last frame of a run is the design the solve returns.
+    Epochs are counted as ``solve()`` reports them.
+
+    Args:
+        params: One trainable parameter (``jno.np.parameter``, ``d.variable(...).trainable()``, a network)
+            or a list of them.
+        every: Record every *n*-th epoch, starting at epoch 0. Default ``1``.
+    """
+
+    def __init__(self, params: Any, every: int = 1) -> None:
+        params = list(params) if isinstance(params, (list, tuple)) else [params]
+        ids = [getattr(getattr(p, "model", None), "layer_id", None) for p in params]
+        bad = [type(p).__name__ for p, i in zip(params, ids) if i is None]
+        if bad:
+            raise TypeError(
+                f"jno.callbacks.snapshot records trainable parameters (jno.np.parameter, .trainable(), a network); "
+                f"got {', '.join(bad)}."
+            )
+        if int(every) < 1:
+            raise ValueError(f"jno.callbacks.snapshot: every must be >= 1, got {every!r}.")
+        self.every, self._ids = int(every), ids
+        self.epochs: list = []
+        self.frames: list = []
+
+    # docstring-from: jno.utils.adaptive.callbacks.Callback.on_epoch_end
+    def on_epoch_end(self, **kwargs) -> bool:
+        """Called at the end of every outer training step.
+
+        Keyword Args:
+            epoch (int): Current epoch number (0-indexed).
+            trainable: Trainable parameter pytree (Equinox partition).
+            opt_states: ``dict[str, optax.OptState]`` per-model optimizer states.
+            rng: Current JAX PRNG key.
+            total_loss: Scalar total loss (JAX array, still on device).
+            individual_losses: Per-constraint losses (JAX array).
+            log: Logger instance (when called from ``core.solve``).
+
+        Returns:
+            ``True`` to request early termination of the training loop,
+            ``False`` (default) to continue.
+        """
+        import equinox as eqx
+
+        epoch, trainable = kwargs["epoch"], kwargs["trainable"]
+        if epoch % self.every:
+            return False
+        missing = [i for i in self._ids if i not in trainable]
+        if missing:
+            raise KeyError(
+                "jno.callbacks.snapshot: a recorded parameter is not trained in this solve (frozen, or not part of "
+                "this problem); snapshot only the parameters the solve updates."
+            )
+        leaves = lambda i: [
+            np.ravel(np.asarray(a)) for a in jax.tree_util.tree_leaves(trainable[i]) if eqx.is_inexact_array(a)
+        ]
+        self.frames.append([np.concatenate(leaves(i)) for i in self._ids])
+        self.epochs.append(int(epoch))
+        return False
+
+
 class callbacks:
     """Factory helpers for built-in adaptive training callbacks.
 
     The methods below mirror callback constructor signatures so users get
     accurate autocomplete, type hints, and inline documentation.
     """
+
+    #: The base class of every callback: subclass it and override the hooks you need.
+    Callback = Callback
+
+    @staticmethod
+    def snapshot(params: Any, every: int = 1) -> SnapshotCallback:
+        """Create a :class:`SnapshotCallback`: the values of ``params`` every ``every`` epochs.
+
+        Args:
+            params: One trainable parameter or a list of them.
+            every: Record every *n*-th epoch, starting at epoch 0.
+
+        Example::
+
+            snap = jno.callbacks.snapshot([rho, mesh_x], every=2)
+            crux.solve(400, callbacks=[snap])
+            rho_k, mesh_x_k = snap.frames[k]   # flat arrays, taken at epoch snap.epochs[k]
+        """
+        return SnapshotCallback(params, every=every)
 
     @staticmethod
     def checkpoint(

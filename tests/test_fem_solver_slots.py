@@ -592,14 +592,14 @@ def test_repeated_solves_do_not_recompile():
 def test_warm_start_payoff_is_set_by_the_error_spectrum_not_its_norm():
     """A warm start is worth what its error's SPECTRUM is worth, not what its norm is.
 
-    Documented in ``docs/solvers.md`` ("Warm starts -- what ``x0=`` actually buys"): the fraction of
+    Documented in ``docs/methods/solvers/linear.md`` ("Warm starts -- what ``x0=`` actually buys"): the fraction of
     Krylov iterations saved is ``log10(1/eps) / log10(1/rtol)`` for a *smooth* guess, and a *rough*
     guess of the same norm buys nothing at all. That second half is the one that matters -- it is why
     a neural surrogate makes a poor ``x0`` -- so it is pinned here rather than left to the prose.
 
     The oracle is a controlled perturbation of the exact solution: same relative norm, two different
     spectra. Iterations are counted with SciPy's callback on the assembled operator, which is the
-    bring-your-own-solver contract ``docs/solvers.md`` already documents.
+    bring-your-own-solver contract ``docs/methods/solvers/diagnostics.md`` already documents.
     """
     scipy_sparse = pytest.importorskip("scipy.sparse")
     spla = pytest.importorskip("scipy.sparse.linalg")
@@ -649,7 +649,7 @@ def test_warm_start_payoff_is_set_by_the_error_spectrum_not_its_norm():
 def test_a_subspace_is_worth_more_in_the_preconditioner_than_in_x0():
     """A subspace buys more as a COARSE SPACE than as a warm start, and the two differ in kind.
 
-    Documented in ``docs/solvers.md`` ("A learned subspace is worth far more than a learned point").
+    Documented in ``docs/methods/solvers/linear.md`` ("A learned subspace is worth far more than a learned point").
     ``x0`` removes decades of initial residual -- a constant offset, fixed by the log law. A
     coarse-space correction ``M^-1 = diag^-1 + U (U^T A U)^-1 U^T`` (Nicolaides, SINUM 24(2), 1987,
     355; Frank & Vuik, SISC 23(2), 2001, 442) removes those modes from the SPECTRUM instead, which is

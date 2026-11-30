@@ -1176,8 +1176,12 @@ class core:
         Returns:
             list: the wrapped constraints, in order.
         """
+        from .trace.views import _VIEW_TYPES
+
         wrapped: List[Any] = []
         for expr in constraints:
+            if isinstance(expr, _VIEW_TYPES):
+                expr = expr._expr  # a typed view (`u.x`, `(...).integrate()` on a bound field) is its Placeholder
             if isinstance(expr, (OperationDef, OperationCall)):
                 wrapped.append(expr)
             elif isinstance(expr, Hessian) and isinstance(expr.target, (OperationDef, OperationCall)):
@@ -3551,7 +3555,7 @@ class core:
                 # This is correct for SAEM-style joint inference but
                 # is NOT the same as running K independent
                 # head+body solves.  Documented in
-                # docs/training/bayesian.md (Pattern B section); the
+                # docs/ml/bayesian.md (Pattern B section); the
                 # warning here makes the trade-off visible at
                 # solve-start so users can decide whether it matches
                 # their inference goal.
@@ -4859,8 +4863,10 @@ class core:
                 _step_t0 = time.perf_counter()
 
                 # --- adaptive host-side resampling at outer-step boundaries ---
+                # counted across solve() calls, as the learning-rate schedules count (`base_epoch`)
+                rs_epoch = self._total_epochs + epoch
                 if has_resampling and strategies:
-                    due = [(tag, strat) for tag, strat in strategies.items() if strat.should_resample(epoch)]
+                    due = [(tag, strat) for tag, strat in strategies.items() if strat.should_resample(rs_epoch)]
                     if due:
                         full_models = eqx.combine(trainable, frozen_arrays, static)
                         full_models = _paramax.unwrap(full_models)
@@ -4983,7 +4989,7 @@ class core:
                                         combined[b],
                                         self.domain,
                                         tag,
-                                        epoch,
+                                        rs_epoch,
                                         b_key,
                                         candidates=candidates_pts,
                                     )
@@ -5024,8 +5030,8 @@ class core:
                                 new_nrms_bn = jnp.stack(new_nrm_batches, axis=0)  # (B, N, D)
                                 full_context[normal_tag] = jnp.tile(new_nrms_bn[:, None, :, :], (1, T, 1, 1))
                                 self.domain.context[normal_tag] = np.asarray(full_context[normal_tag])
-                            strategy.update_epoch(epoch)
-                            self.log.info(f"Resampled {tag} points (epoch {epoch + 1})")
+                            strategy.update_epoch(rs_epoch)
+                            self.log.info(f"Resampled {tag} points (epoch {rs_epoch + 1})")
                             updated = True
 
                         if updated:

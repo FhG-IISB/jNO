@@ -329,7 +329,7 @@ def _unit_scaled(M, b):
     return lambda r: scale * M(r)
 
 
-def _krylov(name: str, tol: float, atol: float, maxiter: Optional[int], **fixed):
+def _krylov(name: str, tol: float, atol: float, maxiter: Optional[int], truncate: bool = False, **fixed):
     # Routed through `_firewalled` for the same reason the raw solvers are: `jax.scipy.sparse.linalg`
     # wraps itself in `custom_linear_solve`, so its transpose solve is JAX's -- out of reach, and
     # unchecked. Taking the firewall ourselves makes the adjoint an explicit call we can gate, and
@@ -401,40 +401,56 @@ def _krylov(name: str, tol: float, atol: float, maxiter: Optional[int], **fixed)
                 return _scaled_gmres(mv, rhs, x0=x0, tol=tol_, atol=atol, maxiter=maxiter, M=M, **fixed)[0]
 
         gate = None if atol or rtol is not None else tol
-        return _firewalled(raw, op, b, M=M, x0=x0, symmetric=(name == "cg"), name=name, tol=gate)
+        return _firewalled(raw, op, b, M=M, x0=x0, symmetric=(name == "cg"), name=name, tol=gate, check=not truncate)
 
     # `key` must name every argument that changes the iteration -- see LinearSolver. `fixed` is
     # per-method extra configuration (GMRES's restart), so it goes in sorted rather than by position.
     return LinearSolver(
         _fn,
         name=name,
-        key=(tol, atol, maxiter, tuple(sorted(fixed.items()))),
-        settings=dict(tol=tol, atol=atol, maxiter=maxiter, **fixed),
+        key=(tol, atol, maxiter, truncate, tuple(sorted(fixed.items()))),
+        settings=dict(tol=tol, atol=atol, maxiter=maxiter, truncate=truncate, **fixed),
         accepts_rtol=True,
     )
 
 
-def cg(*, tol: float = 1e-8, atol: float = 0.0, maxiter: Optional[int] = 20_000) -> LinearSolver:
+def cg(*, tol: float = 1e-8, atol: float = 0.0, maxiter: Optional[int] = 20_000, truncate: bool = False) -> LinearSolver:
     """Conjugate gradients (``jax.scipy.sparse.linalg.cg``) -- **symmetric positive-definite**
     systems only (Poisson, elasticity, mass matrices). Cheapest per iteration; takes ``M`` and
-    ``x0``. Implicitly differentiable upstream via ``lax.custom_linear_solve``."""
-    return _krylov("cg", tol, atol, maxiter)
+    ``x0``. Implicitly differentiable upstream via ``lax.custom_linear_solve``.
+
+    ``truncate=True`` returns the iterate the loop stops at, after ``maxiter`` steps or at ``tol``, without the
+    residual check that otherwise refuses an unconverged solve: ``cg(maxiter=k, truncate=True)`` is iterate
+    ``k`` from ``x0``, to watch the error fall step by step. Not for answers: nothing says it converged."""
+    return _krylov("cg", tol, atol, maxiter, truncate)
 
 
-def bicgstab(*, tol: float = 1e-8, atol: float = 0.0, maxiter: Optional[int] = 20_000) -> LinearSolver:
+def bicgstab(
+    *, tol: float = 1e-8, atol: float = 0.0, maxiter: Optional[int] = 20_000, truncate: bool = False
+) -> LinearSolver:
     """BiCGStab (``jax.scipy.sparse.linalg.bicgstab``) -- general non-symmetric systems.
     With ``precond=jno.precond.jacobi()`` this reproduces the historic ``fem.solve()``
-    steady-linear default exactly."""
-    return _krylov("bicgstab", tol, atol, maxiter)
+    steady-linear default exactly.
+
+    ``truncate=True`` returns the iterate the loop stops at, after ``maxiter`` steps or at ``tol``, without the
+    residual check that otherwise refuses an unconverged solve: ``bicgstab(maxiter=k, truncate=True)`` is iterate
+    ``k`` from ``x0``, to watch the error fall step by step. Not for answers: nothing says it converged."""
+    return _krylov("bicgstab", tol, atol, maxiter, truncate)
 
 
-def gmres(*, tol: float = 1e-8, atol: float = 0.0, maxiter: Optional[int] = None, restart: int = 30) -> LinearSolver:
+def gmres(
+    *, tol: float = 1e-8, atol: float = 0.0, maxiter: Optional[int] = None, restart: int = 30, truncate: bool = False
+) -> LinearSolver:
     """Restarted GMRES (:func:`jno.utils.solver.krylov.gmres_chunked`) --
     non-symmetric systems where BiCGStab's erratic convergence hurts; memory grows with ``restart``.
     Stops on the preconditioned residual, as JAX's GMRES does. For an *iterative*
     (e.g. multigrid-with-tolerance) preconditioner a flexible variant (FGMRES) is required --
-    planned; see ``plans/fem-solver-api.md``."""
-    return _krylov("gmres", tol, atol, maxiter, restart=restart)
+    planned; see ``plans/fem-solver-api.md``.
+
+    ``truncate=True`` returns the iterate the loop stops at, after ``maxiter`` steps or at ``tol``, without the
+    residual check that otherwise refuses an unconverged solve: ``gmres(maxiter=k, truncate=True)`` is the iterate
+    after ``k`` steps from ``x0``, to watch the error fall step by step. Not for answers: nothing says it converged."""
+    return _krylov("gmres", tol, atol, maxiter, truncate, restart=restart)
 
 
 def _raw_on(raw, mv, rhs, M, x0, side):
@@ -461,7 +477,7 @@ def _counting(counted, who: str):
     return raw
 
 
-def _firewalled(raw, op: LinearOperator, b, *, M, x0, symmetric: bool, name: str, tol=None):
+def _firewalled(raw, op: LinearOperator, b, *, M, x0, symmetric: bool, name: str, tol=None, check: bool = True):
     """Run a raw (non-differentiable) iteration inside ``lax.custom_linear_solve``.
 
     The differentiability firewall: gradients w.r.t. ``b`` and anything the matvec closes over
@@ -475,6 +491,8 @@ def _firewalled(raw, op: LinearOperator, b, *, M, x0, symmetric: bool, name: str
     # the gate follows the tolerance the solve was asked for (gate_rtol_for): a fixed 1e-4 gate let a
     # solve asked for 1e-8 stop on its step cap at 1.8e-5 and return a 1.7 %-wrong answer without a word
     g = gate_rtol_for(tol)
+    if not check:  # `truncate=True`: the iterate is wanted as it is, converged or not
+        residual_gate = lambda mv, rhs, x, *a, **k: x  # noqa: E731
     fwd = lambda _mv, rhs: residual_gate(
         op.mv, rhs, raw(op.mv, rhs, M=M, x0=x0), f"jno.solve.{name}", side="forward", rtol=g
     )

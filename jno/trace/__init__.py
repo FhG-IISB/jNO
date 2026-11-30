@@ -24,6 +24,14 @@ from ..utils.iree import IREEModel
 from ..utils.logger import get_logger
 
 
+def _components(*cs):
+    """Stack vector components on the last axis: per-point scalars ``(..., n, 1)`` become ``(..., n, k)``, constants
+    broadcast against them. A tuple of components is a vector whose points come first, as everywhere in a trace."""
+    cs = [jnp.asarray(c) for c in cs]
+    cs = [c[..., 0] if c.ndim >= 2 and c.shape[-1] == 1 else c for c in cs]
+    return jnp.stack(jnp.broadcast_arrays(*cs), axis=-1)
+
+
 def _matmul(a, b):
     """``a @ b`` for the ``@`` operators of the trace: small products lowered elementwise (see
     :func:`jno.utils.solver.small_linalg.small_matmul`)."""
@@ -356,6 +364,12 @@ class Placeholder:
             # real operand over (re, im). This is what lets `jno.np.parameter() * E` work on a
             # `fem_symbols(complex=True)` field -- the parametric-complex-Maxwell spelling.
             return NotImplemented
+        if isinstance(other, (tuple, list)) and any(
+            isinstance(c, Placeholder) or isinstance(getattr(c, "_expr", None), Placeholder) for c in other
+        ):
+            # `(g0(x), g1(x))`: a vector whose components are expressions, e.g. the value of a vector Dirichlet
+            # condition `u(xb, yb) - (g0, g1)`. One node, the components on the last axis, as `(0.0, 0.0)` has them.
+            return FunctionCall(_components, [self._wrap(c) for c in other], name="components")
         return Literal(other)
 
     def name(self, label: str) -> "Placeholder":
@@ -1570,7 +1584,7 @@ class Placeholder:
 
         The residual must be written in the standard variational orientation ``a(u,v) - L(v)`` (the
         gradient of an energy), which is what fixes the sign of the multiplier above. A form written
-        with the opposite sign states a different inequality — see ``docs/fem/boundary-conditions.md``."""
+        with the opposite sign states a different inequality — see ``docs/methods/fem/boundary-conditions.md``."""
         return BoundConstraint(self, lo, hi)
 
     def evolves(self, formula, *, region=None) -> "StateUpdate":
@@ -5903,7 +5917,7 @@ class FemLinearSystem:
         values, :meth:`evaluate` forms ``A(θ), b(θ)``, and ``solve_fn`` solves them.
         Gradients flow back to the parameters through ``solve_fn`` — so an inverse
         problem is just ``crux([(fem.solve() - u_obs).mse])`` where ``fem = jno.fem([...])``
-        (the domain is inferred from the solve node; see ``docs/inverse-problems.md``).
+        (the domain is inferred from the solve node; see ``docs/methods/inverse-problems.md``).
 
         ``solve_fn`` is **your** solver: any ``(A, b) -> u`` callable. jNO writes no
         solver code and imposes no library — the default is the differentiable sparse-direct
@@ -8295,6 +8309,9 @@ def collect_operations(expr: Placeholder) -> List[OperationDef]:
             visit(node.target)
         elif isinstance(node, (Integral, IntegralTime, Norm)):
             visit(node.target)
+        elif isinstance(node, Diff):  # `jno.np.diff`: its target and the expression it differentiates by
+            visit(node.target)
+            visit(node.wrt)
         elif isinstance(node, TemporalDerivative):
             visit(node.target)
             if isinstance(node.time_var, Placeholder):
@@ -8365,6 +8382,9 @@ def collect_tags(expr: Placeholder) -> set:
             visit(node.target)
         elif isinstance(node, (Integral, IntegralTime, Norm)):
             visit(node.target)
+        elif isinstance(node, Diff):  # `jno.np.diff`: its target and the expression it differentiates by
+            visit(node.target)
+            visit(node.wrt)
         elif isinstance(node, TemporalDerivative):
             visit(node.target)
             if isinstance(node.time_var, Placeholder):

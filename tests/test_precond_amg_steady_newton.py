@@ -163,7 +163,7 @@ MU, L, H = 0.1, 2.0, 1.0
 def _navier_stokes(periodic):
     """Taylor-Hood channel ``[0, L] x [0, H]``, no-slip walls, driven by a body force that varies along x
     (so the convection ``(u . grad) u`` is not zero), with the CONVECTING velocity lagged (``jno.lag``): the
-    tangent is then the Oseen operator, whose velocity block is AMG-friendly (docs/solvers.md, "The
+    tangent is then the Oseen operator, whose velocity block is AMG-friendly (docs/methods/solvers/preconditioners.md, "The
     momentum block: Picard, not Newton"). ``periodic``: tied in x; else no-slip at both ends too."""
     inner, grad, trace = jno.np.inner, jno.np.grad, jno.np.trace
     d = jno.shape.rect(0.0, 0.0, L, H).structured(n=8).domain()

@@ -762,3 +762,31 @@ def test_a_resampled_boundary_point_keeps_its_own_normal(strategy):
     # the union lookup lands at ~1e-7, looking the points up in the redrawn pool alone gave 3e-3.
     assert np.abs(radius - 0.2).max() < 1e-6, "resampled points must stay on the hole"
     assert np.abs(nrm - exact).max() < 1e-5, "each point must keep the normal belonging to IT"
+
+
+class _Recording(CountingStrategy):
+    """Records the epoch of every resampling event on itself."""
+
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.events = []
+
+    def update_epoch(self, epoch):
+        self.events.append(epoch)
+        super().update_epoch(epoch)
+
+
+def _resample_epochs(chunks):
+    solver, _ = _build_solver(_Recording(resample_every=4, resample_fraction=0.2, start_epoch=6))
+    for n in chunks:
+        solver.solve(epochs=n)
+    return solver.domain._resampling_strategies["interior"].events  # the solver's own copy of the strategy
+
+
+def test_resampling_counts_epochs_across_solve_calls():
+    """Training split into solve() calls resamples at the same epochs as one call: the schedule counts epochs
+    cumulatively, as the learning-rate schedules do. Chunks shorter than start_epoch used to never resample."""
+    one_call = _resample_epochs([20])
+    assert one_call == [6, 10, 14, 18]
+    assert _resample_epochs([5, 5, 5, 5]) == one_call
+    assert _resample_epochs([3, 9, 8]) == one_call

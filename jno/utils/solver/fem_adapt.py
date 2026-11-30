@@ -2887,7 +2887,10 @@ def move_mesh(domain: Any, displacement: np.ndarray, *, copy: bool = True, check
                 "(the mesh would tangle). Take a smaller step, harmonic_extension the boundary motion into "
                 "the interior, or remesh_with_mmg + transfer_solution instead of a connectivity-preserving move."
             )
-    return _domain_from_arrays(domain, new_pts, cells, bfacets, copy=copy)
+    # The cells are the same, so each named volume region keeps its cells: without them a domain of named
+    # bodies would lose the bodies' names on the moved mesh.
+    cell_refs, ref_names = _material_refs(domain, cells.shape[0], dim)
+    return _domain_from_arrays(domain, new_pts, cells, bfacets, copy=copy, cell_refs=cell_refs, ref_names=ref_names)
 
 
 # ---------------------------------------------------------------------------
@@ -5439,6 +5442,28 @@ def _geometry_motion_specs(fem: Any, dom: Any) -> list[dict]:
     return specs
 
 
+def _still_regions(geometry: list) -> tuple:
+    """``(held, moving)`` region tags of the geometry terms: ``held`` those whose velocity is the literal zero
+    (``coord.d(t) - 0`` or ``coord.d(t)``), ``moving`` every other. A vertex named by any term is held on the
+    axes no term names, so a region in ``held`` and in no ``moving`` term does not move."""
+    from ...trace import BinaryOp, Jacobian, Literal, mesh_velocity
+
+    held, moving = set(), set()
+    for term in geometry:
+        term = _unretagged(term)
+        bare = term._expr if hasattr(term, "_expr") else term
+        coord = mesh_velocity(term)[0]
+        zero = isinstance(bare, Jacobian) or (
+            isinstance(bare, BinaryOp)
+            and bare.op in ("-", "+")
+            and isinstance(bare.left, Jacobian)
+            and isinstance(bare.right, Literal)
+            and not np.any(np.asarray(bare.right.value))
+        )
+        (held if zero else moving).add(coord.tag)
+    return tuple(sorted(held)), tuple(sorted(moving))
+
+
 def _unretagged(expr: Any) -> Any:
     """``expr`` with every coordinate the quadrature retag rebound put back on its own region.
 
@@ -6285,7 +6310,13 @@ def run_mesh_motion(
     for _a, _nm in enumerate(_axis_names):
         _all_parts[_a].trainable(name=_nm)
     _coord_ids = np.asarray(d._trainable_coords[0]["ids"], dtype=int)
-    cur = jno.fem(cons, **kw)  # rebuilt ONCE, now parametric in the vertex positions
+    # The sides the geometry terms hold still (`xl.d(tl) - 0`): an essential value g(x, t) there is read at
+    # positions that do not change, so the build may take it. Only for this build, never left on the domain.
+    d.__dict__["_mesh_motion_still"] = _still_regions(fem._geometry)
+    try:
+        cur = jno.fem(cons, **kw)  # rebuilt ONCE, now parametric in the vertex positions
+    finally:
+        d.__dict__.pop("_mesh_motion_still", None)
     block = cur._op
     state = jnp.asarray(block.state0).reshape(-1)
 

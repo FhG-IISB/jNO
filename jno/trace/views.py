@@ -246,9 +246,21 @@ def _carry_coord_sets(new, *operands):
     return new
 
 
+def _field_symbol(expr):
+    """The trial symbol behind a ``d.unknown()`` field, or ``expr`` itself.
+
+    An unknown is a valued field in a view; what ``freeze`` / ``freeze_path`` pin is the trial symbol behind it,
+    the field ``fem_symbols()`` would have handed out (as ``u.test()`` and ``u.pin()`` reach it)."""
+    symbol = getattr(getattr(expr, "model", None), "__dict__", {}).get("_unknown_symbol")
+    return expr if symbol is None else symbol
+
+
 def _tag_of_coord_vars(cv) -> Optional[str]:
-    """The single region tag shared by a bound view's coordinate Variables, or ``None``."""
-    tags = {getattr(v, "tag", None) for v in (cv or {}).values()}
+    """The single region tag shared by a bound view's coordinate Variables, or ``None``.
+
+    The time coordinate carries no region (its tag is the domain's ``__time__``), so it is left out: the
+    full split tuple ``u(*d.variable("A", split=True))`` names region ``A`` as its spatial part does."""
+    tags = {getattr(v, "tag", None) for v in (cv or {}).values() if getattr(v, "axis", "spatial") != "temporal"}
     tags = {t for t in tags if isinstance(t, str)}
     return next(iter(tags)) if len(tags) == 1 else None
 
@@ -457,6 +469,14 @@ class ScalarView(_DelegatesToPlaceholder):
         """
         return _carry_coord_sets(ScalarView(new_expr), self, other)
 
+    def __getitem__(self, key) -> "ScalarView":
+        """An entry of what the view holds: a bound scalar times a tensor, ``(T * eps(w))[..., 0, 1]``, is a
+        scalar view whose expression is the tensor; its entries are indexed as on the tensor itself. The
+        entry keeps the view's binding, so ``.x`` / ``.y`` still work. ``A[i, j]`` is ``A[..., i, j]``."""
+        if isinstance(key, tuple) and key and key[0] is not Ellipsis and all(isinstance(k, int) for k in key):
+            key = (Ellipsis,) + key
+        return self._rewrap(self._expr[key])
+
     def integrate(self, *args, **kwargs) -> "ScalarView":
         """Integrate the underlying field, keeping the view type.
 
@@ -636,11 +656,7 @@ class ScalarView(_DelegatesToPlaceholder):
             if getattr(_var, "_domain", None) is not None:
                 domain, coord_tag = _var._domain, getattr(_var, "tag", None)
                 break
-        # an unknown from `d.unknown()` is a valued field in this view; what is frozen is the trial symbol behind it,
-        # the field `fem_symbols()` would have handed out (as `u.test()` and `u.pin()` reach it)
-        source = self._expr
-        symbol = getattr(getattr(source, "model", None), "__dict__", {}).get("_unknown_symbol")
-        frozen = FrozenField(source if symbol is None else symbol, values, domain=domain, coord_tag=coord_tag)
+        frozen = FrozenField(_field_symbol(self._expr), values, domain=domain, coord_tag=coord_tag)
         if cv:
             return _coords_dispatch(ScalarView(frozen), (), dict(cv))
         return ScalarView(frozen)
@@ -672,7 +688,7 @@ class ScalarView(_DelegatesToPlaceholder):
             if getattr(_var, "_domain", None) is not None:
                 domain, coord_tag = _var._domain, getattr(_var, "tag", None)
                 break
-        field = LoadPathField(self._expr, frames, domain=domain, coord_tag=coord_tag)
+        field = LoadPathField(_field_symbol(self._expr), frames, domain=domain, coord_tag=coord_tag)
         # Return the node itself (a scalar trace expression): a load-path field is consumed by its VALUE in
         # the weak form (e.g. the thermal strain ``β·θ·I``), and the assembler interpolates it at the quad
         # points via the FrozenField path. (Gradients ``.x/.y`` of a per-step field are not exposed.)
@@ -839,7 +855,7 @@ class VectorView(_DelegatesToPlaceholder):
         from . import FrozenField
 
         cv, domain, coord_tag = self._frozen_domain_tag()
-        view = VectorView(FrozenField(self._expr, values, domain=domain, coord_tag=coord_tag))
+        view = VectorView(FrozenField(_field_symbol(self._expr), values, domain=domain, coord_tag=coord_tag))
         return _coords_dispatch(view, (), dict(cv)) if cv else view
 
     def freeze_path(self, frames) -> "VectorView":
@@ -851,7 +867,7 @@ class VectorView(_DelegatesToPlaceholder):
         from . import LoadPathField
 
         cv, domain, coord_tag = self._frozen_domain_tag()
-        view = VectorView(LoadPathField(self._expr, frames, domain=domain, coord_tag=coord_tag))
+        view = VectorView(LoadPathField(_field_symbol(self._expr), frames, domain=domain, coord_tag=coord_tag))
         return _coords_dispatch(view, (), dict(cv)) if cv else view
 
     @property
@@ -1091,8 +1107,16 @@ class VectorView(_DelegatesToPlaceholder):
             # Stack the three scalar components onto a NEW last axis (like ``jacobian``), not ``concat``
             # (concatenate-on-last): for an FEM test function each component is per-DOF ``(n_quad, n_dof)``,
             # which concat would merge into ``(n_quad, 3·n_dof)``; stacking gives the correct
-            # ``(n_quad, n_dof, 3)`` vector. Identical to concat for 1-D (nodal/network) components.
-            return VectorView(FunctionCall(lambda *cs: jnp.stack(cs, axis=-1), [cx, cy, cz], "stack"))
+            # ``(n_quad, n_dof, 3)`` vector. A per-point field's components keep their axis, ``(n, 1)`` (see
+            # ``_component_keeps_axis``): that axis goes before stacking, or the curl is ``(n, 1, 3)`` and a
+            # product with an ``(n, 3)`` field broadcasts to ``(n, n, 3)``.
+            from . import _component_keeps_axis
+
+            if _component_keeps_axis(self._expr):
+                fn = lambda *cs: jnp.stack([c[..., 0] for c in cs], axis=-1)  # noqa: E731
+            else:
+                fn = lambda *cs: jnp.stack(cs, axis=-1)  # noqa: E731
+            return VectorView(FunctionCall(fn, [cx, cy, cz], "stack"))
         raise ValueError("curl requires 2 or 3 spatial variables")
 
     # -- reductions / pairwise --
@@ -3466,6 +3490,39 @@ def _make_named_with_partials_cls(view_cls):
         # No no-args ``grad()`` / ``laplacian()`` convenience methods —
         # tutorials write the explicit form ``u.xx + u.yy`` etc., which reads
         # like the math and is unambiguous about which axes participate.
+
+        def __call__(self, *coords, **named):
+            """The same field at other coordinates: ``u(*d.variable("initial"))`` or ``u(x=x0, t=t0)``.
+
+            Every bound coordinate in the expression is replaced by the one given for it, and the result is
+            bound to the new coordinates, so its ``.x`` / ``.t`` still work. A positional coordinate goes to
+            the bound one on the same axis (``x``, ``y``, ``z`` by dimension, or time), whatever order the
+            network takes its inputs in; a time coordinate with no bound counterpart (a steady binding) is
+            left out. A keyword names the bound coordinate itself.
+            """
+            from . import Variable, substitute
+
+            cv = object.__getattribute__(self, "_coord_vars")
+            axis_of = lambda v: (getattr(v, "axis", "spatial"), tuple(getattr(v, "dim", None) or ()))
+            new = dict(named)
+            for v in coords:
+                names = [n for n, b in cv.items() if axis_of(b) == axis_of(v)]
+                if not names and getattr(v, "axis", "spatial") == "temporal":
+                    continue
+                if len(names) != 1 or names[0] in new:
+                    raise TypeError(
+                        f"calling a bound view: {v!r} matches no single bound coordinate of {sorted(cv)} "
+                        "(or it is given twice); name it, e.g. u(x=x0, t=t0)."
+                    )
+                new[names[0]] = v
+            extra = sorted(set(new) - set(cv))
+            if extra or not new or not all(isinstance(v, Variable) for v in new.values()):
+                raise TypeError(
+                    f"calling a bound view takes coordinate Variables for its bound names {sorted(cv)}; "
+                    f"got {sorted(new) if not extra else extra}."
+                )
+            expr = substitute(self._expr, {cv[n]: v for n, v in new.items()})
+            return _with_scheme(type(self)(expr, {**cv, **new}), getattr(self, "_bind_scheme", None))
 
         @property
         def fd(self):

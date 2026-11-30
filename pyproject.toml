@@ -61,7 +61,7 @@ Changelog = "https://github.com/FhG-IISB/jNO/blob/main/CHANGELOG.md"
 [project.optional-dependencies]
 # NVIDIA GPU support: swaps in the CUDA-capable JAX build. Same version pin as the core `jax`
 # dependency, so the two can never drift apart silently. To pin a specific CUDA toolkit version
-# instead, install JAX from its own index first (see docs/Installation.md).
+# instead, install JAX from its own index first (see docs/getting-started/installation.md).
 cuda = ["jax[cuda]>=0.10.1,<0.11"]
 
 # GPU algebraic multigrid (`jno.solve.amg` / `jno.precond.ams` / inner-AMG smoothers) via jaxamg
@@ -236,6 +236,7 @@ libglu = "*"
 mkdocs = ">=1.6.1,<2"
 mkdocs-material = ">=9.0,<10"
 mkdocstrings-python = ">=1.10"
+mkdocs-redirects = ">=1.2.3,<2"
 pre-commit = ">=4.0"
 pymdown-extensions = ">=10.0"
 wandb = ">=0.26.1,<0.27"

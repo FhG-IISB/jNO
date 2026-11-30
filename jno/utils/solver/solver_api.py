@@ -1675,6 +1675,8 @@ def compose_linear_solve_fn(linear, precond, x0, fem=None, shard=None) -> Callab
             x = _composed_compiled_stated(mat, rhs, x0_flat, _states, linear=linear, keyed=_StateKeyed(precond))
         else:
             x = _composed_compiled(mat, rhs, x0_flat, linear=linear, precond=precond)
+        if (getattr(linear, "settings", None) or {}).get("truncate"):
+            return x  # `truncate=True`: the iterate is wanted as it is, converged or not
         return _maybe_residual_check(op, rhs, x, getattr(linear, "name", "solve"))
 
     return composed_jit

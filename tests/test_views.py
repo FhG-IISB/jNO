@@ -1596,3 +1596,25 @@ def test_numpy_conversion_of_a_traced_node_raises_and_arithmetic_defers():
         np.asarray(node)
     for built in (np.float64(2.0) * node, node * np.float64(2.0), np.ones(1) * node, node + np.ones(1)):
         assert isinstance(built, Placeholder)
+
+
+def test_a_bound_scalar_times_a_tensor_can_be_indexed():
+    """`T.bind(...) * eps(w)` is a tensor scaled by a bound field: `[..., 0, 1]` is its entry, as on `eps(w)` itself
+    -- the component of a temperature-dependent stress, in a weak form."""
+    d = jno.shape.rect(0, 0, 1, 1, size=0.25).domain()
+    x, y, _ = d.variable("interior", split=True)
+    w = d.unknown.vector(2, name="w")
+    v = w.test()
+    pts = np.asarray(d.mesh.points)[:, :2]
+    T = d.unknown(name="T").bind(x=x, y=y).freeze(1.0 + pts[:, 0] * pts[:, 1])
+    eps = lambda f: jno.np.symgrad(f, [x, y])
+    wi, vi = w.bind(x=x, y=y), v.bind(x=x, y=y)
+    scaled = T * eps(wi)
+    assert isinstance(scaled[..., 0, 1], ScalarView) and isinstance(scaled[0, 1], ScalarView)
+    base = jno.np.inner(eps(wi), eps(vi), n_contract=2)
+
+    def stiffness(entry):
+        A = jno.fem([base + entry * eps(vi)[..., 0, 1]]).A
+        return np.asarray(A.todense() if hasattr(A, "todense") else A)
+
+    np.testing.assert_allclose(stiffness(scaled[..., 0, 1]), stiffness(T * eps(wi)[..., 0, 1]), atol=1e-12)

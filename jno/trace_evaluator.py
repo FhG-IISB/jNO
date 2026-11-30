@@ -22,6 +22,8 @@ from .trace import (
     Choice,
     Constant,
     Constraint,
+    Diff,
+    DiffSlot,
     Flow,
     FrozenField,
     FunctionCall,
@@ -749,7 +751,28 @@ class TraceEvaluator:
         (NetworkGradient, "_eval_network_gradient"),
         (Noise, "_eval_noise"),
         (RegionMask, "_eval_region_mask"),
+        (Diff, "_eval_diff"),
+        (DiffSlot, "_eval_diff_slot"),
     ]
+
+    def _eval_diff(self, expr, ctx):
+        """``d(target)/d(wrt)`` at every point, as in ``jno.fem``'s kernel: ``wrt`` is evaluated, and ``target`` again
+        with ``wrt`` replaced by a value slot, so it is a JAX function of that array. The energy is pointwise in
+        ``wrt``, so the gradient of its SUM is the derivative at every point, in ``wrt``'s shape."""
+        wrt_val = self._dispatch(expr.wrt, ctx)
+        rewritten = expr.rewritten()
+        key = expr._slot.key
+
+        def total(value):
+            sub = self._EvalCtx({**ctx.context, key: value}, ctx.var_bindings, ctx.key, ctx.active_region, ctx.roots)
+            return jnp.sum(self._dispatch(rewritten, sub))
+
+        return jax.grad(total)(wrt_val)
+
+    def _eval_diff_slot(self, expr, ctx):
+        if expr.key not in ctx.context:
+            raise RuntimeError(f"jno.np.diff: its value slot ({expr.key}) was evaluated outside the diff.")
+        return ctx.context[expr.key]
 
     def _eval_region_mask(self, expr, ctx):
         """A region indicator read at points: its 0/1 membership must be in the context (a sampler that

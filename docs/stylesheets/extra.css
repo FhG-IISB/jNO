@@ -142,3 +142,36 @@
   -webkit-mask-image: var(--md-admonition-icon--fun-fact);
   mask-image: var(--md-admonition-icon--fun-fact);
 }
+
+/* Tutorial gallery: every card's figure in the same box, whole figure visible, so a wide
+   multi-panel plot and a square field sit in one even grid. */
+.md-typeset .tutorial-cards > ul > li > p:first-child:has(img) {
+  margin: -0.4rem -0.4rem 0.6rem;
+}
+
+.md-typeset .tutorial-cards img {
+  display: block;
+  width: 100%;
+  height: 9.5rem;
+  object-fit: contain;
+  background: var(--md-default-bg-color);
+  border-radius: 0.2rem;
+}
+
+/* Tutorial header line: the method tag(s) and the script download. */
+.md-typeset .tutorial-tag {
+  display: inline-block;
+  padding: 0.05rem 0.55rem;
+  margin-right: 0.3rem;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--jno-brand-1);
+  background: color-mix(in srgb, var(--jno-brand-2) 30%, transparent);
+}
+
+.md-typeset .tutorial-download {
+  margin-left: 0.4rem;
+  font-size: 0.72rem;
+}

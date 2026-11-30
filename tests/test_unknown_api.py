@@ -208,7 +208,29 @@ def _full_matrix_p1(mode):
     ).solve(nonlinear=jno.solve.newton(direct=True, rtol=1e-12, atol=1e-14))
 
 
+def _wave(mode, value_shape=()):
+    """u_tt = lap u: the second time derivative and the velocity initial condition of an unknown."""
+    d = jno.shape.rect(0, 0, 1, 1).structured(n=5).domain(time=(0.0, 0.2, 5))
+    x, y, t = d.variable("interior", split=True)
+    b = d.variable("boundary", split=True)
+    x0, y0, t0 = d.variable("initial", split=True)
+    u, v = _pair(d, mode, **({"value_shape": value_shape} if value_shape else {}))
+    ub, vb = u.bind(x=x, y=y, t=t), v.bind(x=x, y=y)
+    grad = lambda w: J.jacobian(w, [x, y])  # noqa: E731
+    bump = J.sin(np.pi * x0) * J.sin(np.pi * y0)
+    if value_shape:  # the components one by one, as a vector condition with a traced value is written
+        start = [u(x0, y0)[0] - bump, u(x0, y0)[1] - 0.5 * bump]
+        rest = [u(*b) - (0.0, 0.0), u.bind(x=x0, y=y0, t=t0).t - (0.0, 0.0)]
+    else:
+        start = [u(x0, y0) - bump]
+        rest = [u(*b) - 0.0, u.bind(x=x0, y=y0, t=t0).t - 0.0]
+    form = inner(ub.tt, vb, n_contract=len(value_shape)) + inner(grad(u), grad(v), n_contract=len(value_shape) + 1)
+    return jno.fem([form, *start, *rest]).solve().fn()
+
+
 CASES = {
+    "wave": _wave,
+    "wave_vector": lambda mode: _wave(mode, value_shape=(2,)),
     "poisson": _poisson,
     "elasticity": _elasticity,
     "taylor_hood": _taylor_hood,

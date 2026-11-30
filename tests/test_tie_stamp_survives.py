@@ -103,3 +103,26 @@ def test_a_plain_tie_records_no_newcomer(dom):
     u, a, b = _sides(dom)
     assert getattr(u(*a) - u(*b), "_tie_extra", None) is None
     assert getattr(u(*a) - u(*b) - 1.0, "_tie_extra", None) is None
+
+
+@pytest.mark.parametrize("make", ["unknown", "fem_symbols"])
+def test_a_tie_of_full_coordinate_tuples_is_stamped(dom, make):
+    """`u(*a) - u(*b)` with the whole split tuple, trailing time coordinate included, is a tie for a
+    field from `d.unknown()` exactly as for one from `fem_symbols`: the time coordinate carries no region."""
+    u = dom.unknown() if make == "unknown" else dom.fem_symbols()[0]
+    a, b = dom.variable("A", split=True), dom.variable("B", split=True)
+    assert getattr(u(*a) - u(*b), "_periodic_tie", None) == ("A", "B")
+
+
+def test_fem_reads_a_full_tuple_tie_on_an_unknown():
+    d = jno.shape.rect(0, 0, 1, 1, size=0.25).domain()
+    x, y, _ = d.variable("interior", split=True)
+    left, right = d.variable("left", split=True), d.variable("right", split=True)
+    u = d.unknown()
+    v = u.test()
+    ui, vi = u.bind(x=x, y=y), v.bind(x=x, y=y)
+    form = ui.x * vi.x + ui.y * vi.y - vi
+    bottom = d.variable("bottom", split=True)
+    a = np.asarray(jno.fem([form, u(*left) - u(*right), u(*bottom) - 0.0]).solve())
+    b = np.asarray(jno.fem([form, u(*left[:2]) - u(*right[:2]), u(*bottom[:2]) - 0.0]).solve())
+    np.testing.assert_allclose(a, b, atol=1e-12)

@@ -763,7 +763,10 @@ class Rcwa:
             return _collapse([_grid(e)])[0]
 
         grids = [prepare(e) for _, e in layers_spec]
-        thick = [jnp.asarray(1.0 if t is None or t == np.inf else t) for t, _ in layers_spec]
+        # A half-space (None or inf) is a concrete marker; any other thickness may be a traced design value.
+        thick = [
+            jnp.asarray(1.0 if t is None or (_concrete(t) and np.isinf(np.asarray(t)).all()) else t) for t, _ in layers_spec
+        ]
         return grids, thick
 
     def _eigensolve_grids(self, grids, wl, kin):

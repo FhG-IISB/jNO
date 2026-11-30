@@ -135,3 +135,28 @@ def test_region_dofs_names_an_unknown_region():
     fem = jno.fem([jno.np.inner(jno.np.grad(u, X), jno.np.grad(phi, X), 1) - phi, u(*cw) - 0.0])
     with pytest.raises(KeyError, match="unknown region"):
         fem.region_dofs("nope")
+
+
+@pytest.mark.parametrize("region", ["top", "interior"])
+def test_a_region_asked_for_again_reads_back_the_same(region):
+    """A region variable is a name for the region: a second `d.variable(region)` reads a term back exactly as the
+    variables the fem was built with do, on a boundary as in the volume."""
+    d = jno.shape.rect(0, 0, 1, 1, size=0.1).domain()
+    x, y, _ = d.variable("interior", split=True)
+    xt, yt, _ = d.variable("top", split=True)
+    u = d.unknown.scalar()
+    v = u.test()
+    at = lambda f, a, b: f.bind(x=a, y=b)  # noqa: E731
+    fem = jno.fem(
+        [
+            at(u, x, y).x * at(v, x, y).x + at(u, x, y).y * at(v, x, y).y + at(u, x, y) * at(v, x, y),
+            -(1.0 + xt) * at(v, xt, yt),
+        ]
+    )
+    st = fem.solve()
+    built = {"top": (xt, yt), "interior": (x, y)}[region]
+    xn, yn, _ = d.variable(region, split=True)
+    a = np.asarray(fem.eval(built[0] * at(v, *built), st))
+    b = np.asarray(fem.eval(xn * at(v, xn, yn), st))
+    np.testing.assert_allclose(b, a, rtol=1e-12, atol=1e-14)
+    assert np.abs(a).sum() > 0

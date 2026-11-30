@@ -51,6 +51,124 @@ theme:
 
 plugins:
   - search
+  # Every page that moved in the docs reorganisation keeps its old URL, forwarding to the new one.
+  - redirects:
+      redirect_maps:
+        API.md: reference/api.md
+        Differential-Operators.md: guide/operations.md#differentiation
+        Docker.md: getting-started/installation.md#docker
+        Domain-and-Geometry.md: guide/domain-and-geometry.md
+        Getting-Started.md: getting-started/quickstart.md
+        Glossary.md: getting-started/glossary.md
+        Hyperparameter-Tuning.md: ml/hyperparameter-tuning.md
+        Installation.md: getting-started/installation.md
+        Save-Load-and-Configuration.md: reference/save-load-and-configuration.md
+        adaptive/callbacks.md: ml/callbacks.md
+        adaptive/resampling.md: ml/resampling.md
+        adaptive/schedules.md: ml/schedules.md
+        concepts.md: getting-started/concepts.md
+        coupling.md: methods/coupling.md
+        domain-decomposition.md: methods/domain-decomposition.md
+        fdm.md: methods/fdm.md
+        fem/boundary-conditions.md: methods/fem/boundary-conditions.md
+        fem/elements.md: methods/fem/elements.md
+        fem/formulations.md: methods/fem/formulations.md
+        fem/geometry.md: methods/fem/geometry.md
+        fem/index.md: methods/fem/index.md
+        fem/inverse.md: methods/fem/inverse.md
+        fem/limitations.md: methods/fem/limitations.md
+        fem/one-dimensional.md: methods/fem/one-dimensional.md
+        foundation_models/index.md: ml/models.md
+        fvm.md: methods/fvm.md
+        info.md: reference/info.md
+        inverse-problems.md: methods/inverse-problems.md
+        llm.md: reference/llm.md
+        misc.md: index.md
+        misc/callouts.md: reference/docs-style.md
+        misc/wandb.md: ml/wandb.md
+        model-controls/diagnostics.md: guide/operations.md#diagnostics-sweeps-deployment
+        model-controls/index.md: guide/operations.md#part-b-operations-that-require-trainable-parameters
+        model-controls/initialize-dtype-tune.md: guide/operations.md#precision-initialization
+        model-controls/iree.md: ml/iree.md
+        model-controls/lora.md: ml/lora.md
+        model-controls/mask-freeze.md: guide/operations.md#parameter-selection-freezing
+        model-controls/optimizer-lr.md: ml/optimizer-lr.md
+        operations.md: guide/operations.md
+        operators/integral.md: guide/operations.md#integration
+        operators/numpy-reference.md: guide/numpy-reference.md
+        peec.md: methods/peec.md
+        rcwa.md: methods/rcwa.md
+        solvers.md: methods/solvers/index.md
+        spectral.md: methods/spectral.md
+        training/bayesian.md: ml/bayesian.md
+        training/evaluation.md: ml/evaluation.md
+        training/explainability.md: ml/explainability.md
+        training/index.md: ml/index.md
+        training/parallelism.md: ml/parallelism.md
+        training/running.md: ml/running.md
+        troubleshooting.md: reference/troubleshooting.md
+        tutorials/01-basics/laplace-1d.md: tutorials/first-steps/laplace-1d.md
+        tutorials/02-elliptic/variable-coefficient-poisson-2d.md: tutorials/learning/variable-coefficient-poisson-2d.md
+        tutorials/03-parabolic/allen-cahn-2d.md: tutorials/learning/allen-cahn-2d.md
+        tutorials/04-hyperbolic/burgers-viscous-1d.md: tutorials/learning/burgers-viscous-1d.md
+        tutorials/05-coupled-and-inverse/inverse-parameter.md: tutorials/inverse-design/inverse-parameter.md
+        tutorials/06-integration/fredholm-integral-equation.md: tutorials/learning/fredholm-integral-equation.md
+        tutorials/07-analysis/gradient-conflict.md: tutorials/learning/gradient-conflict.md
+        tutorials/07-stochastic/fokker-planck-2d.md: tutorials/learning/fokker-planck-2d.md
+        tutorials/08-fem-and-varpinns/adaptive-l-shape.md: tutorials/meshes-solvers/adaptive-l-shape.md
+        tutorials/08-fem-and-varpinns/cavity-3d-equal-order.md: tutorials/fluids/cavity-3d-equal-order.md
+        tutorials/08-fem-and-varpinns/cavity-high-reynolds.md: tutorials/fluids/cavity-high-reynolds.md
+        tutorials/08-fem-and-varpinns/channel-flow-rate.md: tutorials/fluids/channel-flow-rate.md
+        tutorials/08-fem-and-varpinns/coarse-spaces-layered-elasticity.md: tutorials/meshes-solvers/coarse-spaces-layered-elasticity.md
+        tutorials/08-fem-and-varpinns/deep-ritz-poisson-2d.md: tutorials/learning/deep-ritz-poisson-2d.md
+        tutorials/08-fem-and-varpinns/droplet-coalescence-ale-2d.md: tutorials/multiphysics/droplet-coalescence-ale-2d.md
+        tutorials/08-fem-and-varpinns/droplet-merge-chns-2d.md: tutorials/multiphysics/droplet-merge-chns-2d.md
+        tutorials/08-fem-and-varpinns/elastodynamics-cantilever-2d.md: tutorials/solids/ringing-bridge.md
+        tutorials/08-fem-and-varpinns/h-minus-1-residual-loss.md: tutorials/learning/h-minus-1-residual-loss.md
+        tutorials/08-fem-and-varpinns/helmholtz-pml-2d.md: tutorials/waves-em/helmholtz-pml-2d.md
+        tutorials/08-fem-and-varpinns/inverse-diffusivity-field.md: tutorials/inverse-design/inverse-diffusivity-field.md
+        tutorials/08-fem-and-varpinns/inverse-wave-speed-2d.md: tutorials/inverse-design/inverse-wave-speed-2d.md
+        tutorials/08-fem-and-varpinns/les-subgrid-3d.md: tutorials/fluids/les-subgrid-3d.md
+        tutorials/08-fem-and-varpinns/linear-elasticity-cantilever.md: tutorials/solids/crane-hook-3d.md
+        tutorials/08-fem-and-varpinns/maxwell-2d-vector.md: tutorials/waves-em/maxwell-2d-vector.md
+        tutorials/08-fem-and-varpinns/melt-pool-laser.md: tutorials/multiphysics/melt-pool-laser.md
+        tutorials/08-fem-and-varpinns/navier-stokes-cavity-2d.md: tutorials/fluids/navier-stokes-cavity-2d.md
+        tutorials/08-fem-and-varpinns/navier-stokes-cylinder-dfg.md: tutorials/fluids/navier-stokes-cylinder-dfg.md
+        tutorials/08-fem-and-varpinns/navier-stokes-stabilised-2d.md: tutorials/fluids/navier-stokes-stabilised-2d.md
+        tutorials/08-fem-and-varpinns/phase-field-fracture-2d.md: tutorials/solids/phase-field-fracture-2d.md
+        tutorials/08-fem-and-varpinns/phase-field-fracture-sent.md: tutorials/solids/phase-field-fracture-sent.md
+        tutorials/08-fem-and-varpinns/poisson-2d-fem.md: tutorials/first-steps/poisson-2d.md
+        tutorials/08-fem-and-varpinns/rayleigh-benard-2d.md: tutorials/fluids/rayleigh-benard-2d.md
+        tutorials/08-fem-and-varpinns/soft-enrichment-l-shape.md: tutorials/meshes-solvers/soft-enrichment-l-shape.md
+        tutorials/08-fem-and-varpinns/stokes-3d-duct-sphere.md: tutorials/fluids/stokes-3d-duct-sphere.md
+        tutorials/08-fem-and-varpinns/tied-coating-multiscale.md: tutorials/multiphysics/tied-coating-multiscale.md
+        tutorials/08-fem-and-varpinns/topology-optimisation-cantilever.md: tutorials/inverse-design/topology-optimisation-bracket.md
+        tutorials/08-fem-and-varpinns/vortex-shedding-dfg-2d2.md: tutorials/fluids/vortex-shedding-dfg-2d2.md
+        tutorials/08-fem-and-varpinns/vpinn-poisson-2d.md: tutorials/learning/vpinn-poisson-2d.md
+        tutorials/08-fem-and-varpinns/wave-membrane-2d.md: tutorials/waves-em/wave-membrane-2d.md
+        tutorials/09-fdm/heat-2d-fdm.md: tutorials/first-steps/heat-2d-fdm.md
+        tutorials/09-fdm/inverse-source-fdm.md: tutorials/inverse-design/inverse-source-fdm.md
+        tutorials/09-fdm/mixed-bc-fdm.md: tutorials/first-steps/mixed-bc-fdm.md
+        tutorials/09-fdm/poisson-2d-fdm.md: tutorials/first-steps/poisson-2d.md
+        tutorials/10-bayesian-pinns/bayesian-inverse-coefficient.md: tutorials/learning/bayesian-inverse-coefficient.md
+        tutorials/10-bayesian-pinns/index.md: tutorials/learning/bayesian-pinns.md
+        tutorials/11-operator-learning/deeponet-poisson-2d.md: tutorials/learning/deeponet-poisson-2d.md
+        tutorials/11-operator-learning/fno-poisson-2d.md: tutorials/learning/fno-poisson-2d.md
+        tutorials/11-operator-learning/index.md: tutorials/learning/operator-learning.md
+        tutorials/12-rcwa/binary-grating-orders.md: tutorials/first-steps/binary-grating-orders.md
+        tutorials/13-generative/flow-matching-ring.md: tutorials/learning/flow-matching-galaxy.md
+        tutorials/13-peec/busbar-frequency.md: tutorials/waves-em/busbar-frequency.md
+        tutorials/13-peec/cored-transformer.md: tutorials/waves-em/cored-transformer.md
+        tutorials/13-peec/inverse-corrosion.md: tutorials/inverse-design/inverse-corrosion.md
+        tutorials/13-peec/two-wire-loop.md: tutorials/first-steps/two-wire-loop.md
+        tutorials/14-fvm/advection-diffusion-fvm.md: tutorials/fluids/advection-diffusion-fvm.md
+        tutorials/14-fvm/burgers-shock-fvm.md: tutorials/fluids/burgers-shock-fvm.md
+        tutorials/14-fvm/lid-driven-cavity-fvm.md: tutorials/fluids/lid-driven-cavity-fvm.md
+        tutorials/14-fvm/poisson-2d-fvm.md: tutorials/first-steps/poisson-2d.md
+        tutorials/14-fvm/sod-shock-tube-fvm.md: tutorials/fluids/sod-shock-tube-fvm.md
+        tutorials/15-coupling/hot-gas-vessel.md: tutorials/multiphysics/hot-gas-vessel.md
+        tutorials/15-coupling/rocket-nozzle-wall.md: tutorials/multiphysics/rocket-nozzle-wall.md
+        weak_form_vocabulary.md: guide/weak-form-vocabulary.md
   - mkdocstrings:
       default_handler: python
       handlers:
@@ -105,142 +223,176 @@ extra_javascript:
   - javascripts/mathjax.js
   - https://unpkg.com/mathjax@3/es5/tex-mml-chtml.js
 
-not_in_nav: |
-  /Docker.md
-  /Differential-Operators.md
-  /operators/integral.md
-  /model-controls/index.md
-  /model-controls/mask-freeze.md
-  /model-controls/initialize-dtype-tune.md
-  /model-controls/diagnostics.md
-  /misc.md
-
 nav:
   - Home: index.md
-  - Start here:
-    - Installation: Installation.md
-    - Getting Started: Getting-Started.md
-    - Concepts: concepts.md
-    - Glossary: Glossary.md
-  - Build a problem:
-    - Domain and Geometry: Domain-and-Geometry.md
-    - Operations: operations.md
-    - Weak-form vocabulary: weak_form_vocabulary.md
-    - jno.numpy Reference: operators/numpy-reference.md
-  - Numerical methods:
-    - Finite Element Method:
-      - fem/index.md
-      - Boundary conditions: fem/boundary-conditions.md
-      - One-dimensional problems: fem/one-dimensional.md
-      - Element families: fem/elements.md
-      - Geometry, regions & moving meshes: fem/geometry.md
-      - Differentiable solve & inverse: fem/inverse.md
-      - Vector, coupled & nonlinear: fem/formulations.md
-      - Limits & build time: fem/limitations.md
-    - Finite Difference Method: fdm.md
-    - Finite Volume Method: fvm.md
-    - Spectral Methods: spectral.md
-    - Coupling problems on their own meshes: coupling.md
-    - Rigorous Coupled-Wave Analysis: rcwa.md
-    - Partial-Element Equivalent Circuits: peec.md
-    - Solvers & preconditioners: solvers.md
-    - Domain decomposition: domain-decomposition.md
-    - Inverse Problems: inverse-problems.md
-  - Machine learning:
-    - Overview: training/index.md
-    - Models: foundation_models/index.md
-    - Running Training: training/running.md
-    - Schedules, Resampling & Callbacks:
-      - Schedules: adaptive/schedules.md
-      - Adaptive Resampling: adaptive/resampling.md
-      - Callbacks: adaptive/callbacks.md
-    - Parallelism: training/parallelism.md
-    - Evaluation & Debugging:
-      - Evaluation: training/evaluation.md
-      - Explainability: training/explainability.md
-    - Bayesian Sampling: training/bayesian.md
-    - Advanced Model Controls:
-      - Optimizer & LR: model-controls/optimizer-lr.md
-      - LoRA: model-controls/lora.md
-      - IREE Deployment: model-controls/iree.md
+  - Get started:
+    - Installation: getting-started/installation.md
+    - Quickstart: getting-started/quickstart.md
+    - Showcase: getting-started/showcase.md
+    - Concepts: getting-started/concepts.md
+    - Glossary: getting-started/glossary.md
   - Tutorials:
-    - PINN:
-      - Laplace 1D: tutorials/01-basics/laplace-1d.md
-      - Variable-Coefficient Poisson 2D: tutorials/02-elliptic/variable-coefficient-poisson-2d.md
-      - Allen-Cahn 2D: tutorials/03-parabolic/allen-cahn-2d.md
-      - Burgers Viscous 1D: tutorials/04-hyperbolic/burgers-viscous-1d.md
-      - Inverse Parameter: tutorials/05-coupled-and-inverse/inverse-parameter.md
-      - Fredholm Integral Equation: tutorials/06-integration/fredholm-integral-equation.md
-      - Gradient Conflict: tutorials/07-analysis/gradient-conflict.md
-      - Fokker-Planck 2D: tutorials/07-stochastic/fokker-planck-2d.md
-    - Operator Learning:
-      - Overview: tutorials/11-operator-learning/index.md
-      - DeepONet — parametric Poisson 2D: tutorials/11-operator-learning/deeponet-poisson-2d.md
-      - FNO2D — supervised Poisson 2D: tutorials/11-operator-learning/fno-poisson-2d.md
-    - FEM:
-      - Poisson 2D: tutorials/08-fem-and-varpinns/poisson-2d-fem.md
-      - Variational PINN (Poisson): tutorials/08-fem-and-varpinns/vpinn-poisson-2d.md
-      - "Residual norms: an H^-1 PINN loss": tutorials/08-fem-and-varpinns/h-minus-1-residual-loss.md
-      - Deep Ritz (Energy Method): tutorials/08-fem-and-varpinns/deep-ritz-poisson-2d.md
-      - Helmholtz + PML (complex): tutorials/08-fem-and-varpinns/helmholtz-pml-2d.md
-      - Linear Elasticity (Cantilever): tutorials/08-fem-and-varpinns/linear-elasticity-cantilever.md
-      - "Coarse Spaces for Schwarz (layered elasticity)": tutorials/08-fem-and-varpinns/coarse-spaces-layered-elasticity.md
-      - Navier-Stokes Lid-Driven Cavity: tutorials/08-fem-and-varpinns/navier-stokes-cavity-2d.md
-      - "Navier-Stokes Cylinder (DFG 2D-1)": tutorials/08-fem-and-varpinns/navier-stokes-cylinder-dfg.md
-      - "Navier-Stokes Stabilised (P1/P1)": tutorials/08-fem-and-varpinns/navier-stokes-stabilised-2d.md
-      - "Cavity to Re=5000 (continuation)": tutorials/08-fem-and-varpinns/cavity-high-reynolds.md
-      - "Equal-Order Flow in 3-D": tutorials/08-fem-and-varpinns/cavity-3d-equal-order.md
-      - "Vortex Shedding (DFG 2D-2)": tutorials/08-fem-and-varpinns/vortex-shedding-dfg-2d2.md
-      - "Droplet Merger (Cahn–Hilliard–Navier–Stokes)": tutorials/08-fem-and-varpinns/droplet-merge-chns-2d.md
-      - "Droplet Coalescence (sharp-interface ALE)": tutorials/08-fem-and-varpinns/droplet-coalescence-ale-2d.md
-      - "Stokes 3D (Duct Past a Sphere)": tutorials/08-fem-and-varpinns/stokes-3d-duct-sphere.md
-      - "Channel at a Prescribed Flow Rate (constant unknowns)": tutorials/08-fem-and-varpinns/channel-flow-rate.md
-      - "LES Subgrid Models (3-D)": tutorials/08-fem-and-varpinns/les-subgrid-3d.md
-      - "Laser Melt Pool (thermo-mechanical)": tutorials/08-fem-and-varpinns/melt-pool-laser.md
-      - "Thermal Barrier Coating (tied, two meshes)": tutorials/08-fem-and-varpinns/tied-coating-multiscale.md
-      - "Rayleigh–Bénard (heat + flow)": tutorials/08-fem-and-varpinns/rayleigh-benard-2d.md
-      - "Brittle Fracture (4th-order phase-field, coupled)": tutorials/08-fem-and-varpinns/phase-field-fracture-2d.md
-      - "Phase-Field Fracture SENT (the whole study as a term list)": tutorials/08-fem-and-varpinns/phase-field-fracture-sent.md
-      - Vibrating Membrane (2D wave, 2nd-order time): tutorials/08-fem-and-varpinns/wave-membrane-2d.md
-      - "Ringing Cantilever (elastodynamics + modal)": tutorials/08-fem-and-varpinns/elastodynamics-cantilever-2d.md
-      - "Full-Waveform Inversion (recover a wave speed)": tutorials/08-fem-and-varpinns/inverse-wave-speed-2d.md
-      - Inverse Diffusivity Field: tutorials/08-fem-and-varpinns/inverse-diffusivity-field.md
-      - Adaptivity — h, r and p on one problem: tutorials/08-fem-and-varpinns/adaptive-l-shape.md
-      - "Soft p-enrichment (differentiable order distribution)": tutorials/08-fem-and-varpinns/soft-enrichment-l-shape.md
-      - "Topology Optimisation (deformable mesh)": tutorials/08-fem-and-varpinns/topology-optimisation-cantilever.md
-      - 2D Maxwell (complex vector E): tutorials/08-fem-and-varpinns/maxwell-2d-vector.md
-    - FDM:
-      - Poisson 2D: tutorials/09-fdm/poisson-2d-fdm.md
-      - Heat 2D: tutorials/09-fdm/heat-2d-fdm.md
-      - Mixed BC: tutorials/09-fdm/mixed-bc-fdm.md
-      - Inverse Source: tutorials/09-fdm/inverse-source-fdm.md
-    - FVM:
-      - Poisson 2D: tutorials/14-fvm/poisson-2d-fvm.md
-      - Advection-diffusion: tutorials/14-fvm/advection-diffusion-fvm.md
-      - Burgers shock: tutorials/14-fvm/burgers-shock-fvm.md
-      - Sod shock tube: tutorials/14-fvm/sod-shock-tube-fvm.md
-      - Lid-driven cavity: tutorials/14-fvm/lid-driven-cavity-fvm.md
-    - Coupling:
-      - Rocket nozzle wall: tutorials/15-coupling/rocket-nozzle-wall.md
-      - Hot gas in a thick-walled vessel: tutorials/15-coupling/hot-gas-vessel.md
-    - Bayesian:
-      - Overview: tutorials/10-bayesian-pinns/index.md
-      - Bayesian Inverse Coefficient: tutorials/10-bayesian-pinns/bayesian-inverse-coefficient.md
-    - RCWA:
-      - "Binary Grating — diffraction orders": tutorials/12-rcwa/binary-grating-orders.md
-    - PEEC:
-      - "Two-Wire Loop — R and L with nothing meshed": tutorials/13-peec/two-wire-loop.md
-      - "Busbar Pair — skin and proximity effect": tutorials/13-peec/busbar-frequency.md
-      - "Cored Transformer — open secondary and core loss": tutorials/13-peec/cored-transformer.md
-      - "Inverse Corrosion — recovering a parameter": tutorials/13-peec/inverse-corrosion.md
-    - Generative:
-      - "Flow Matching — eight-mode ring": tutorials/13-generative/flow-matching-ring.md
+    - tutorials/index.md
+    - First steps:
+      - "Laplace 1-D (PINN)": tutorials/first-steps/laplace-1d.md
+      - "Poisson 2-D, four ways": tutorials/first-steps/poisson-2d.md
+      - "Transient heat (FDM)": tutorials/first-steps/heat-2d-fdm.md
+      - "Mixed boundary conditions (FDM)": tutorials/first-steps/mixed-bc-fdm.md
+      - "Binary grating (RCWA)": tutorials/first-steps/binary-grating-orders.md
+      - "Two-wire loop (PEEC)": tutorials/first-steps/two-wire-loop.md
+    - Fluids:
+      - "Lid-driven cavity": tutorials/fluids/navier-stokes-cavity-2d.md
+      - "Cylinder, DFG 2D-1": tutorials/fluids/navier-stokes-cylinder-dfg.md
+      - "Vortex shedding, DFG 2D-2": tutorials/fluids/vortex-shedding-dfg-2d2.md
+      - "Stabilised P1/P1 flow": tutorials/fluids/navier-stokes-stabilised-2d.md
+      - "Cavity to Re = 5000": tutorials/fluids/cavity-high-reynolds.md
+      - "Equal-order flow in 3-D": tutorials/fluids/cavity-3d-equal-order.md
+      - "Stokes past a sphere (3-D)": tutorials/fluids/stokes-3d-duct-sphere.md
+      - "Channel at a prescribed flow rate": tutorials/fluids/channel-flow-rate.md
+      - "LES subgrid models (3-D)": tutorials/fluids/les-subgrid-3d.md
+      - "Rayleigh–Bénard convection": tutorials/fluids/rayleigh-benard-2d.md
+      - "Advection–diffusion and limiters (FVM)": tutorials/fluids/advection-diffusion-fvm.md
+      - "Burgers shock (FVM)": tutorials/fluids/burgers-shock-fvm.md
+      - "Sod shock tube (FVM)": tutorials/fluids/sod-shock-tube-fvm.md
+      - "Lid-driven cavity (FVM)": tutorials/fluids/lid-driven-cavity-fvm.md
+      - "2-D turbulence (spectral)": tutorials/fluids/turbulence-2d-spectral.md
+      - "Kelvin–Helmholtz instability in a channel (spectral)": tutorials/fluids/kelvin-helmholtz-spectral.md
+      - "Mach 3 flow over a forward-facing step (FVM)": tutorials/fluids/forward-facing-step-fvm.md
+      - "Leapfrogging vortex rings (3-D spectral)": tutorials/fluids/leapfrogging-vortex-rings-3d.md
+      - "Taylor–Green vortex: breakdown to turbulence (3-D)": tutorials/fluids/taylor-green-vortex-3d.md
+      - "Pulsatile blood flow through an aneurysm (3-D)": tutorials/fluids/pulsatile-aneurysm-3d.md
+      - "Rayleigh–Taylor instability in 3-D": tutorials/fluids/rayleigh-taylor-3d.md
+      - "A buoyant plume in 3-D": tutorials/fluids/buoyant-plume-3d.md
+    - Solids and fracture:
+      - "Crane hook (3-D)": tutorials/solids/crane-hook-3d.md
+      - "Ringing bridge (imported mesh)": tutorials/solids/ringing-bridge.md
+      - "Brittle fracture (4th-order phase field)": tutorials/solids/phase-field-fracture-2d.md
+      - "Phase-field fracture, SENT": tutorials/solids/phase-field-fracture-sent.md
+      - "Plate with a hole loaded past yield": tutorials/solids/plate-hole-plasticity.md
+      - "Inflating a rubber balloon": tutorials/solids/inflating-balloon.md
+      - "A tuning fork: its modes in 3-D": tutorials/solids/tuning-fork-modes.md
+    - Waves and electromagnetics:
+      - "Vibrating membrane": tutorials/waves-em/wave-membrane-2d.md
+      - "Helmholtz with a PML": tutorials/waves-em/helmholtz-pml-2d.md
+      - "Time-harmonic Maxwell": tutorials/waves-em/maxwell-2d-vector.md
+      - "Busbar pair at frequency (PEEC)": tutorials/waves-em/busbar-frequency.md
+      - "Cored transformer (PEEC)": tutorials/waves-em/cored-transformer.md
+      - "Halbach magnets (vector potential)": tutorials/waves-em/halbach-magnets.md
+      - "Schrödinger double slit (spectral)": tutorials/waves-em/schrodinger-double-slit.md
+      - "Sound pulse in a two-layer room (spectral elements)": tutorials/waves-em/spectral-wave-layers-3d.md
+      - "The hydrogen atom: orbitals in 3-D": tutorials/waves-em/hydrogen-orbitals-3d.md
+      - "Radar waves and an aircraft: the echo and a coating": tutorials/waves-em/radar-aircraft-scattering.md
+      - "A radar absorber cell (RCWA)": tutorials/waves-em/radar-absorber-unit-cell.md
+    - Multiphysics and coupling:
+      - "Thermal barrier coating": tutorials/multiphysics/tied-coating-multiscale.md
+      - "Droplets merging (Cahn–Hilliard)": tutorials/multiphysics/droplet-merge-chns-2d.md
+      - "Droplets coalescing (sharp interface)": tutorials/multiphysics/droplet-coalescence-ale-2d.md
+      - "Laser melt pool": tutorials/multiphysics/melt-pool-laser.md
+      - "Rocket nozzle wall (FVM + FEM)": tutorials/multiphysics/rocket-nozzle-wall.md
+      - "Hot gas in a thick-walled vessel": tutorials/multiphysics/hot-gas-vessel.md
+      - "Bimetallic strip (thermo-elasticity)": tutorials/multiphysics/bimetallic-strip.md
+      - "Conjugate heat sink (flow + conduction)": tutorials/multiphysics/conjugate-heat-sink.md
+      - "Joule-heated fuse (electro-thermal)": tutorials/multiphysics/joule-fuse.md
+      - "Strip footing consolidation (Biot)": tutorials/multiphysics/footing-consolidation.md
+      - "Piezoelectric bimorph (electro-mechanics)": tutorials/multiphysics/piezo-bimorph.md
+      - "Electro-osmosis (patterned wall charge)": tutorials/multiphysics/electro-osmotic-flow.md
+      - "A ship in ocean waves": tutorials/multiphysics/ship-in-waves.md
+      - "Thermal shock: a quenched slab cracks": tutorials/multiphysics/thermal-shock-cracking.md
+      - "Microwave oven: thermal runaway": tutorials/multiphysics/microwave-oven-runaway.md
+      - "Melting gallium: the Stefan problem": tutorials/multiphysics/gallium-melting-stefan.md
+      - "Heated shaft on a bolted flange (CAD, thermal stress)": tutorials/multiphysics/shaft-flange-thermal-stress.md
+      - "Induction heating of a steel billet": tutorials/multiphysics/induction-heating-billet.md
+    - Inverse problems and design:
+      - "Inverse parameter (PINN)": tutorials/inverse-design/inverse-parameter.md
+      - "Inverse source (FDM)": tutorials/inverse-design/inverse-source-fdm.md
+      - "Diffusivity field (FEM)": tutorials/inverse-design/inverse-diffusivity-field.md
+      - "Full-waveform inversion": tutorials/inverse-design/inverse-wave-speed-2d.md
+      - "Inverse corrosion (PEEC)": tutorials/inverse-design/inverse-corrosion.md
+      - "Topology optimisation (bracket)": tutorials/inverse-design/topology-optimisation-bracket.md
+    - Machine learning:
+      - "Variable-coefficient Poisson (PINN)": tutorials/learning/variable-coefficient-poisson-2d.md
+      - "Allen–Cahn (PINN)": tutorials/learning/allen-cahn-2d.md
+      - "Viscous Burgers: moving the collocation points": tutorials/learning/burgers-viscous-1d.md
+      - "Fredholm integral equation": tutorials/learning/fredholm-integral-equation.md
+      - "Fokker–Planck": tutorials/learning/fokker-planck-2d.md
+      - "Gradient and sensitivity analysis": tutorials/learning/gradient-conflict.md
+      - "Optimizer comparison": tutorials/learning/optimizer-comparison-2d.md
+      - "Variational PINN": tutorials/learning/vpinn-poisson-2d.md
+      - "An H⁻¹ residual loss": tutorials/learning/h-minus-1-residual-loss.md
+      - "Deep Ritz": tutorials/learning/deep-ritz-poisson-2d.md
+      - "Operator learning": tutorials/learning/operator-learning.md
+      - "DeepONet": tutorials/learning/deeponet-poisson-2d.md
+      - "FNO": tutorials/learning/fno-poisson-2d.md
+      - "A learned time-stepper (FNO rollout)": tutorials/learning/learned-time-stepper-burgers.md
+      - "A neural hyperelastic law inside a finite-strain solve": tutorials/learning/neural-hyperelastic-law.md
+      - "Bayesian PINNs": tutorials/learning/bayesian-pinns.md
+      - "Bayesian inverse coefficient": tutorials/learning/bayesian-inverse-coefficient.md
+      - "Bayesian PINN in 2-D": tutorials/learning/bayesian-poisson-source-2d.md
+      - "Flow matching": tutorials/learning/flow-matching-galaxy.md
+      - "Flow matching of turbulence": tutorials/learning/flow-matching-turbulence.md
+    - Meshes and solvers:
+      - "Adaptivity: h, r and p": tutorials/meshes-solvers/adaptive-l-shape.md
+      - "Soft p-enrichment": tutorials/meshes-solvers/soft-enrichment-l-shape.md
+      - "Coarse spaces for Schwarz": tutorials/meshes-solvers/coarse-spaces-layered-elasticity.md
+      - "Chladni figures (Argyris element)": tutorials/meshes-solvers/chladni-plate-argyris.md
+      - "Swift–Hohenberg patterns (spectral)": tutorials/meshes-solvers/swift-hohenberg-spectral.md
+  - User guide:
+    - Domain and geometry: guide/domain-and-geometry.md
+    - Operations: guide/operations.md
+    - Weak-form vocabulary: guide/weak-form-vocabulary.md
+    - jno.numpy reference: guide/numpy-reference.md
+  - Methods:
+    - Finite elements:
+      - methods/fem/index.md
+      - Boundary conditions: methods/fem/boundary-conditions.md
+      - One-dimensional problems: methods/fem/one-dimensional.md
+      - Element families: methods/fem/elements.md
+      - Geometry: methods/fem/geometry.md
+      - Moving meshes: methods/fem/moving-meshes.md
+      - Topology optimisation notes: methods/fem/topology-optimisation.md
+      - Regions and materials: methods/fem/regions-and-materials.md
+      - Axisymmetric, radiation, nonlocal: methods/fem/axisymmetric-radiation-nonlocal.md
+      - Differentiable solve and inverse: methods/fem/inverse.md
+      - Vector, coupled and nonlinear: methods/fem/formulations.md
+      - Limits and build time: methods/fem/limitations.md
+    - Finite differences: methods/fdm.md
+    - Finite volumes: methods/fvm.md
+    - Spectral methods: methods/spectral.md
+    - RCWA: methods/rcwa.md
+    - PEEC: methods/peec.md
+    - Coupling problems on their own meshes: methods/coupling.md
+    - Solvers and preconditioners:
+      - methods/solvers/index.md
+      - Linear solvers: methods/solvers/linear.md
+      - Preconditioners: methods/solvers/preconditioners.md
+      - FSAI, coarse spaces, Schwarz: methods/solvers/coarse-and-schwarz.md
+      - Nonlinear drivers: methods/solvers/nonlinear.md
+      - Transient problems: methods/solvers/transient.md
+      - Eigenproblems: methods/solvers/eigenproblems.md
+      - Performance: methods/solvers/performance.md
+      - Writing your own and diagnostics: methods/solvers/diagnostics.md
+    - Domain decomposition: methods/domain-decomposition.md
+    - Inverse problems: methods/inverse-problems.md
+  - Machine learning:
+    - Overview: ml/index.md
+    - Models: ml/models.md
+    - Running training: ml/running.md
+    - Optimizer and learning rate: ml/optimizer-lr.md
+    - Schedules: ml/schedules.md
+    - Adaptive resampling: ml/resampling.md
+    - Callbacks: ml/callbacks.md
+    - Parallelism: ml/parallelism.md
+    - Evaluation: ml/evaluation.md
+    - Explainability: ml/explainability.md
+    - Bayesian sampling: ml/bayesian.md
+    - LoRA: ml/lora.md
+    - Hyperparameter tuning: ml/hyperparameter-tuning.md
+    - Weights & Biases: ml/wandb.md
+    - IREE deployment: ml/iree.md
   - Reference:
-    - API Reference: API.md
-    - Hyperparameter Tuning: Hyperparameter-Tuning.md
-    - Save, Load and Configuration: Save-Load-and-Configuration.md
-    - Weights & Biases: misc/wandb.md
-    - Inspecting objects (jno.info): info.md
-    - Troubleshooting: troubleshooting.md
-    - Docs style — callouts: misc/callouts.md
-    - For LLMs: llm.md
+    - API reference: reference/api.md
+    - Save, load and configuration: reference/save-load-and-configuration.md
+    - Inspecting objects (jno.info): reference/info.md
+    - Troubleshooting: reference/troubleshooting.md
+    - For LLMs: reference/llm.md
+    - Docs style: reference/docs-style.md
