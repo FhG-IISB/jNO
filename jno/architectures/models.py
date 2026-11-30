@@ -128,6 +128,11 @@ def parameter(shape: tuple, *, key: jax.Array | None = None, name: str | None = 
     fem_field = None
     fem_field_key = None
     fem_field_domain = None
+    # A first-order `d.unknown()` field is a valued nodal field that stands for its trial symbol: size the
+    # parameter by that symbol, as for any other field.
+    unknown_symbol = getattr(getattr(shape, "model", None), "__dict__", {}).get("_unknown_symbol")
+    if unknown_symbol is not None:
+        shape = unknown_symbol
     if hasattr(shape, "field_key") and getattr(shape, "_domain", None) is not None:
         sym = shape
         mesh = getattr(sym._domain, "built_mesh", None)
