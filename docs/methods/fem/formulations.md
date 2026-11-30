@@ -2,7 +2,7 @@
 
 ## Vector, coupled, and higher-order problems
 
-* **Vector / elasticity** — `u, phi = d.fem_symbols(value_shape=(2,))`; write the elasticity bilinear
+* **Vector / elasticity** — `u = d.unknown.vector(2); phi = u.test()`; write the elasticity bilinear
   form `λ (∇·u)(∇·φ) + 2μ ε(u):ε(φ)` with `jno.np.symgrad` and `jno.np.inner(..., n_contract=2)` —
   **or component-wise**: `u[i]` and `u[i].x` / `u[i].d(var)` are first-class on a vector Lagrange field,
   and the two spellings mix freely in one term (the shape conventions are shared). A boundary traction on
@@ -16,7 +16,7 @@
   load with a warm-started **`sequence` axis**: `space.sequence("load", ramp, keep="last")` then
   `crux.sweep(space)` — measured on the cantilever: cold *default* Newton fails at `load = 0.1` while
   the four-step warm-started ramp reaches it.
-* **Coupled / mixed (Stokes)** — call `fem_symbols(...)` once per field and add one momentum and
+* **Coupled / mixed (Stokes)** — call `d.unknown(...)` once per field and add one momentum and
   one continuity term; an inf-sup-stable Taylor–Hood pair is `order=2` velocity + `order=1`
   pressure. Pure-Dirichlet velocity leaves the pressure defined only up to a constant; gauge-fix
   that null space by adding `p.pin()` to the constraint list (`p.pin(value)` sets the gauge).
@@ -38,7 +38,7 @@
 
 ### Matrix-valued fields
 
-A field may be a matrix: `S, T = d.fem_symbols(value_shape=(2, 2), names=("S", "T"))` (or `(3, 3)` in 3-D)
+A field may be a matrix: `S = d.unknown.matrix(2, 2, name="S"); T = S.test()` (or `(3, 3)` in 3-D)
 carries `n·m` values per node, stored row-major, so entry `(i, j)` is component `i·m + j`. On a bound view
 `Si = S.bind(x=x, y=y)` it behaves as a matrix in every expression: `Si @ L`, `L @ Si`, a constant
 `W @ Si`, `Si.T`, `jno.np.trace(Si)`, `inner(Si, Ti, n_contract=2)`, an entry `Si[0, 1]`, a row `Si[0]`,
@@ -46,7 +46,7 @@ and the derivatives `Si.x` (a matrix) and `jno.np.jacobian(S, [x, y])` (shape `(
 function is the same: `Ti[0, 1]`, `trace(Ti)` and `Ti.x` are what they say.
 
 ```python
-S, T = d.fem_symbols(value_shape=(2, 2), names=("S", "T"), order=2)
+S = d.unknown.matrix(2, 2, name="S", order=2); T = S.test()
 Si, Ti = S.bind(x=x, y=y), T.bind(x=x, y=y)
 W = jno.np.array([[0.0, g / 2], [-g / 2, 0.0]])          # spin of u = (g y, 0)
 D = jno.np.array([[0.0, g / 2], [g / 2, 0.0]])           # rate of deformation
@@ -62,7 +62,7 @@ which also checks the L2 projection, a componentwise Laplace in 2-D and 3-D at P
 profile carried unchanged — all nodally exact). Dirichlet data on a matrix field is described in
 [Boundary conditions](boundary-conditions.md#components-and-derivatives-ui-vs-ux).
 
-**Symmetric storage.** `fem_symbols(value_shape=(n, n), symmetric=True)` stores the upper triangle only,
+**Symmetric storage.** `d.unknown.matrix(n, n, symmetric=True)` stores the upper triangle only,
 `n(n+1)/2` values per node, in the order `xx, xy, yy` (2-D) or `xx, xy, xz, yy, yz, zz` (3-D) — so a 2-D
 stress costs 3 DOFs per node instead of 4, a 3-D one 6 instead of 9. Nothing else changes: the symbol is the
 full `n×n` matrix in every expression (`S @ W`, `S.T`, `trace`, `inner`, `S[1, 0]` is `S[0, 1]`, `S.x`), and
@@ -250,7 +250,7 @@ problem). This is Hencky deformation theory (virgin every solve): exact for mono
 
 (path-dependent; unloading leaves a permanent set) is the *identical* formula reading the
 previous step's per-quadrature-point state with the step-history index `.i(k)`: `ee = eps(u) - ep.i(-1)`
-and `sy -> sy + H*al.i(-1)`, with `ep, al` declared like any field via `fem_symbols`. How each state
+and `sy -> sy + H*al.i(-1)`, with `ep, al` declared like any field with `d.unknown()`. How each state
 *advances* is a **named update term** in the same list — `state.evolves(<formula>)`, an update, not an
 equation (and not an operator: `==` is reserved for identity, `<` for comparison). The load is written as
 a function of the pseudo-time coordinate `tau`, the domain carries a `tau=` load grid, and `fem.solve()`
@@ -650,12 +650,12 @@ Two conventions worth stating once, since they are the only places the layout is
 
 ### A coupled system, as one vector field
 
-Two separate `fem_symbols` calls raise. That is a real boundary — the lowering wraps a single primary
+Two separate `d.unknown()` fields raise. That is a real boundary — the lowering wraps a single primary
 unknown — but it is rarely the end of the road, because a coupled system whose fields share a test
 space is *the same system* as one vector field. Inter-field coupling becomes a cross-component term:
 
 ```python
-u, phi = d.fem_symbols(value_shape=(2,))         # u = (a, b), one field
+u = d.unknown.vector(2); phi = u.test()         # u = (a, b), one field
 net    = jno.nn(foundax.mlp(2, output_dim=2, ...))   # one network, two outputs
 u_net  = net(xi, yi) * ansatz
 vi     = phi.bind(x=xi, y=yi)
@@ -702,7 +702,7 @@ keeps falling while the solution degrades.
 
 !!! note "One DSL, either trial — swept operator by operator"
     A weak form should mean the same thing whichever trial it carries, so the operators were checked
-    side by side: the same form built once with `d.fem_symbols()` and once with a network, comparing
+    side by side: the same form built once with `d.unknown()` and once with a network, comparing
     what each lowering accepts. `grad·grad`, `inner(grad, grad)`, reaction, `u³`, `exp(u)`,
     `laplacian(u)·v`, a coefficient `k(x)`, a Neumann boundary term, `inner(jac, jac, 2)`,
     `symgrad : symgrad`, `div(u)·div(v)` and component terms (`u[0]·v[0]`, `u[1]·v[0]`) all lower on
@@ -735,7 +735,7 @@ keeps falling while the solution degrades.
 | **Mixed** (Dirichlet + flux on different regions) | works |
 | **Vector**, all components or one (a roller) | works |
 | **Complex coefficient** (a `1j` in the form) | works — the residual stays complex |
-| **`fem_symbols(complex=True)`** | refused: a `ComplexPair` is two coupled real fields, i.e. multi-field. Use one field with `value_shape=(2,)` and a 2-output network for (Re, Im) |
+| **`d.unknown(complex=True)`** | refused: a `ComplexPair` is two coupled real fields, i.e. multi-field. Use one field with `value_shape=(2,)` and a 2-output network for (Re, Im) |
 
 !!! warning "An essential condition DECLARES; it does not impose"
     For a network trial `u(region) - g` says *which test functions vanish* — the value never reaches

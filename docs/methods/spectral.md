@@ -68,13 +68,13 @@ condition of the pair. Spectral slab + Q_k slab, the sinh/cosh x sin(πy) proble
 
 ## Spectral elements in `jno.fem`
 
-A Lagrange element of degree > 2 on a quadrilateral or hexahedron (`fem_symbols(order=k)` on a `.quad()` mesh) uses
+A Lagrange element of degree > 2 on a quadrilateral or hexahedron (`d.unknown(order=k)` on a `.quad()` mesh) uses
 the Gauss–Lobatto–Legendre nodes: the spectral-element basis, well conditioned at high order. This is the route to
 geometry `jno.spectral` does not take: any quadrilateral mesh, structured or not.
 
 ```python
 d = jno.shape.polygon([(0, 0), (2, 0.3), (2.4, 1.6), (0.9, 2.1), (-0.3, 1.2)]).sized(0.6).quad().domain()
-u, v = d.fem_symbols(order=8)                                    # Q8 on 33 unstructured quadrilaterals
+u = d.unknown(order=8); v = u.test()                                    # Q8 on 33 unstructured quadrilaterals
 x, y, _ = d.variable("interior", split=True); xb, yb, _ = d.variable("boundary", split=True)
 ui, vi = u.bind(x=x, y=y), v.bind(x=x, y=y)
 fem = jno.fem([ui.x * vi.x + ui.y * vi.y - f * vi, u(xb, yb) - g],
@@ -94,7 +94,7 @@ An explicit wave march, the standard use of spectral elements:
 
 ```python
 d = jno.shape.box(0, 0, 0, 1, 1, 1).structured(n=16).quad().domain(time=(0.0, 0.05, 51))
-u, v = d.fem_symbols(order=8)                                    # 2.1M DOFs
+u = d.unknown(order=8); v = u.test()                                    # 2.1M DOFs
 ...
 fem = jno.fem([ui.tt * vi + ui.x * vi.x + ui.y * vi.y + ui.z * vi.z, u(xb, yb, zb) - 0.0,
                u(x0, y0, z0) - u0], quadrature="gll", matrix_free=True)

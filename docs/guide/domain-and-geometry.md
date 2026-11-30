@@ -469,7 +469,7 @@ machine precision with exactly radial normals, not on a chord with a per-facet n
 primitives' auto-names (`left`, `arc`, `surface`, …) are available before any mesh exists.
 
 !!! note "When a mesh does get built"
-    Some things are defined *on* a mesh, not on the geometry: `jno.fem` and `fem_symbols()`,
+    Some things are defined *on* a mesh, not on the geometry: `jno.fem` and `d.unknown()` fields,
     `.integrate()`, the finite-difference schemes, `.points` / `normals_by_tag` / `tag_indices`, and
     a facet predicate `f(x, n, names)`. Reading any of them builds the mesh once, and says so:
 

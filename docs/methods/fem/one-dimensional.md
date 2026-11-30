@@ -99,7 +99,7 @@ vertex, `(w, dw/dx)`, laid out `2*node` / `2*node + 1`; sharing the slope dof ac
 makes the space C¹, so the fourth-order operator has a well-defined weak form:
 
 ```python
-u, v = d.fem_symbols(space="Hermite")
+u = d.unknown(space="Hermite"); v = u.test()
 ui, vi = u.bind(x=xi), v.bind(x=xi)
 lap = jno.np.laplacian
 fem = jno.fem([EI * lap(ui, [xi]) * lap(vi, [xi]) - q * vi,   # EI w'''' = q

@@ -174,7 +174,7 @@ For a vector field the two are distinct spellings and each means one thing:
 | `u[i]`, `u[..., i]`, `u.vector[i]`, `u(region)[i]` | the **i-th component** |
 | `u.d(x)`, `u.x` on a bound view, `u.t` | the **derivative** |
 
-`u[i]` is the component *everywhere* — on a raw `fem_symbols` field exactly as on a typed view — and
+`u[i]` is the component *everywhere* — on a raw `d.unknown()` field exactly as on a typed view — and
 all four component spellings assemble the identical term. Indexing a **scalar** field raises: it has no
 components, and the message points at `u.d(x)`.
 
@@ -411,7 +411,7 @@ what lets one interface be **tied** while another is in **contact** on the same 
 is the ordinary two-body setup:
 
 ```python
-u, phi = d.fem_symbols(value_shape=(3,))
+u = d.unknown.vector(3); phi = u.test()
 fem = jno.fem([mech,
                u(*d.variable(seam1_a, split=True)) - u(*d.variable(seam1_b, split=True)),   # bonded
                maximum(0.0, -c * u.gap(seam2_a, seam2_b, domain=d)) * inner(n, phi_s, 1)])  # contact

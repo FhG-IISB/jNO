@@ -93,7 +93,7 @@ path is unaffected.
     | Hermite / non-nodal | **trainable net** | raises |
 
     ```python
-    u, phi = d.fem_symbols(space="Hermite")
+    u = d.unknown(space="Hermite"); phi = u.test()
     rho = 1.0 + jno.nn(net)(xi, yi)                      # trainable, spatially varying
     jno.fem([rho * ui.t * vi + (ui.x * vi.x + ui.y * vi.y), ...])
     # NotImplementedError: jno.fem (non-nodal): a trainable neural coefficient on the mass (u_t)
@@ -264,18 +264,18 @@ path is unaffected.
 ??? note "Element order on a non-nodal family — refused, not applied"
     RT / N1E / P0 / Hermite / Argyris / Morley each have one intrinsic order. `space="N1E", order=2`
     used to return the same lowest-order space silently; it now raises. Note **where** it raises:
-    `fem_symbols` accepts the argument, and `jno.fem([...])` is what refuses — the order is not
+    `d.unknown` accepts the argument, and `jno.fem([...])` is what refuses — the order is not
     checked until an element is actually built.
 
     ```python
-    u, v = d.fem_symbols(space="N1E", value_shape=(2,), order=2)   # accepted
+    u = d.unknown.vector(2, order=2, space="N1E"); v = u.test()   # accepted
     ui, vi = u.bind(x=xi, y=yi), v.bind(x=xi, y=yi)
     jno.fem([inner(ui, vi) - inner(e_x, vi)])                       # <- raises here
     # NotImplementedError: jno.fem: order=2 is not selectable on the N1E element — its order is
     # intrinsic to the family (lowest order (N1E0)) and jNO builds only that one. Drop order= (the
     # default) to get it.
 
-    u, v = d.fem_symbols(space="N1E", value_shape=(2,))             # instead: take the family's order
+    u = d.unknown.vector(2, space="N1E"); v = u.test()             # instead: take the family's order
     ```
 
     The mesh is the only accuracy knob on an H(curl)/H(div) problem — see [*Mesh resolution for wave
