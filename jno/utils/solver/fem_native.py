@@ -720,7 +720,7 @@ def build_native_fem_context(domain, *, element_type, quad_degree, vec=1, neuman
         raise NotImplementedError(
             "jno.fem: the VPINN / grouped weak-form context is built once from the reference mesh, so "
             "coordinate parameters (`x.trainable()`, a parametric shape) would not move it. Not supported "
-            "yet; use an FE trial field (`d.fem_symbols()`), whose assembly follows the moving mesh."
+            "yet; use an FE field (`d.unknown()`), whose assembly follows the moving mesh."
         )
     dim = int(domain.dimension)
     # element-type label -> polynomial order: TRI6/TET10 == P2; generic "TRI-P{k}"/"TET-P{k}" carries k.
@@ -2075,7 +2075,7 @@ def assemble_fem_native(
                 "used whole in a scalar form. Index it, k[i] for component i (e.g. "
                 "`k[0] * ui.x * vi.x + k[1] * ui.y * vi.y`), or declare it with one component. For one value "
                 "per cell or node, declare it on an FE space instead, a FIELD parameter: "
-                "`jno.np.parameter(s0)` with `_, s0 = d.fem_symbols(space='P0')` (P1 for nodes)."
+                "`jno.np.parameter(s0)` with `s0 = d.unknown(space='P0').test()` (P1 for nodes)."
             )
     vector_parameter_tags: Tuple[str, ...] = tuple(sorted(_vector_param_sizes))
     # A nodal field parameter on a VECTOR / tensor symbol holds `value_shape` values per vertex, rows by vertex. Its
@@ -3439,7 +3439,7 @@ def assemble_fem_native(
                         f"{flat.shape[0]} values but is bound to no FE space, so nothing says which "
                         "value belongs to which element -- only the first would be used, for every "
                         "element. Declare it on a space instead: "
-                        "`jno.np.parameter(d.fem_symbols(space='P0')[1])` for one value per ELEMENT "
+                        "`jno.np.parameter(d.unknown(space='P0').test())` for one value per ELEMENT "
                         "(the design variable of a density topology optimisation), or "
                         "`jno.np.parameter(u)` for one per NODE. A genuine scalar keeps shape (1,)."
                     )
@@ -4003,7 +4003,7 @@ def assemble_fem_native(
                 raise ValueError(
                     f"u.gap: the field has {_jump.shape[1]} component(s) but the interface normal has "
                     f"{n_vec.shape[-1]}. A normal gap needs a vector field with one component per "
-                    "dimension -- use fem_symbols(value_shape=(dim,))."
+                    "dimension -- use d.unknown.vector(dim)."
                 )
             # `n_vec` is (dim,) on a straight facet and (n_q, dim) on a curved one; `atleast_2d`
             # makes both broadcast against `_jump` (n_q, vec) without a shape branch.

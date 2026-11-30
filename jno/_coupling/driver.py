@@ -160,7 +160,7 @@ class Coupled:
     # -- structure ------------------------------------------------------------------------------------
     def _lower_fem_unknowns(self, expr):
         """``expr`` with the ``d.unknown()`` fields of its ``jno.fem`` problems written as their trial symbols, what
-        ``d.fem_symbols()`` gives and what a FEM participant owns; a strong-form problem's unknowns stay as they are."""
+        a ``d.unknown()`` field lowers to and what a FEM participant owns; a strong-form problem's unknowns stay as they are."""
         from .._fem import _lower_unknowns
 
         keys = set()

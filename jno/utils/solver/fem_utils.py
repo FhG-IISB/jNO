@@ -561,7 +561,7 @@ def _infer_trial_metadata(expr) -> Dict[str, Any]:
 def _infer_fields(expr) -> Tuple[List[Dict[str, Any]], Dict[Any, int]]:
     """All distinct trial *fields* in ``expr``, ordered by first appearance.
 
-    A field is one coupled unknown (one ``fem_symbols()`` call — its trial and test
+    A field is one coupled unknown (one ``d.unknown()`` call — its trial and test
     share a ``field_key``). Returns ``(fields, field_key->index)`` where each field is
     ``{field_key, value_shape, vec, order}``. The index order is the single source of
     truth threaded into the per-field DOF blocks and the multi-field kernel.

@@ -2106,7 +2106,7 @@ class domain(MeshIOMixin):
     def variational_symbols(
         self, value_shape=(), names=("u", "phi"), order=1, complex=False, space="Lagrange", symmetric=False, region=None
     ):
-        """Return generic variational symbols.
+        """The low-level (trial, test) symbol pair behind ``d.unknown()``; user code writes ``d.unknown(...)``.
 
         ``order`` is the element polynomial degree for this field (1 = P1, 2 = P2).
         It is per-field (mixed methods like Taylor-Hood use different orders for
@@ -2132,16 +2132,11 @@ class domain(MeshIOMixin):
         Returns:
             (trial, test): Symbolic variational placeholders carrying shape metadata.
 
-        Example::
+        The same fields, written as user code does::
 
-            Scalar Poisson:
-                u, phi = domain.fem_symbols()
-
-            2D vector elasticity:
-                u, v = domain.fem_symbols(value_shape=(2,))
-
-            3D vector elasticity:
-                u, v = domain.fem_symbols(value_shape=(3,))
+            u = domain.unknown(); phi = u.test()            # scalar Poisson
+            u = domain.unknown.vector(2); v = u.test()      # 2-D elasticity
+            u = domain.unknown.vector(3); v = u.test()      # 3-D elasticity
         """
         # Asking for variational symbols IS asking for a finite-element space, and that space is
         # defined on a mesh. Build it here, at the point the intent is unambiguous, rather than
@@ -2185,7 +2180,7 @@ class domain(MeshIOMixin):
             return (ComplexPair(re_tr, im_tr), ComplexPair(re_te, im_te))
         trial = TrialFunction(name=trial_name, value_shape=value_shape, order=order, space=space, symmetric=symmetric)
         test = TestFunction(name=test_name, value_shape=value_shape, order=order, space=space, symmetric=symmetric)
-        test.field_key = trial.field_key  # one field per fem_symbols() call (pairs u<->phi)
+        test.field_key = trial.field_key  # one field per call (pairs u<->phi)
         trial._test = test  # so `u.test()` returns this very test function
         # Carry the owning domain so a consumer can recover the mesh / FE space from a
         # symbol alone -- e.g. jno.np.parameter(phi) sizing a field parameter to the

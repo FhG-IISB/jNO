@@ -121,7 +121,7 @@ def parameter(shape: tuple, *, key: jax.Array | None = None, name: str | None = 
         >>> K = parameter((3, 3), key=key)
     """
 
-    # Field parameter: pass a FEM symbol (``u``/``phi`` from ``fem_symbols()``)
+    # Field parameter: pass a FEM symbol (``u`` from ``d.unknown()``, ``phi = u.test()``)
     # instead of a shape tuple to get a **P1 nodal coefficient field** sized to that
     # symbol's FE space (one trainable value per mesh node). The symbol carries its
     # owning domain (see ``variational_symbols``), so the size is known up front.

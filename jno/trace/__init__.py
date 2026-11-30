@@ -362,7 +362,7 @@ class Placeholder:
             # A ComplexPair is TWO expressions; it cannot be one operand. Signal NotImplemented so the
             # binary op yields and Python dispatches to the pair's reflected op, which distributes the
             # real operand over (re, im). This is what lets `jno.np.parameter() * E` work on a
-            # `fem_symbols(complex=True)` field -- the parametric-complex-Maxwell spelling.
+            # `d.unknown(complex=True)` field -- the parametric-complex-Maxwell spelling.
             return NotImplemented
         if isinstance(other, (tuple, list)) and any(
             isinstance(c, Placeholder) or isinstance(getattr(c, "_expr", None), Placeholder) for c in other
@@ -3929,7 +3929,7 @@ class ModelCall(Placeholder):
     def partials(self, **named_vars):
         """Bind named coordinate Variables for attribute-style / ``.d`` derivatives.
 
-        The same idiom as the FEM trial from :meth:`fem_symbols` (``u.bind(x=x, y=y).d2(x)``, ``ui.x``)
+        The same idiom as a ``d.unknown()`` field (``u.bind(x=x, y=y).d2(x)``, ``ui.x``)
         and the PINN field ``net(x).scalar.bind(x=x)``, so a valued field (``jno.np.parameter`` /
         ``domain.unknown()``) is written exactly like a FEM symbol.
 
@@ -4127,7 +4127,7 @@ class ModelCall(Placeholder):
             n  = d.variable(sec, normals=True)
             g  = u.gap(sec, main, domain=d)
             st = u.slide(sec, main, domain=d)
-            sl, _ = d.fem_symbols(value_shape=(3,))            # the slip STATE
+            sl = d.unknown.vector(3)                           # the slip STATE
             p    = mx(0.0, -c_n * g)                           # normal pressure
             t_tr = c_t * (st - sl.i(-1))                       # elastic trial traction
             dgam = mx(norm(t_tr) - mu_f * p, 0.0) / c_t        # the return map
@@ -4684,7 +4684,7 @@ class ModelCall(Placeholder):
         sym = getattr(self.model, "__dict__", {}).get("_unknown_symbol")
         if sym is not None:
             # `u = d.unknown()`: its start value / initial state (a number, an array, a formula), as on a field
-            # from fem_symbols -- see TrialFunction.initialize. Not the weights of a network.
+            # from d.unknown() -- see TrialFunction.initialize. Not the weights of a network.
             if key is not None:
                 raise TypeError(f"{sym.name}.initialize: an unknown's starting value takes no key=.")
             sym.initialize(weights)
@@ -6417,7 +6417,7 @@ def _point_call(field, coords, named):
 class TrialFunction(_FieldComponentIndex, Placeholder):
     """Generic variational unknown symbol: the trial function of ``jno.fem``.
 
-    Usually created by ``d.unknown(...)`` (or ``d.fem_symbols(...)``). Its meaning depends on the
+    Created by ``d.unknown(...)``. Its meaning depends on the
     assembly target: the FE trial function of a linear system, the FE unknown of a nonlinear
     residual, or (in a VPINN) the network that replaces it.
 
@@ -6448,7 +6448,7 @@ class TrialFunction(_FieldComponentIndex, Placeholder):
         self.space = str(space)  # element family: "Lagrange" (nodal) | "RT" | "N1curl" | "Argyris"
         self.op_id = _next_op_id()
         # Identifies the field this symbol belongs to; a (trial, test) pair from one
-        # fem_symbols() call shares a key so the coupled kernel can pair u<->v.
+        # d.unknown() call shares a key so the coupled kernel can pair u<->v.
         self.field_key = self.op_id
 
     @property
@@ -6587,7 +6587,7 @@ class TrialFunction(_FieldComponentIndex, Placeholder):
             raise ValueError(
                 f"{who}: a contact interface needs a vector field with one component per dimension, but "
                 f"this field has value_shape={self.value_shape} on a {_dim}-D domain. Contact is a vector "
-                f"concept -- build the field with fem_symbols(value_shape=({_dim},))."
+                f"concept -- build the field with d.unknown.vector({_dim})."
             )
         key = f"gap_{secondary}"
         pairs = dom.__dict__.setdefault("_contact_pairs", {})
@@ -6620,7 +6620,7 @@ class TrialFunction(_FieldComponentIndex, Placeholder):
             n  = d.variable(sec, normals=True)
             g  = u.gap(sec, main, domain=d)
             st = u.slide(sec, main, domain=d)
-            sl, _ = d.fem_symbols(value_shape=(3,))            # the slip STATE
+            sl = d.unknown.vector(3)                           # the slip STATE
             p    = mx(0.0, -c_n * g)                           # normal pressure
             t_tr = c_t * (st - sl.i(-1))                       # elastic trial traction
             dgam = mx(norm(t_tr) - mu_f * p, 0.0) / c_t        # the return map
@@ -6661,7 +6661,7 @@ class TrialFunction(_FieldComponentIndex, Placeholder):
         """This field's **test function**: same space, value shape, order, symmetry and field.
 
         ``v = u.test()`` is derived from the unknown, so the pair cannot be mismatched. Repeated calls
-        return the same symbol (the one ``fem_symbols`` paired it with, if it came from there)."""
+        return the same symbol (the one its ``d.unknown()`` field paired it with)."""
         t = self.__dict__.get("_test")
         if t is None:
             t = TestFunction(
@@ -7360,7 +7360,7 @@ class BoundConstraint(Placeholder):
             )
         if getattr(base, "field_key", None) is None:
             raise TypeError(
-                "jno.fem: `.bounds(...)` applies to a field from `domain.fem_symbols()` (the unknown "
+                "jno.fem: `.bounds(...)` applies to a field from `domain.unknown()` (the unknown "
                 f"being solved for), not to {type(base).__name__}. A bound on a general expression is a "
                 "nonlinear complementarity problem, not a box constraint."
             )

@@ -207,9 +207,9 @@ def _peb_develop(img, period, r):
         "top": lambda x, y: y > Py - ey,
     }.items():
         dom.tag(nm, pred)
-    M, pM = dom.fem_symbols(names=("M", "pM"))
-    A, pA = dom.fem_symbols(names=("A", "pA"))
-    B, pB = dom.fem_symbols(names=("B", "pB"))
+    M, pM = dom.variational_symbols(names=("M", "pM"))
+    A, pA = dom.variational_symbols(names=("A", "pA"))
+    B, pB = dom.variational_symbols(names=("B", "pB"))
     xi, yi, ti = dom.variable("interior", split=True)
     ci = dom.variable("initial", split=True)
     xl, yl, _ = dom.variable("left", split=True)
@@ -350,9 +350,9 @@ def _peb_develop_3d(vol, period, film, r):
     }.items():
         dom.tag(nm, pred)
     dom._remesh_periodic([("left", "right"), ("front", "back")])  # conforming x,y faces for the nodal ties
-    M, pM = dom.fem_symbols(names=("M", "pM"))
-    A, pA = dom.fem_symbols(names=("A", "pA"))
-    B, pB = dom.fem_symbols(names=("B", "pB"))
+    M, pM = dom.variational_symbols(names=("M", "pM"))
+    A, pA = dom.variational_symbols(names=("A", "pA"))
+    B, pB = dom.variational_symbols(names=("B", "pB"))
     xi, yi, zi, ti = dom.variable("interior", split=True)
     ci = dom.variable("initial", split=True)
     xl, yl, zl, _ = dom.variable("left", split=True)

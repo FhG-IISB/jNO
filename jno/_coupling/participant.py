@@ -560,7 +560,7 @@ class FEMParticipant(Participant):
     def data(self, name):
         import jno
 
-        node = jno.np.parameter(self.domain.fem_symbols()[0], name=name)  # a P1 field, valued at solve time
+        node = jno.np.parameter(self.domain.variational_symbols()[0], name=name)  # a P1 field, valued at solve time
         node.model._runtime_field = True  # an essential value reads it per solve too, not frozen at build
         self.__dict__.setdefault("_data_names", set()).add(name)
 

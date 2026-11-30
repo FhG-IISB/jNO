@@ -632,7 +632,7 @@ def _at_nodes(expr, params):
 
 def _field_symbols(node):
     """The FEM trial-function symbols inside an attached value -- a conductivity written in terms of a
-    field another solver computes (``sigma(T)`` with ``T`` from ``d.fem_symbols()``)."""
+    field another solver computes (``sigma(T)`` with ``T`` from ``d.unknown()``)."""
     from jno.trace import Placeholder, TrialFunction
 
     if not isinstance(node, Placeholder):

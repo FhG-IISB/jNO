@@ -104,7 +104,7 @@ def assemble_fem_nonnodal(
     :class:`FemLinearSystem`), ``"nonlinear"`` (a :class:`FemResidualOperator`) or ``"transient"`` (a
     :class:`SemidiscreteTimeBlock`).
 
-    Families (``fem_symbols(space=...)``):
+    Families (``d.unknown(space=...)``):
 
     * **Edge DOFs** -- RT (H(div)) and N1E (H(curl)), plus P0 (cell DOFs): the H(div)/H(curl) mass /
       L²-projection, the RT-P0 mixed-Poisson saddle system, the essential normal-flux BC ``u·n = g``

@@ -1,6 +1,6 @@
 """Terms written as math that jno.fem lowers before assembly: complex terms, integral equations, initial values.
 
-* **Complex terms.** A term built from ``fem_symbols(complex=True)`` fields is a :class:`~jno.trace.views.ComplexPair`.
+* **Complex terms.** A term built from ``d.unknown(complex=True)`` fields is a :class:`~jno.trace.views.ComplexPair`.
   A weak term (one with a test function) enters as its real part: with W = W_re + i W_im, Re[a(A; W)] holds the
   equations of both parts. Any other term (a boundary value ``A(x, y) - 0``) enters as both parts. The result is a
   REAL form in (Re A, Im A), so a complex field works in nonlinear and coupled forms too: ``abs(A)**2``, sigma(T).

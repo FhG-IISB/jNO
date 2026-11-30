@@ -464,7 +464,7 @@ def _lower_unknowns(obj: Any, only: Any = None) -> Any:
 
     One object serves FEM and FDM: ``jno.fdm`` consumes the unknown's values, ``jno.fem`` its symbol.
     The substitution happens once, at the door, so every classification site downstream sees an ordinary
-    ``TrialFunction`` -- exactly what ``fem_symbols`` would have produced. A view's bound coordinates (the
+    ``TrialFunction`` -- the symbol the field was built from. A view's bound coordinates (the
     region of ``u(xb, yb) - g``) are carried over to the rewritten term.
 
     ``only(symbol) -> bool`` restricts the lowering to some unknowns: a coupling condition lowers the fields of
@@ -513,7 +513,7 @@ def _lower_unknowns(obj: Any, only: Any = None) -> Any:
     for n in nodes:
         # A nodal field's `.t` is the strong-form TemporalDerivative (a cross-step difference for jno.fdm);
         # the weak-form time derivative of a trial is a Jacobian in the time coordinate, which is what the
-        # fem_symbols view builds and what the transient classifier looks for. Checked before the early
+        # d.unknown() view builds and what the transient classifier looks for. Checked before the early
         # return below: a term whose only unknown sits under `.t` / `.tt` has nothing else to lower.
         if isinstance(n, TemporalDerivative) and has_unknown(n.target):
             mapping[n] = Jacobian(_lower_unknowns(n.target, only), [n.time_var])
@@ -893,9 +893,7 @@ def _lower_gauge_pin(pin: GaugePin, ties: Any = ()) -> Any:
     field = pin.field
     domain = getattr(field, "_domain", None)
     if domain is None:
-        raise ValueError(
-            "jno.fem: p.pin() needs a field from domain.fem_symbols(...); the pinned symbol carries no domain."
-        )
+        raise ValueError("jno.fem: p.pin() needs a field from domain.unknown(...); the pinned symbol carries no domain.")
     dim = int(domain.dimension)
     pts = _np.asarray(domain.mesh.points)[:, :dim]
     corner = pts.min(axis=0)  # deterministic gauge node: the mesh min-corner vertex...
@@ -1035,7 +1033,7 @@ def _build_mean_gauge_ops(fem_obj: "FEM", fields: List[Any]) -> tuple:
         start, stop = offsets[blk], offsets[blk + 1]
         order = int(getattr(field, "order", 1) or 1)
         key = getattr(field, "field_key", blk)
-        a, b = domain.fem_symbols(order=order, names=(f"_gauge{key}_a", f"_gauge{key}_b"))
+        a, b = domain.variational_symbols(order=order, names=(f"_gauge{key}_a", f"_gauge{key}_b"))
         co = domain.variable("interior", split=True)
         bind = {ax: co[i] for i, ax in enumerate(axes)}
         ai, bi = a.bind(**bind), b.bind(**bind)
@@ -1170,7 +1168,7 @@ def _order_of_element(element_type: str) -> int:
 def _field_keys(constraints: List[Any]) -> List[Any]:
     """Ordered distinct trial ``field_key``s across constraints (first appearance).
 
-    Each ``fem_symbols()`` call is one coupled field (its trial + test share a key).
+    Each ``d.unknown()`` call is one coupled field (its trial + test share a key).
     More than one key ⇒ a coupled / mixed multi-field problem."""
     keys: List[Any] = []
     seen: set = set()
@@ -1315,7 +1313,7 @@ def _term_row_reach(classified: List[Any]) -> List[Tuple[Any, str, Any]]:
     """``[(field_key, support, region)]`` — whose ROWS each weak term populates, and over what.
 
     A term's row block is set by its **test** function, not its trial: ``-p * div(phi)`` populates the
-    displacement rows and the pressure *columns*. A ``(trial, test)`` pair from one ``fem_symbols()``
+    displacement rows and the pressure *columns*. A ``(trial, test)`` pair from one ``d.unknown()``
     call shares a ``field_key`` (``domain_class.py``), so these index the same blocks as
     :attr:`FEM.offsets`.
 
@@ -3045,7 +3043,7 @@ class FEM:
         if keys is None or fk is None:
             raise TypeError(
                 "FEM.block_index: cannot resolve this object to a field block — pass the trial "
-                "symbol from d.fem_symbols() (or the integer block index)."
+                "field from d.unknown() (or the integer block index)."
             )
         if fk not in keys:
             raise KeyError(f"FEM.block_index: trial field {getattr(field, 'name', fk)!r} is not part of this system.")
@@ -4998,7 +4996,7 @@ class FEM:
 
         Modal analysis, buckling, EM cavity/waveguide resonances, photonic band structure::
 
-            u, v = d.fem_symbols(); ui, vi = u.bind(x=xi, y=yi), v.bind(x=xi, y=yi)
+            u = d.unknown(); v = u.test(); ui, vi = u.bind(x=xi, y=yi), v.bind(x=xi, y=yi)
             K = jno.fem([ui.x * vi.x + ui.y * vi.y])      # stiffness (no source term)
             lam, X = K.eigs(mass=[ui * vi], k=6)          # K x = λ M x  → λ = ω² (Neumann box)
 
@@ -9321,8 +9319,8 @@ def _fem_impl(
         # the identical form (tests/test_vpinn_integration.py::TestVpinnCoupledAsVector).
         raise NotImplementedError(
             "jno.fem: a VPINN (network trial) is single-field -- the lowering wraps one primary "
-            "unknown. Write the coupled system as ONE VECTOR field instead: `d.fem_symbols("
-            "value_shape=(n,))` with an n-output network, inter-field coupling as component terms "
+            "unknown. Write the coupled system as ONE VECTOR field instead: `d.unknown.vector(n)` "
+            "with an n-output network, inter-field coupling as component terms "
             "(`u[1] * v[0]`) and per-component sources (`f0 * v[0] + f1 * v[1]`). That is the same "
             "system and it trains. Fields needing DIFFERENT test spaces (a Taylor-Hood pair, say) "
             "have no route yet."
@@ -10150,7 +10148,7 @@ def _fem_impl(
             "The lowering test-projects onto a spatial FE basis, so the time grid never enters the "
             "residual and an initial condition is discarded: it would train, on a problem that is not "
             "the one you wrote. Use an FE trial for a transient weak form (`u.t` with "
-            "`d.fem_symbols()`), or drive a time-dependent network as a collocation PINN through "
+            "`d.unknown()`), or drive a time-dependent network as a collocation PINN through "
             "`jno.core`, where the residual and the initial condition are both explicit losses."
         )
 
@@ -10161,7 +10159,7 @@ def _fem_impl(
         raise NotImplementedError(
             f"jno.fem: a VPINN (network trial) is supported on 1-D, 2-D and 3-D meshes; this domain "
             f"reports dimension {getattr(domain, 'dimension', None)!r}. Use an FEM trial "
-            "(`d.fem_symbols()` written against the same weak form), or a collocation PINN."
+            "(`d.unknown()` written against the same weak form), or a collocation PINN."
         )
     if is_vpinn and int(getattr(domain, "_batch_count", 1) or 1) > 1:
         # Built without complaint, it then died at evaluation on `Expected shape_vals_flat.ndim == 2`: the
@@ -11312,7 +11310,7 @@ def _matrix_free_second_order_block(M2, C, K, F, rows, g, common):
 # ---------------------------------------------------------------------------
 def _fe_symbols_bound(domain: Any):
     """``(ui, vi, axes)`` -- P1 trial/test bound to the domain's interior coordinates."""
-    u_sym, v_sym = domain.fem_symbols()
+    u_sym, v_sym = domain.variational_symbols()
     coords = domain.variable("interior", split=True)
     axes = ("x", "y", "z")[: int(domain.dimension)]
     ui = u_sym.bind(**{ax: coords[i] for i, ax in enumerate(axes)})
