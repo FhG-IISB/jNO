@@ -2211,6 +2211,9 @@ def theta(theta: float = 1.0):
     ``θ=1/2`` Crank–Nicolson / trapezoidal (2nd-order accurate), ``θ=0`` forward Euler. Overrides the
     scheme the assembly picks; composes with ``linear=``/``precond=`` (the per-step solve).
 
+    The pressure of a saddle problem (an index-2 unknown) comes out at ``t + θ·Δt`` of each step, the
+    combination ``θ p⁺ + (1−θ) pⁿ`` the momentum rows read: the midpoint for Crank–Nicolson.
+
     Marches the domain's fixed time grid. Call ``.adaptive(...)`` on the result to have the step size
     chosen from an error estimate instead — ``jno.solve.theta(0.5).adaptive(rtol=1e-5)`` — which is
     substantially cheaper per digit than the first-order default (see :func:`adaptive`)."""

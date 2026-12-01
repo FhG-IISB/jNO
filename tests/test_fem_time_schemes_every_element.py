@@ -296,3 +296,36 @@ def test_symmetric_exponential_refuses_a_nonsymmetric_operator():
     """Lanczos on a non-symmetric operator returned an answer 1.4e-4 off, silently (coupled P2/P1 fields)."""
     with pytest.raises(NotImplementedError, match="symmetric=False"):
         _march(FAMILIES["coupled_P2_P1"](), S.exponential(mass="consistent"), jnp.asarray([0.0, 0.05]))
+
+
+def test_crank_nicolson_stokes_pressure_is_the_step_value_at_the_midpoint():
+    """#291. Name the break: a θ-step kept the pressure as ``p⁺`` of ``θ p⁺ + (1−θ) pⁿ``, the only combination
+    the momentum rows read. At θ = ½ that is ``pⁿ⁺¹ = 2 p̃ − pⁿ``, which never damps the inconsistent zero start
+    pressure: it alternated in sign for ever (relative error 1.5 on the grid, 5e2 adaptive; velocity right).
+    Kept as ``p̃``, the pressure is the step's value at ``t + dt/2``: against a tight SDIRK3 read at the
+    midpoints it is within the CN time error. The first two steps carry the start-up layer of a start velocity
+    that is not discretely divergence-free (the velocity is 1e-3 off there too) and are left out."""
+    fem = _stokes()
+    grid = np.linspace(float(fem.t0), float(fem.t1), NSTEPS)
+    mid = 0.5 * (grid[1:] + grid[:-1])
+    a, b = list(fem.offsets)[1:3]
+
+    def run(sch, save):
+        x = _march(fem, sch, jnp.asarray(save))
+        x[:, a:b] -= x[:, a:b].mean(axis=1, keepdims=True)  # gauge-free pressure: compared mean-free
+        return x
+
+    tight = S.sdirk(3).adaptive(rtol=1e-8, atol=1e-11, max_steps=4000)
+    ref_mid, ref_grid = run(tight, mid), run(tight, grid)
+    cn = run(S.theta(0.5), grid)
+    p_scale = np.max(np.abs(ref_grid[1:, a:b]))
+    p_err = np.max(np.abs(cn[3:, a:b] - ref_mid[2:, a:b])) / p_scale
+    assert p_err < 5e-3, f"CN pressure is {p_err:.2e} from the midpoint reference (measured 2.2e-3)"
+    v_err = np.max(np.abs(cn[3:, :a] - ref_grid[3:, :a])) / np.max(np.abs(ref_grid[:, :a]))
+    assert v_err < 1e-3, f"CN velocity is {v_err:.2e} from the reference (measured 2.5e-4)"
+    # Adaptive: the pressure lags the save time by at most half a step, no longer a growing oscillation.
+    save = jnp.asarray(grid[::4])
+    ad = run(S.theta(0.5).adaptive(rtol=1e-5, atol=1e-8, max_steps=500), save)
+    ref_s = run(tight, save)
+    p_ad = np.max(np.abs(ad[1:, a:b] - ref_s[1:, a:b])) / p_scale
+    assert p_ad < 5e-2, f"adaptive CN pressure is {p_ad:.2e} from the reference (measured 7.2e-3)"

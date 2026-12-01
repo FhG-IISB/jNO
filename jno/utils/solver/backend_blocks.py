@@ -568,9 +568,38 @@ class SemidiscreteTimeBlock:
             u, t, dt, args, theta, linear_solve=linear_solve, nonlinear_solve=nonlinear_solve, report=report,
             tangent=tangent, _box=box, guess=guess,
         )  # fmt: skip
+        th = theta if theta is not None else (float(self.metadata.get("theta", 1.0)) if self.metadata else 1.0)
+        if 0.0 < th < 1.0:
+            out = self._index2_at_theta(out, u, th, args)
         if tangent is None:
             return out
         return out, box.get("tangent", tangent)
+
+    def _index2_at_theta(self, out, u, th, args):
+        """Store an index-2 unknown (a saddle problem's pressure) as the value the θ-step solved for.
+
+        A momentum row of the θ-step reads the pressure only as ``θ p⁺ + (1−θ) pⁿ``, so the step fixes that
+        combination ``p̃`` and nothing else: the velocity is the same whatever ``pⁿ`` is. Kept as ``p⁺``, the
+        pressure follows ``pⁿ⁺¹ = (p̃ − (1−θ) pⁿ) / θ``, which at θ = ½ never damps an error in ``pⁿ`` -- a start
+        pressure that is not the consistent one (the zero every march starts from) alternates in sign for
+        ever (#291: a relative error of 1.5 on the grid, 5e2 adaptive, with the velocity right). Stored as
+        ``p̃``, the pressure is the step's own value at ``t + θ dt`` (second order at the midpoint for θ = ½)
+        and no step reads the previous one: the θ-method with the multiplier taken implicitly (Hairer &
+        Wanner, *Solving ODEs II*, Sec. VII.3, the trapezoidal rule's algebraic component on index 2)."""
+        import jax.numpy as jnp
+
+        rows = _block_index2_rows(self, args, u)
+        if rows is None:
+            return out
+        u = jnp.asarray(u).reshape(-1)
+
+        def blend(wn):
+            wn = jnp.asarray(wn)
+            return jnp.where(rows, th * wn + (1.0 - th) * u.astype(wn.dtype), wn) if wn.shape == u.shape else wn
+
+        if isinstance(out, tuple):  # `report=True`: (u, ||G(u)||, ||G(u_prev)||)
+            return (blend(out[0]), *out[1:])
+        return blend(out)
 
     @staticmethod
     def _carried_bcoo(tangent, plan, dtype):
