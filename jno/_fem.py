@@ -5442,7 +5442,8 @@ class FEM:
         ``term`` is any weak term built from this domain's symbols; it does **not** have to be one of the
         terms this FEM was built from, so a diagnostic form — a sub-term, a different stress measure — can
         be assembled against an existing solution. On a transient problem a weak term is assembled at
-        ``t = 0``.
+        ``t = 0``; a state vector carries no rate, so a term with ``u.t`` is refused -- read the transient
+        part as ``fem.M @ du_dt``.
 
         **The integrand: a domain integral.** Drop the test function and the same call returns a scalar::
 

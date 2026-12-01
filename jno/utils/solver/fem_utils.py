@@ -1814,6 +1814,13 @@ def _eval_integrand(domain, node, local):
                 raise NotImplementedError(
                     "The FEM assembler expects Jacobian variables to be domain.variable(...) placeholders."
                 )
+            if getattr(var, "axis", None) == "temporal":
+                # `var.dim` slices the TIME tensor, so its start (0) would be read as the x direction (#403).
+                raise ValueError(
+                    "jno.fem: a time derivative (`u.t`) reached a spatial assembly, which reads one state and "
+                    "no rate. `fem.eval(term, u)` is such a readout: `u.t` has no value at a single state "
+                    "vector. Read the transient part as `fem.M @ du_dt` and pass `fem.eval` the spatial terms."
+                )
             dims.append(var.dim[0])
         if len(dims) == 0:
             raise ValueError("Jacobian node has no differentiation variables")
