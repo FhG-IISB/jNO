@@ -1915,13 +1915,17 @@ def _mass_structure(M, n):
             diag = np.zeros(n)
             np.add.at(diag, idx[:, 0], np.asarray(M.data))
             return ("diag", idx[:, 0]), diag == 0
-        return ("general", None), np.zeros(n, dtype=bool)
+        # a row is zero iff its |entries| sum to zero (duplicates are summed); a general mass has zero rows too
+        # (a consistent mass with Dirichlet rows), and reporting none left them unimposed: CG on a singular M
+        row_abs = np.zeros(n)
+        np.add.at(row_abs, idx[:, 0], np.abs(np.asarray(M.data)))
+        return ("general", None), row_abs == 0
     Md = np.asarray(M)
     if Md.ndim == 1:
         return ("vector", None), Md == 0
     if np.count_nonzero(Md - np.diag(np.diag(Md))) == 0:
         return ("dense_diag", None), np.diag(Md) == 0
-    return ("general", None), np.zeros(n, dtype=bool)
+    return ("general", None), ~np.any(Md != 0, axis=1)
 
 
 def _apply_mass_inverse(M, structure, algebraic, r):
