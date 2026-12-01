@@ -52,8 +52,16 @@ def test_a_mass_fn_block_is_not_given_a_prebuilt_operator_of_the_constant_mass()
     np.testing.assert_allclose(got, ref, rtol=1e-7, atol=1e-10)
 
 
-def test_an_adaptive_march_solves_its_own_step_operator_with_a_slot():
-    """A traced step size used to get the operator prebuilt for the default step: a different system."""
+def test_an_adaptive_march_solves_its_own_step_operator_with_a_slot(monkeypatch):
+    """A traced step size used to get the operator prebuilt for the default step: a different system.
+
+    The oracle's step solve is made as tight as the slot's: an error-controlled march's default step solve stops
+    at a fraction of its rtol by design (`backend_blocks._step_solve_tolerance`), which moves the accepted steps
+    by O(rtol) (measured 4e-6 here) and would hide nothing a wrong operator does, nor show what it does."""
+    from jno.utils.solver import backend_blocks
+
+    monkeypatch.setattr(backend_blocks, "_STEP_SOLVE_RTOL_FRACTION", 1e-12)
+    monkeypatch.setattr(backend_blocks, "_STEP_SOLVE_ATOL_FRACTION", 1e-12)
     fem = _heat()
     sch = jno.solve.theta(0.5).adaptive(rtol=1e-5)
     ref = _march(sch, fem.operator, fem, None)
