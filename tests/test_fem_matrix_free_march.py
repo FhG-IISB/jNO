@@ -142,3 +142,24 @@ def test_an_explicit_matrix_free_march_sets_its_dirichlet_rows_instead_of_solvin
     b = _march(_wave(False, "gll", steps=41), rk4)
     assert calls  # the assembled block still projects
     assert np.abs(a - b).max() < 1e-12
+
+
+def test_an_explicit_march_on_a_consistent_mass_imposes_its_dirichlet_rows():
+    """Name the break: `_mass_structure` reported NO algebraic rows for a mass that is not stored diagonal (any
+    consistent mass), so an explicit march never imposed its Dirichlet rows and ran CG on a singular mass: NaN
+    on a P1 heat problem with a wall held at 1. The wall must stay at 1 and the field must be the implicit
+    march's to within the two schemes' time errors."""
+    d = jno.shape.rect(0, 0, 1, 1, size=0.25).domain(time=(0.0, 0.01, 101))
+    u = d.unknown()
+    v = u.test()
+    x, y, t = d.variable("interior", split=True)
+    cb, ci = d.variable("boundary", split=True), d.variable("initial", split=True)
+    ui, vi = u.bind(x=x, y=y, t=t), v.bind(x=x, y=y, t=t)
+    fem = jno.fem([ui.t * vi + ui.x * vi.x + ui.y * vi.y, u(*cb) - 1.0, u(*ci) - 0.0 * ci[0]])
+    rk4 = _march(fem, jno.solve.erk("rk4"))
+    cn = _march(fem, jno.solve.theta(0.5))
+    assert np.all(np.isfinite(rk4))
+    pts = np.asarray(fem.points)[:, :2]
+    wall = np.isclose(pts, 0.0).any(1) | np.isclose(pts, 1.0).any(1)
+    np.testing.assert_allclose(rk4[1:, wall], 1.0, atol=1e-12)
+    assert np.abs(rk4 - cn).max() < 1e-3  # both O(dt^2) at dt = 1e-4; measured 1.1e-5
