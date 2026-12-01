@@ -345,7 +345,33 @@ phi   = plate.sdf(x, y)                       # 0 on every boundary, hole includ
 u     = g + phi * net(x, y)                   # u == g on the boundary, for ANY network weights
 ```
 
-No hand-written `x * (1 - x)` factor is needed, and none exists for a rectangle with a hole in it.
+!!! warning "A strong-form PINN needs a factor that is smooth inside"
+    The exact distance is creased wherever the nearest boundary changes: along the diagonals of a
+    rectangle, and on the medial axis of every polygon and boolean combination. Across a crease the
+    gradient of `phi * net` jumps, so its Laplacian carries a line source that a residual evaluated at
+    points never samples. Trained on the strong form of a second-order PDE, `g + phi * net` then
+    converges to a wrong field while the residual stalls: on `-Δu = f` in the unit square, with the same
+    network, points and optimizer, the exact `rect.sdf` ends at a relative error of 0.5 where the smooth
+    factor below reaches 3e-3 (`tests/test_shape_sdf.py`). Where no derivative of the factor is taken (a
+    smoothed indicator, a material map) the exact `sdf` is the one to use; a weak-form residual has not been
+    measured with it.
+
+    For a strong form, build a factor that is zero on the same boundary and smooth inside with the
+    R-function conjunction `a ∧ b = a + b - sqrt(a² + b²)` (Rvachev & Sheiko 1995; Sukumar & Srivastava
+    2022), from distances that are smooth where the domain is:
+
+    ```python
+    conj = lambda a, b: a + b - jno.np.sqrt(a * a + b * b)      # zero where a or b is, smooth inside
+    box  = conj(conj(x, 2 - x), conj(y, 1 - y))                # the rectangle's four sides
+    hole = jno.np.sqrt((x - 0.7)**2 + (y - 0.5)**2) - 0.28     # the hole: smooth everywhere in the plate
+    u    = g + conj(box, hole) * net(x, y)
+    ```
+
+    References: V. L. Rvachev and T. I. Sheiko, "R-functions in boundary value problems in mechanics",
+    *Appl. Mech. Rev.* 48 (1995) 151-188; N. Sukumar and A. Srivastava, "Exact imposition of boundary
+    conditions with distance functions in physics-informed deep neural networks", *CMAME* 389 (2022)
+    114333.
+
 The same expression gives a material that changes by region without a conforming mesh:
 `eps = 1 + (eps_r - 1) * 0.5 * (1 - jno.np.tanh(shape.sdf(x, y) / w))`.
 

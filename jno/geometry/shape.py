@@ -1451,6 +1451,13 @@ class shape:
 
         ``contains`` is the sign of this: ``contains(p) == (sdf(p) <= 0)``.
 
+        **Not for a strong-form PINN of order two.** The exact distance is creased where the nearest
+        boundary changes (a rectangle's diagonals, every polygon's medial axis); the Laplacian of
+        ``sdf * net`` carries a line source there that a pointwise residual never samples, and the PINN
+        converges to a wrong field. Use a factor smooth inside, e.g. the R-function conjunction
+        ``a + b - sqrt(a**2 + b**2)`` of smooth distances (Sukumar & Srivastava, CMAME 389 (2022) 114333);
+        the guide's "Signed distance" section shows it.
+
         **Exactness.** Per-primitive distances are exact, and rigid transforms preserve them. Boolean
         composition (``min``/``max``) is exact ON THE BOUNDARY -- the zero set is right, which is all a
         hard boundary condition or a smoothed indicator needs -- but is only a bound strictly inside a
