@@ -3625,9 +3625,14 @@ def assemble_fem_native(
     # traces slower (10-25 % per program, which a rebuilt-per-call march pays on every call); the scalar
     # forms run no faster seeded on either device (the tangent of a scalar P2 tetrahedron is slower), while
     # the 3-D vector tangents run faster seeded on the GPU (vector P2 tetrahedron, stabilised flow).
+    #
+    # It also pays for a SUM-FACTORISED field (a Q_k quad or hex, k >= SUMFACT_MIN_DEGREE), scalar or not: the
+    # seeded reverse pass runs back through the 1-D factors, one contraction per axis, where the per-DOF path
+    # contracts the dense (n_quad, n_dof) test tables per cell -- O(k^(2d)), the cost sum factorisation exists
+    # to avoid (`test_the_matrix_free_apply_is_one_contraction_per_axis_each_way`).
     def _seeding_pays(tfi):
         mode = _SEEDED_TEST[0]
-        return mode if mode is not None else int(vecs[tfi]) > 1
+        return mode if mode is not None else (int(vecs[tfi]) > 1 or _sumfact[tfi] is not None)
 
     def _seeded_element_residual(seeded, tfi, per, loc, w):
         """``r = ∂/∂s Σ_q w_q I(s)`` for the seeded pieces, or ``None`` if one of them does not reduce to a
