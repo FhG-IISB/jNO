@@ -2394,6 +2394,8 @@ def pcd(*, viscosity, inflow=None, velocity=None, inner=None, float32: bool = Fa
       fails (400); with ``inflow=`` given it takes **77** on the same problem and mesh. Leaving
       ``inflow`` unset is therefore the Neumann variant and is expected to be poor — it is allowed
       because it is what the literature calls the enclosed-flow form, not because it is a good default.
+      Its ``A_p`` is singular (the constant pressure), so an exact inner factorization either refuses it
+      as singular or, where round-off leaves a tiny pivot, gives the poor preconditioner above.
 
     Measured on channel flow, momentum block solved exactly so the count isolates the Schur factor:
 
