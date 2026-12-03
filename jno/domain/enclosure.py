@@ -18,7 +18,6 @@ radiosity method for diffuse-grey enclosures).
 
 from __future__ import annotations
 
-from functools import partial
 from typing import List, Optional, Sequence
 
 import jax
@@ -113,12 +112,11 @@ def _solid_polygon_visibility(domain, elem_tag, mids, normals, length):
     tol = 0.25 * eps
     P = mids + eps * np.asarray(normals)
 
-    from ..utils.solver._warp_geom import solid_polygon_visibility_2d_warp, warp_available
+    from ..utils.solver._warp_geom import solid_polygon_visibility_2d_warp
 
-    if warp_available():
-        vm_w = solid_polygon_visibility_2d_warp(union, P, tol)
-        if vm_w is not None:
-            return vm_w
+    vm_w = solid_polygon_visibility_2d_warp(union, P, tol)
+    if vm_w is not None:
+        return vm_w
 
     prepared = prep(union)
     vm = np.eye(m) * 0.0
@@ -236,131 +234,20 @@ class _SolidSDF:
         return np.where(ok, self.sdf[ir, iz], np.inf)
 
 
-@partial(jax.jit, static_argnums=(0, 8))
-def _march_jax(sdf, ri, zi, dx, dy, dz, Lsafe, depth, max_iter):
-    """Sphere-trace every chord in lockstep. Returns ``(t, blocked, active)``; ``active`` marks the
-    rays that never resolved -- the grazing minority the caller finishes with a dense scan.
-
-    ``sdf`` is static (hashed by identity): it carries the grid metadata the indexing needs, and the
-    field itself rides in as a device array via :attr:`_SolidSDF.jax`."""
-
-    def probe(tt):
-        x = ri + tt * dx
-        y = tt * dy
-        z = zi + tt * dz
-        return sdf.signed_jax(jnp.sqrt(x * x + y * y), z) + depth
-
-    min_step = 0.5 * sdf.cell / Lsafe  # never stall: always advance at least half a cell
-
-    def cond(state):
-        _, _, active, k = state
-        return jnp.logical_and(k < max_iter, jnp.any(active))
-
-    def body(state):
-        t, blocked, active, k = state
-        g = probe(t)
-        hit = active & (g <= 0.0)
-        blocked = blocked | hit
-        active = active & (~hit)
-        t = jnp.where(active, t + jnp.maximum(g / Lsafe, min_step), t)
-        active = active & (t < 1.0)
-        return t, blocked, active, k + 1
-
-    t0 = jnp.zeros(ri.shape, dtype=jnp.float64)
-    return jax.lax.while_loop(cond, body, (t0, jnp.zeros(ri.shape, bool), Lsafe > 1e-12, 0))[:3]
-
-
 def _chord_blocked(sdf, ri, zi, rj, zj, cphi, sphi, depth, max_iter=160):
     r"""Sphere-trace the 3-D chord between two ring points; True where it penetrates a solid by ``depth``.
 
     The chord runs from ``(ri, phi=0, zi)`` to ``(rj, phi, zj)`` in 3-D; its meridian track is
     ``rho(t) = |(1-t) P_i + t P_j|_{xy}``, ``z(t) = (1-t) z_i + t z_j``. March ``t`` forward by the
     clearance to the (eroded) solid at the current point, converted to a step in ``t`` via the chord's
-    true 3-D length. Because a step never exceeds the distance to the nearest solid, the march CANNOT
-    jump over one -- unlike a fixed stride, which silently skips anything thinner than itself.
-
-    Blocking is a **depth** criterion (``sdf < -depth``), not a crossing-length one: a chord that merely
-    grazes along a solid's own face never gets deep, while one that truly passes through the thinnest wall
-    reaches ``w/2`` at its mid-plane. Depth is also the right invariant for the endpoints, which sit ON
-    radiating surfaces (``sdf ~ 0``) and so are never mistaken for a crossing -- no nudging required.
-
-    **The grazing trap.** Sphere tracing converges only geometrically when a ray runs nearly PARALLEL to a
-    surface: if the clearance shrinks by a fraction ``k`` of the distance travelled, the march needs
-    ``~log(eps)/log(1-k)`` steps. On a furnace geometry a chord skimming the 0.5 mm seed disc has ``k ~ 0.016``
-    -- over 400 steps. Capping the iteration count and then treating the survivors as VISIBLE silently
-    un-blocks every such ray, which is a hot-to-cold short circuit between surfaces that cannot see each
-    other at all (it connected the crucible's inner cavity to the outer walls THROUGH 30 mm of solid seed).
-    So rays that do not converge are NOT given a free pass: they fall back to a dense scan of whatever is
-    left of the chord. That is expensive per ray, but only a small minority ever get there.
+    true 3-D length; rays that do not resolve within ``max_iter`` steps switch immediately into a
+    1-cell dense scan of the remaining chord in the same thread.
 
     Arrays broadcast over any leading shape; the endpoints may differ per element pair and per azimuth.
     """
-    from ..utils.solver._warp_geom import chord_blocked_warp, warp_available
+    from ..utils.solver._warp_geom import chord_blocked_warp
 
-    if warp_available():
-        return chord_blocked_warp(sdf, ri, zi, rj, zj, cphi, sphi, float(depth), int(max_iter))
-
-    # broadcast endpoints AND azimuths together: the caller may vary phi per pair (graded rule) or hold
-    # it fixed across a whole (i, j) block (uniform rule), so neither shape may be resolved on its own.
-    ri, zi, rj, zj, cphi, sphi = np.broadcast_arrays(ri, zi, rj, zj, cphi, sphi)
-    # 3-D endpoints: P_i on the phi = 0 meridian, P_j rotated by phi
-    xj, yj = rj * cphi, rj * sphi
-    dx, dy, dz = xj - ri, yj, zj - zi
-    L = np.sqrt(dx * dx + dy * dy + dz * dz)
-    Lsafe = np.maximum(L, 1e-300)
-
-    def probe(tt, RI=None, ZI=None, DX=None, DY=None, DZ=None):
-        """sdf clearance (eroded by `depth`) at chord parameter tt, on the full array or a subset."""
-        RI = ri if RI is None else RI
-        ZI = zi if ZI is None else ZI
-        DX = dx if DX is None else DX
-        DY = dy if DY is None else DY
-        DZ = dz if DZ is None else DZ
-        x = RI + tt * DX
-        y = tt * DY
-        z = ZI + tt * DZ
-        return sdf.signed(np.sqrt(x * x + y * y), z) + depth
-
-    # --- the march, in JAX: every (pair, azimuth) steps together, jitted, and it runs on whatever
-    # device is active. Semantics are the numpy loop's, including the early exit once nothing is
-    # active (a lax.while_loop, not a fixed fori_loop, so a cheap geometry still costs few steps).
-    t, blocked, active = _march_jax(
-        sdf,
-        jnp.asarray(ri),
-        jnp.asarray(zi),
-        jnp.asarray(dx),
-        jnp.asarray(dy),
-        jnp.asarray(dz),
-        jnp.asarray(Lsafe),
-        float(depth),
-        int(max_iter),
-    )
-    # np.array (not asarray): a device array converts to a READ-ONLY view, and the grazing fallback
-    # below writes into `blocked` in place.
-    t = np.array(t)
-    blocked = np.array(blocked)
-    active = np.array(active)
-
-    # Rays still alive here never resolved -- they are grazing. Scan whatever is left of THEIR chords
-    # densely rather than declaring them visible. Operate on the compressed subset only: these are a tiny
-    # minority, and touching the whole array here would cost ~L/cell full-array probes (minutes, not ms).
-    idx = np.flatnonzero(active.ravel())
-    if idx.size:
-        f = lambda a: np.broadcast_to(a, ri.shape).ravel()[idx]  # noqa: E731
-        RI, ZI, DX, DY, DZ = f(ri), f(zi), f(dx), f(dy), f(dz)
-        t0 = t.ravel()[idx]
-        step = sdf.cell / np.maximum(f(L), 1e-300)  # never step past one cell -> cannot skip a feature
-        n_dense = int(min(np.ceil(1.0 / max(float(step.min()), 1e-12)), 20000))
-        hit_sub = np.zeros(idx.size, dtype=bool)
-        for s in range(1, n_dense + 1):
-            tt = np.minimum(t0 + s * step, 1.0)
-            hit_sub |= probe(tt, RI, ZI, DX, DY, DZ) <= 0.0
-            if (tt >= 1.0).all():
-                break
-        bl = blocked.ravel()
-        bl[idx] |= hit_sub
-        blocked = bl.reshape(ri.shape)
-    return blocked
+    return chord_blocked_warp(sdf, ri, zi, rj, zj, cphi, sphi, float(depth), int(max_iter))
 
 
 def _chord_test_setup(geoms, union, r, z):
@@ -458,20 +345,9 @@ def _solid_polygon_visibility_3d(domain, elem_tag, P, length, phi, occluders=Non
         union = unary_union(geoms)
         r, z = P[:, 0], P[:, 1]
         sdf, depth = _chord_test_setup(geoms, union, r, z)
-        from ..utils.solver._warp_geom import solid_polygon_visibility_3d_warp, warp_available
+        from ..utils.solver._warp_geom import solid_polygon_visibility_3d_warp
 
-        if warp_available():
-            return solid_polygon_visibility_3d_warp(sdf, r, z, phi, float(depth))
-        # phi and 2*pi - phi give the same chord -> compute the half-grid, mirror the rest.
-        half = [k for k in range(n_phi) if phi[k] <= np.pi + 1e-12]
-        for k in half:
-            c, s = float(np.cos(phi[k])), float(np.sin(phi[k]))
-            v = np.empty((M, M), dtype=bool)
-            for a in range(0, M, 128):  # row-chunked to bound the march's working set
-                b = min(a + 128, M)
-                v[a:b] = ~_chord_blocked(sdf, r[a:b, None], z[a:b, None], r[None, :], z[None, :], c, s, depth)
-            vis[:, :, k] = v
-            vis[:, :, (n_phi - k) % n_phi] = v  # phi -> 2*pi - phi
+        return solid_polygon_visibility_3d_warp(sdf, r, z, phi, float(depth))
     # NOTE: the self-pair (i == i) is deliberately NOT forced to False. In an axisymmetric enclosure a
     # point at azimuth 0 and "itself" at azimuth phi are DIFFERENT physical points on the same ring, and
     # on a concave surface they genuinely exchange radiation -- that is real energy, not a degenerate

@@ -69,23 +69,12 @@ def _manage_nodes(
 
     drop: set[int] = set()
     if short_f > 0.0:
-        from ._warp_geom import variable_radius_pairs_2d_warp, warp_available
+        from ._warp_geom import variable_radius_pairs_2d_warp
 
-        if warp_available():
-            r_node = 0.5 * short_f * (hv if hv is not None else np.full(X.shape[0], float(h)))
-            cand_pairs = variable_radius_pairs_2d_warp(X, r_node)
-            is_exact_local = True
-        else:
-            from scipy.spatial import cKDTree
-
-            _hmax = float(np.max(hv)) if hv is not None else float(h)
-            cand_pairs = cKDTree(X).query_pairs(short_f * _hmax, output_type="ndarray")
-            is_exact_local = False
-        for i, j in cand_pairs:
+        r_node = 0.5 * short_f * (hv if hv is not None else np.full(X.shape[0], float(h)))
+        for i, j in variable_radius_pairs_2d_warp(X, r_node):
             if i in drop or j in drop:
                 continue
-            if not is_exact_local and hv is not None and np.linalg.norm(X[i] - X[j]) > short_f * 0.5 * (hv[i] + hv[j]):
-                continue  # the KD-tree query used the GLOBAL max; re-test against the local scale
             if not on_bnd[i]:
                 drop.add(int(i))
             elif not on_bnd[j]:

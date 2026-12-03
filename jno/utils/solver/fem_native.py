@@ -2844,14 +2844,9 @@ def assemble_fem_native(
         return _trace_fn, jax.jit(_trace_fn)
 
     def _use_gpu_ffi_repair() -> bool:
-        from ._warp_geom import _resolve_device, warp_available
+        from ._warp_geom import _resolve_device
 
-        return (
-            warp_available()
-            and bool(jax.config.jax_enable_x64)
-            and jax.default_backend() == "gpu"
-            and _resolve_device().startswith("cuda")
-        )
+        return bool(jax.config.jax_enable_x64) and jax.default_backend() == "gpu" and _resolve_device().startswith("cuda")
 
     def _get_repair_fns(_key):
         g = _gap_geom[_key]

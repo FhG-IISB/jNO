@@ -1,15 +1,7 @@
-"""Optional NVIDIA Warp BVH acceleration for jNO's spatial and geometric queries.
+"""NVIDIA Warp BVH acceleration for jNO's spatial and geometric queries.
 
-Covers:
-1. ``project_points_warp`` -- GPU/CPU BVH-accelerated closest-point contact pairing (2-D segments,
-   3-D triangles) with exact ``float64`` narrow-phase geometry.
-2. ``locate_in_cells_warp`` -- GPU/CPU BVH-accelerated point-in-cell location for simplicial meshes
-   (2-D triangles, 3-D tetrahedra) in ``float64``.
-3. ``visibility_raytrace_2d_warp`` -- GPU/CPU BVH-accelerated 2-D enclosure visibility ray tracing in
-   ``float64``.
-
-Controlled by ``JNO_WARP`` (``auto`` | ``1`` | ``0``) and ``JNO_WARP_DEVICE`` (``auto`` | ``cpu`` | ``cuda``).
-Falls back cleanly (returning ``None`` or raising when ``JNO_WARP=1``) if ``warp-lang`` is absent.
+Device selection is controlled by ``JNO_WARP_DEVICE`` (``auto`` | ``cpu`` | ``cuda``), defaulting
+to the active JAX backend.
 """
 
 from __future__ import annotations
@@ -19,24 +11,7 @@ from typing import Optional, Sequence, Tuple
 
 import numpy as np
 
-
-def _env_mode() -> str:
-    return os.environ.get("JNO_WARP", "auto").strip().lower()
-
-
-def warp_available() -> bool:
-    """Return True if Warp is enabled by ``JNO_WARP`` and importable."""
-    mode = _env_mode()
-    if mode in ("0", "false", "off", "no"):
-        return False
-    try:
-        os.environ.setdefault("WARP_ENABLE_MEMPOOLS_AT_INIT", "0")
-        import warp as wp  # noqa: F401
-    except ImportError:
-        if mode in ("1", "true", "on", "yes"):
-            raise
-        return False
-    return True
+os.environ.setdefault("WARP_ENABLE_MEMPOOLS_AT_INIT", "0")
 
 
 def _resolve_device() -> str:
@@ -1506,6 +1481,58 @@ def region_contains_points_warp(
         return dist <= float(tol)
 
     return None
+
+
+def closed_vf_visible_gaps_warp(
+    mids: np.ndarray,
+    sides: np.ndarray,
+    *,
+    max_gaps: int = 6,
+) -> Tuple[np.ndarray, np.ndarray, int]:
+    """Merged visible azimuth intervals ``(G0, G1, n_over)`` for :func:`view_factor_closed._visible_gaps`."""
+    import warp as wp
+
+    mids_arr = np.asarray(mids, dtype=np.float64)
+    m = int(len(mids_arr))
+    if m == 0:
+        z = np.zeros((0, 0, int(max_gaps)), dtype=np.float64)
+        return z, z.copy(), 0
+
+    r_ = np.ascontiguousarray(mids_arr[:, 0], dtype=np.float64)
+    z_ = np.ascontiguousarray(mids_arr[:, 1], dtype=np.float64)
+    if len(sides):
+        sides_arr = np.asarray(sides, dtype=np.float64)
+        tol = 1e-7 * np.maximum(np.abs(sides_arr).max(1), 1e-7)
+        reach = (
+            (np.maximum(sides_arr[:, 1], sides_arr[:, 3]) + tol >= z_.min())
+            & (np.minimum(sides_arr[:, 1], sides_arr[:, 3]) - tol <= z_.max())
+            & (np.minimum(sides_arr[:, 0], sides_arr[:, 2]) - tol <= r_.max())
+        )
+        sides_arr = np.ascontiguousarray(sides_arr[reach], dtype=np.float64)
+    else:
+        sides_arr = np.zeros((0, 4), dtype=np.float64)
+
+    kernels = _load_kernels()
+    device = _resolve_device()
+    n_sides = int(len(sides_arr))
+    sides_wp = wp.array(
+        sides_arr if n_sides else np.zeros((1, 4), dtype=np.float64),
+        dtype=wp.float64,
+        device=device,
+    )
+    r_wp = wp.array(r_, dtype=wp.float64, device=device)
+    z_wp = wp.array(z_, dtype=wp.float64, device=device)
+    g0_wp = wp.zeros((m, m, int(max_gaps)), dtype=wp.float64, device=device)
+    g1_wp = wp.zeros((m, m, int(max_gaps)), dtype=wp.float64, device=device)
+    over_wp = wp.zeros((m, m), dtype=wp.int32, device=device)
+
+    wp.launch(
+        kernels.closed_vf_visible_gaps_kernel,
+        dim=(m, m),
+        inputs=[r_wp, z_wp, sides_wp, n_sides, int(max_gaps), g0_wp, g1_wp, over_wp],
+        device=device,
+    )
+    return g0_wp.numpy(), g1_wp.numpy(), int(over_wp.numpy().sum())
 
 
 def view_factor_axisymmetric_closed_warp(

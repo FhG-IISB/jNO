@@ -4341,41 +4341,25 @@ def nonnodal_field_at_points(points, cells, dofmap, u, X, *, derivative=None, to
     X = np.atleast_2d(np.asarray(X, dtype=float))
     tdim = cells.shape[1] - 1
 
-    from ._warp_geom import locate_in_cells_warp, warp_available
+    from ._warp_geom import locate_in_cells_warp
 
-    if tdim in (2, 3) and warp_available() and len(X) > 0 and len(cells) > 0:
+    if tdim in (2, 3) and len(X) > 0 and len(cells) > 0:
         wres = locate_in_cells_warp(P[:, :tdim], cells, X[:, :tdim], tol=tol)
     else:
         wres = None
 
     if wres is not None:
         found_c, _w, found_xi, inside = wres
-        if not inside.all():
-            V = P[cells][:, :, :tdim]
-            J = np.stack([V[:, k] - V[:, 0] for k in range(1, tdim + 1)], axis=2)
-            Jinv = np.linalg.inv(J)
-            for i in np.flatnonzero(~inside):
-                xi = np.einsum("cij,cj->ci", Jinv, X[i] - V[:, 0])
-                ok = np.flatnonzero((xi.min(axis=1) >= -tol) & (xi.sum(axis=1) <= 1.0 + tol))
-                if ok.size == 0:
-                    raise ValueError(f"nonnodal_field_at_points: point {X[i]} lies outside the mesh.")
-                found_c[i], found_xi[i] = ok[0], xi[ok[0]]
+        miss = np.flatnonzero(~inside)
     else:
-        from scipy.spatial import cKDTree
-
+        found_c = np.full(X.shape[0], -1, dtype=np.int64)
+        found_xi = np.zeros((X.shape[0], tdim))
+        miss = np.arange(X.shape[0])
+    if miss.size:
         V = P[cells][:, :, :tdim]
         J = np.stack([V[:, k] - V[:, 0] for k in range(1, tdim + 1)], axis=2)
         Jinv = np.linalg.inv(J)
-        _d, cand = cKDTree(V.mean(axis=1)).query(X, k=min(len(cells), 32))
-        cand = np.asarray(cand).reshape(X.shape[0], -1)
-        found_c = np.full(X.shape[0], -1, dtype=np.int64)
-        found_xi = np.zeros((X.shape[0], tdim))
-        for i in range(X.shape[0]):
-            xi = np.einsum("cij,cj->ci", Jinv[cand[i]], X[i] - V[cand[i], 0])
-            ok = np.flatnonzero((xi.min(axis=1) >= -tol) & (xi.sum(axis=1) <= 1.0 + tol))
-            if ok.size:
-                found_c[i], found_xi[i] = cand[i][ok[0]], xi[ok[0]]
-                continue
+        for i in miss:
             xi = np.einsum("cij,cj->ci", Jinv, X[i] - V[:, 0])
             ok = np.flatnonzero((xi.min(axis=1) >= -tol) & (xi.sum(axis=1) <= 1.0 + tol))
             if ok.size == 0:

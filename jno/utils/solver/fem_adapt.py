@@ -731,9 +731,9 @@ def _locate_in_tensor_cells(src_pts, src_cells, qpts, *, tol, k, cell):
 
     cells_b = _basix_ordered(np.asarray(src_cells), cell)
 
-    from ._warp_geom import locate_in_tensor_cells_warp, warp_available
+    from ._warp_geom import locate_in_tensor_cells_warp
 
-    if warp_available() and len(qpts) > 0 and len(src_cells) > 0:
+    if len(qpts) > 0 and len(src_cells) > 0:
         wres = locate_in_tensor_cells_warp(src_pts, cells_b, qpts, tol=tol, cell=cell)
         if wres is not None:
             chosen, weights, ref, inside = wres
@@ -813,9 +813,9 @@ def _locate_in_cells(src_pts: np.ndarray, src_cells: np.ndarray, qpts: np.ndarra
     if family in ("quadrilateral", "hexahedron"):
         return _locate_in_tensor_cells(src_pts, src_cells, qpts, tol=tol, k=k, cell=family)
 
-    from ._warp_geom import locate_in_cells_warp, warp_available
+    from ._warp_geom import locate_in_cells_warp
 
-    if warp_available() and len(qpts) > 0 and len(src_cells) > 0:
+    if len(qpts) > 0 and len(src_cells) > 0:
         wres = locate_in_cells_warp(src_pts, src_cells, qpts, tol=tol)
         if wres is not None:
             chosen, weights, ref, inside = wres
