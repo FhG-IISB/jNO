@@ -561,7 +561,7 @@ def _infer_trial_metadata(expr) -> Dict[str, Any]:
 def _infer_fields(expr) -> Tuple[List[Dict[str, Any]], Dict[Any, int]]:
     """All distinct trial *fields* in ``expr``, ordered by first appearance.
 
-    A field is one coupled unknown (one ``fem_symbols()`` call — its trial and test
+    A field is one coupled unknown (one ``d.unknown()`` call — its trial and test
     share a ``field_key``). Returns ``(fields, field_key->index)`` where each field is
     ``{field_key, value_shape, vec, order}``. The index order is the single source of
     truth threaded into the per-field DOF blocks and the multi-field kernel.
@@ -1813,6 +1813,13 @@ def _eval_integrand(domain, node, local):
             if not isinstance(var, Variable):
                 raise NotImplementedError(
                     "The FEM assembler expects Jacobian variables to be domain.variable(...) placeholders."
+                )
+            if getattr(var, "axis", None) == "temporal":
+                # `var.dim` slices the TIME tensor, so its start (0) would be read as the x direction (#403).
+                raise ValueError(
+                    "jno.fem: a time derivative (`u.t`) reached a spatial assembly, which reads one state and "
+                    "no rate. `fem.eval(term, u)` is such a readout: `u.t` has no value at a single state "
+                    "vector. Read the transient part as `fem.M @ du_dt` and pass `fem.eval` the spatial terms."
                 )
             dims.append(var.dim[0])
         if len(dims) == 0:

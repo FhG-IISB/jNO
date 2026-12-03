@@ -121,13 +121,18 @@ def parameter(shape: tuple, *, key: jax.Array | None = None, name: str | None = 
         >>> K = parameter((3, 3), key=key)
     """
 
-    # Field parameter: pass a FEM symbol (``u``/``phi`` from ``fem_symbols()``)
+    # Field parameter: pass a FEM symbol (``u`` from ``d.unknown()``, ``phi = u.test()``)
     # instead of a shape tuple to get a **P1 nodal coefficient field** sized to that
     # symbol's FE space (one trainable value per mesh node). The symbol carries its
     # owning domain (see ``variational_symbols``), so the size is known up front.
     fem_field = None
     fem_field_key = None
     fem_field_domain = None
+    # A first-order `d.unknown()` field is a valued nodal field that stands for its trial symbol: size the
+    # parameter by that symbol, as for any other field.
+    unknown_symbol = getattr(getattr(shape, "model", None), "__dict__", {}).get("_unknown_symbol")
+    if unknown_symbol is not None:
+        shape = unknown_symbol
     if hasattr(shape, "field_key") and getattr(shape, "_domain", None) is not None:
         sym = shape
         mesh = getattr(sym._domain, "built_mesh", None)

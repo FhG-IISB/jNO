@@ -18,7 +18,7 @@ d = jno.domain(box(a, 0, b, h), mesh_size=0.05)      # just a 2-D mesh
 d.tag("inner", lambda x, y: jnp.abs(x - a) < 1e-9)
 d.tag("outer", lambda x, y: jnp.abs(x - b) < 1e-9)
 
-u, v = d.fem_symbols()
+u = d.unknown(); v = u.test()
 r, z, _ = d.variable("interior", split=True)
 ui, vi = u.bind(x=r, y=z), v.bind(x=r, y=z)
 ra, za, _ = d.variable("inner", split=True)
@@ -49,7 +49,7 @@ $$\varepsilon_{rr}=\partial_r u_r,\qquad \varepsilon_{zz}=\partial_z u_z,\qquad 
 The last one is the whole difference, and it is ordinary arithmetic in the term list:
 
 ```python
-u, v = d.fem_symbols(value_shape=(2,), order=2)          # (u_r, u_z)
+u = d.unknown.vector(2, order=2); v = u.test()          # (u_r, u_z)
 r, z, _ = d.variable("interior", split=True)
 ub, vb = u.bind(x=r, y=z), v.bind(x=r, y=z)
 
@@ -143,7 +143,7 @@ T), and write the radiation term as on paper:
 d = (... .attach(k=..., eps=0.8)                       # opaque parts
      + gas.name("Gas").attach(k=0.19, eps=1.0, kappa=0.0)   # a medium radiation crosses
      ).sized(h).domain(axisymmetric=True)               # (r, z) meridian plane: the enclosure revolves it
-T, v = d.fem_symbols(names=("T", "v"))
+T = d.unknown(name="T"); v = T.test()
 dS = 2 * np.pi * r                                      # ring measure on a face (r of the interior variables)
 fem = jno.fem([d.k(T) * (Ti.r * vi.r + Ti.z * vi.z) * dV - d.q * vi * dV,
                d.eps(T) * (SIGMA * T**4 - d.irradiation(T)) * v * dS,     # ∫ ε(σT⁴ − G) v dS
@@ -178,7 +178,7 @@ solution, and the analytic tangent against `jax.jacfwd`. A radiation term cannot
 (measured: P1 approaches the Rosseland limit, 189 → 45 → 1.7 K as τ = 1 → 10 → 100):
 
 ```python
-G, g = d.fem_symbols(names=("G", "g"))
+G = d.unknown(name="G"); g = G.test()
 p1 = [(Gi.x * gi.x + Gi.y * gi.y) / (3 * d.kappa) + d.kappa * (Gi - 4 * d.n**2 * SIGMA * Ti**4) * gi,
       d.eps / (2 * (2 - d.eps)) * (G - 4 * d.n**2 * SIGMA * T**4) * g]      # Marshak, on the medium's walls
 heat += [d.kappa * (4 * d.n**2 * SIGMA * Ti**4 - Gi) * vi]

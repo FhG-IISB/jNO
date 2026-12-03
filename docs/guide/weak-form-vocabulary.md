@@ -8,7 +8,7 @@ field to an interior/boundary tag and the term assembles there.
 
 ```python
 d = jno.domain(box(0, 0, 1, 1), mesh_size=0.05)
-u, v = d.fem_symbols()                       # trial, test
+u = d.unknown(); v = u.test()                       # trial, test
 xi, yi = d.variable("interior", split=True)  # coordinates carry the region
 ui, vi = u.bind(x=xi, y=yi), v.bind(x=xi, y=yi)
 fem = jno.fem([ui.x * vi.x + ui.y * vi.y - f * vi, u(xb, yb) - 0.0])   # ∇u·∇v = f, Dirichlet
@@ -18,7 +18,7 @@ fem = jno.fem([ui.x * vi.x + ui.y * vi.y - f * vi, u(xb, yb) - 0.0])   # ∇u·�
 
 | You want | Write |
 |---|---|
-| trial/test fields (scalar/vector, P1/P2, RT/Nédélec) | `u, v = d.fem_symbols(value_shape=(2,), order=2, space="RT", names=("u","v"))` |
+| trial/test fields (scalar/vector, P1/P2, RT/Nédélec) | `u = d.unknown.vector(2, order=2, space="RT"); v = u.test()` |
 | coordinates + region | `xi, yi, ti = d.variable("interior", split=True)`; bind via `u.bind(x=xi, y=yi, t=ti)` or `u(xi, yi)` |
 | partial derivatives (any order) | `ui.x`, `ui.y`, `ui.t`, `ui.xy`, `ui.xx` |
 | grad / div / curl / laplacian / hessian | `ui.grad(xi, yi)`, `ui.div(xi, yi)`, `ui.curl(xi, yi)`, `ui.laplacian(xi, yi)`, `ui.hessian(xi, yi)` |

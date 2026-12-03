@@ -205,6 +205,7 @@ def domain_functional(domain, expr, as_inputs=frozenset()) -> Tuple[Callable, Li
     move with the mesh."""
     import basix
 
+    from ..._fem import _lower_unknowns
     from ...trace import TestFunction, TrialFunction
     from .fem_1d import _integrate_term
     from .fem_dofmap import build_dofmap
@@ -215,6 +216,7 @@ def domain_functional(domain, expr, as_inputs=frozenset()) -> Tuple[Callable, Li
     from .small_linalg import small_det
     from .solver_helper import contains_node_type
 
+    expr = _lower_unknowns(expr)  # a `d.unknown()` field is the unknown it stands for
     if contains_node_type(expr, TrialFunction) or contains_node_type(expr, TestFunction):
         raise ValueError(
             "expr.integrate(domain): the integrand holds an unknown (a trial or test function). An integral over "

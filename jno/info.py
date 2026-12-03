@@ -99,9 +99,10 @@ def _fmt_n(x) -> str:
         return str(x)
 
 
-def _equation_rows(exprs, labels=None, measures=None) -> list:
+def _equation_rows(exprs, labels=None, measures=None, schemes=True) -> list:
     """The expressions in mathematical notation (:mod:`jno.trace.pretty`), one row each, then the ``where``
-    rows defining the fields and networks they read."""
+    rows defining the fields and networks they read. ``schemes=False`` leaves out the derivative-scheme notes:
+    in a weak form every derivative is the finite-element gradient, whatever scheme a view was bound with."""
     from .trace.pretty import equation, field_names, scheme_notes, where_rows
 
     exprs = [getattr(e, "_expr", e) for e in exprs]
@@ -113,7 +114,7 @@ def _equation_rows(exprs, labels=None, measures=None) -> list:
     for i, e in enumerate(exprs):
         eq, loss = equation(e, names, measure=measures[i] if measures is not None else None)
         key = labels[i] if labels is not None and i < len(labels) else f"[{i}]"
-        note = " · ".join(([loss] if loss else []) + scheme_notes(e))  # mse · FD
+        note = " · ".join(([loss] if loss else []) + (scheme_notes(e) if schemes else []))  # mse · FD
         rows.append((key, eq + (f"   ({note})" if note else "")))
     return rows + where_rows(defs, names)
 
@@ -606,7 +607,10 @@ def _info_fem(f, deep: bool) -> Info:
         bb = np.asarray(b).reshape(-1)
         op.append(("load ‖b‖", f"{np.linalg.norm(bb):.4g}" + ("   ← ALL ZERO" if not np.any(bb) else "")))
 
-    written = list(getattr(f, "_constraints", None) or [])
+    from ._fem import _lower_unknowns
+
+    # a `d.unknown()` field is spelled as the trial symbol it stands for in a weak form (FE derivatives, not FD)
+    written = [_lower_unknowns(w) for w in (getattr(f, "_constraints", None) or [])]
     if written:
         cls = list(getattr(f, "classification", None) or [])
         eq_labels = [f"[{i}] {cls[i]}" for i in range(len(written))] if len(cls) == len(written) else None
@@ -616,7 +620,7 @@ def _info_fem(f, deep: bool) -> Info:
             if eq_labels
             else None
         )
-        equations = _equation_rows(written, eq_labels, measures)
+        equations = _equation_rows(written, eq_labels, measures, schemes=False)
         sections = [("form", form), ("equations", equations), ("field blocks", blocks), ("operator", op)]
         if eq_labels is None:
             sections.insert(2, ("terms (as classified)", terms))
@@ -1024,7 +1028,7 @@ def _info_expr(e, deep: bool, outer=None) -> Info:
     nets, params = set(), set()
     for n in nodes:
         m = n.model if type(n).__name__ == "ModelCall" and hasattr(n, "model") else (n if isinstance(n, Model) else None)
-        if m is None:
+        if m is None or "_unknown_symbol" in getattr(m, "__dict__", {}):  # a `d.unknown()` field is the unknown
             continue
         nm = getattr(m, "name", None)
         arch = type(getattr(m, "module", None)).__name__
@@ -1034,7 +1038,11 @@ def _info_expr(e, deep: bool, outer=None) -> Info:
         reads.append(("networks", ", ".join(sorted(nets))))
     if params:
         reads.append(("trainable parameters", ", ".join(sorted(params)).replace("_Parameter ", "")))
-    tri = [n for n in nodes if isinstance(n, TrialFunction)]
+    tri = [
+        n
+        for n in nodes
+        if isinstance(n, TrialFunction) or "_unknown_symbol" in getattr(getattr(n, "model", None), "__dict__", {})
+    ]
     tst = [n for n in nodes if isinstance(n, TestFunction)]
     if tri or tst:
         reads.append(

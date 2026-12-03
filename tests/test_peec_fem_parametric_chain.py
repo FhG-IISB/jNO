@@ -53,7 +53,11 @@ def test_a_geometry_parameter_drives_a_peec_heated_fem_solve():
     y0.dtype(jnp.float64)
     y0.initialize(jax.nn.initializers.constant(5 * mm))
     node = _chain(y0)
-    (mc,) = {m.model._parameter_name: m for m in _walk(node) if type(m).__name__ == "ModelCall"}.values()
+    (mc,) = {
+        m.model._parameter_name: m
+        for m in _walk(node)
+        if type(m).__name__ == "ModelCall" and "_unknown_symbol" not in m.model.__dict__  # the field T is no parameter
+    }.values()
 
     def tmax(yv):
         table = {mc.model.layer_id: eqx.tree_at(lambda q: q.value, mc.model.module, jnp.reshape(yv, (1,)))}
@@ -93,7 +97,11 @@ def test_a_geometry_parameter_through_the_two_way_electrothermal_fixed_point():
     x1.dtype(jnp.float64)
     x1.initialize(jax.nn.initializers.constant(6e-3))
     node, _em = _coupled(x1)
-    (mc,) = {m.model._parameter_name: m for m in _walk(node) if type(m).__name__ == "ModelCall"}.values()
+    (mc,) = {
+        m.model._parameter_name: m
+        for m in _walk(node)
+        if type(m).__name__ == "ModelCall" and "_unknown_symbol" not in m.model.__dict__  # the field T is no parameter
+    }.values()
 
     def tmax(wv):
         table = {mc.model.layer_id: eqx.tree_at(lambda q: q.value, mc.model.module, jnp.reshape(wv, (1,)))}

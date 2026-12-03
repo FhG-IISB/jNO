@@ -54,7 +54,7 @@ class TestDispatchTable:
     def test_handlers_count(self):
         assert (
             len(TraceEvaluator._HANDLERS) == 30
-        )  # +StateField (step history), +Flow (ODE march), +RegionMask, +Norm, +Diff, +DiffSlot
+        )  # +StateField, +Flow, +RegionMask, +Norm, +Diff and DiffSlot (jno.np.diff)
 
     def test_handlers_are_strings(self):
         for node_type, method_name in TraceEvaluator._HANDLERS:

@@ -50,7 +50,7 @@ the true surface instead:
 
 ```python
 d = jno.shape.disk(0, 0, 1, size=0.1).curved().domain()
-u, v = d.fem_symbols(order=2)          # the basis order must MATCH the geometry order
+u = d.unknown(order=2); v = u.test()          # the basis order must MATCH the geometry order
 ```
 
 !!! measured "Unit disk, `-Δu = 1`, exact `u = (1−r²)/4` — RMS nodal error"

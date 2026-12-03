@@ -2098,7 +2098,7 @@ def enrich(
     switches **interpolation covers** on at the marked nodes, so the field gains coefficients where
     the solution needs them and stays P1 elsewhere. Requires a field declared ``space="cover"``::
 
-        u, phi = d.fem_symbols(space="cover")
+        u = d.unknown(space="cover"); phi = u.test()
         fem = jno.fem([...])
         fem.solve(adapt=jno.solve.enrich(criterion=jno.np.sqrt(ui.x**2 + ui.y**2)))
 
@@ -2131,7 +2131,7 @@ def enrich(
         d.tag("walls", lambda x, y: (x < 1e-9) | (x > 1 - 1e-9) | (y < 1e-9) | (y > 1 - 1e-9))
         co, cw = d.variable("interior", split=True), d.variable("walls", split=True)
 
-        u, phi = d.fem_symbols(space="cover")          # the enriched space p-adaptivity needs
+        u = d.unknown(space="cover"); phi = u.test()   # the enriched space p-adaptivity needs
         ui, vi = u.bind(x=co[0], y=co[1]), phi.bind(x=co[0], y=co[1])
         fem = jno.fem([ui.x * vi.x + ui.y * vi.y - f * vi, u(cw[0], cw[1]) - 0.0])
 
@@ -2210,6 +2210,9 @@ def theta(theta: float = 1.0):
     """θ-method **time scheme** for ``fem.solve(time=...)``: ``θ=1`` backward Euler (default),
     ``θ=1/2`` Crank–Nicolson / trapezoidal (2nd-order accurate), ``θ=0`` forward Euler. Overrides the
     scheme the assembly picks; composes with ``linear=``/``precond=`` (the per-step solve).
+
+    The pressure of a saddle problem (an index-2 unknown) comes out at ``t + θ·Δt`` of each step, the
+    combination ``θ p⁺ + (1−θ) pⁿ`` the momentum rows read: the midpoint for Crank–Nicolson.
 
     Marches the domain's fixed time grid. Call ``.adaptive(...)`` on the result to have the step size
     chosen from an error estimate instead — ``jno.solve.theta(0.5).adaptive(rtol=1e-5)`` — which is

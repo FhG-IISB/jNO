@@ -36,7 +36,7 @@ DOF of the region). On a tet mesh **only N1E is wired** — RT / P0 / Hermite / 
     stalls. Refine the mesh instead (see *Mesh resolution for wave problems* below), or use a nodal Lagrange
     field, where `order=` does apply.
 
-    The guard fires at **assembly** (`jno.fem(...)`), not at `fem_symbols`, which accepts
+    The guard fires at **assembly** (`jno.fem(...)`), not at `d.unknown(...)`, which accepts
     the argument — so check the error by building the form, not by creating the symbols.
 
 
@@ -50,7 +50,7 @@ DOF of the region). On a tet mesh **only N1E is wired** — RT / P0 / Hermite / 
     algebraic value is affected).
 
 Beyond nodal Lagrange (P1/P2), `jno.fem` assembles **edge-DOF** families on 2-D triangles — for
-problems whose natural space is *not* H¹. Pick one with the `space=` knob on `fem_symbols`:
+problems whose natural space is *not* H¹. Pick one with the `space=` knob on `d.unknown`:
 
 | `space` | Space | DOF | Use |
 |---------|-------|-----|-----|
@@ -132,8 +132,8 @@ square-plate coefficients). A *nonzero* prescribed edge moment is the boundary l
 not yet wired.
 
 ```python
-u, v = d.fem_symbols(value_shape=(2,), names=("u", "v"), space="RT")   # H(div) flux
-p, q = d.fem_symbols(names=("p", "q"), space="P0")                     # piecewise-constant scalar
+u = d.unknown.vector(2, space="RT"); v = u.test()   # H(div) flux
+p = d.unknown(name="p", space="P0"); q = p.test()                     # piecewise-constant scalar
 ```
 
 **Vector operators** (on a bound vector view): `u.div(x, y)` is the divergence and `u.curl(x, y)` the
@@ -166,7 +166,7 @@ available two ways, and which one you can use is decided by what a mesher can ac
 ```python
 # 2-D quadrilaterals on ARBITRARY geometry, via gmsh recombination
 d = jno.shape.disk(0, 0, 1, size=0.1).quad().domain()
-u, v = d.fem_symbols(order=2)          # Q2 / Q3 work exactly as P2 / P3 do
+u = d.unknown(order=2); v = u.test()          # Q2 / Q3 work exactly as P2 / P3 do
 
 # structured grids, no mesher involved — a rectangle of quads, a box of hexes
 d = jno.shape.rect(0.0, 0.0, 1.0, 1.0).structured(n=40).quad().domain()
@@ -529,7 +529,7 @@ u_h(x) = Σ_i h_i(x) ( u_i + (x − x_i)·a_i / s_i )
 with `s_i` a nodal length scale. Declared on the symbol, and nothing else in the form changes:
 
 ```python
-u, phi = d.fem_symbols(space="cover")          # 1 + dim DOFs per node, at the P1 nodes
+u = d.unknown(space="cover"); phi = u.test()          # 1 + dim DOFs per node, at the P1 nodes
 fem = jno.fem([inner(grad(u, X), grad(phi, X), 1) - f * phi, u(cw[0], cw[1]) - 0.0])
 ```
 
@@ -603,7 +603,7 @@ mark, rebuild — except that marking is per **node** and the rebuild changes th
 the geometry:
 
 ```python
-u, phi = d.fem_symbols(space="cover")
+u = d.unknown(space="cover"); phi = u.test()
 ui = u.bind(x=xi, y=yi)
 fem = jno.fem([...])
 u = fem.solve(solve_fn, adapt=jno.solve.enrich(

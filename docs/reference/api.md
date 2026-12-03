@@ -40,7 +40,6 @@ sampling, and tensor tags.
         - __init__
         - variable
         - unknown
-        - fem_symbols
         - sample
         - summary
         - tag
@@ -69,8 +68,8 @@ v = u.test()                                     # FEM: its test function (same 
 Keyword options: `name=`, `order=`, `space=`, `complex=` (and `symmetric=` on `matrix`), and
 `constant=True` for ONE value (vector, matrix) over the whole domain — see [constant
 unknowns](../methods/fem/formulations.md#constant-unknowns-one-value-solved-for). In `jno.fem` the
-unknown is the trial function and `u.test()` its test function; the result is bit-identical to the same
-problem written with `u, v = d.fem_symbols(...)`, which keeps working.
+unknown is the trial function and `u.test()` its test function; `d.fem_symbols(...)` is a deprecated spelling
+of the same field: it returns `(u, u.test())` and warns.
 
 `jno.fdm` solves for the values of a real P1 nodal unknown with full storage; any other combination
 (`order=2`, a non-nodal space, `complex=True`, `symmetric=True`) is FEM-only and `jno.fdm` refuses it.

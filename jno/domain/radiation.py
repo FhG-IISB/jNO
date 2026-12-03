@@ -91,6 +91,21 @@ def _find(e, cls):
     return out
 
 
+def _refuse_bound_views(term):
+    """A coordinate-bound view in a radiation term (``Ti`` for ``T.bind(x=x, y=y)``) is refused, as written."""
+    from ..trace.views import _VIEW_TYPES
+
+    seen, stack = set(), [term]
+    while stack:
+        e = stack.pop()
+        if id(e) in seen:
+            continue
+        seen.add(id(e))
+        if isinstance(e, _VIEW_TYPES) and getattr(e, "_coord_vars", None):
+            _face_eval(e, None)  # raises the message for a bound view
+        stack.extend(_children(e))
+
+
 def _face_eval(e, env):
     """Evaluate a term on the radiating faces. ``env``: field key -> per-face values, 'test' -> the test value,
     'coords' -> (m, dim) midpoints, 'tags' -> per-face region names, 'G' -> per-face irradiation (or None)."""
@@ -192,6 +207,12 @@ def lower_radiation_terms(constraints):
     out = []
     for term in constraints:
         nodes = _find(term, Irradiation) if isinstance(term, Placeholder) or hasattr(term, "_expr") else []
+        if nodes:
+            from .._fem import _lower_unknowns
+
+            _refuse_bound_views(term)  # checked as written: lowering a field's view leaves no view behind
+            # `d.unknown()` fields stand for their trial symbols (jno.fem lowers them first; a direct call must too)
+            term = _lower_unknowns(term)
         out.append(_lower(term, nodes) if nodes else term)
     return out
 

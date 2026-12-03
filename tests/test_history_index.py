@@ -32,7 +32,7 @@ def _domain():
 
 def test_i_builds_history_ref_carrying_base_shape_and_offset():
     d = _domain()
-    ep, _ = d.fem_symbols(value_shape=(3, 3), names=("ep", "ep_t"))
+    ep, _ = d.variational_symbols(value_shape=(3, 3), names=("ep", "ep_t"))
     h = ep.i(-1)
     assert isinstance(h, HistoryRef)
     assert h.value_shape == (3, 3)  # inherits the base field's shape
@@ -40,11 +40,11 @@ def test_i_builds_history_ref_carrying_base_shape_and_offset():
 
 
 def test_i_forwards_through_scalar_and_matrix_views():
-    """A state variable made with fem_symbols is a typed view; ``.i(k)`` must forward to the underlying
+    """A state variable made with variational_symbols is a typed view; ``.i(k)`` must forward to the underlying
     field (so it works uniformly for a scalar α and a 3x3 tensor εp)."""
     d = _domain()
-    ep, _ = d.fem_symbols(value_shape=(3, 3), names=("ep", "ep_t"))
-    al, _ = d.fem_symbols(value_shape=(), names=("al", "al_t"))
+    ep, _ = d.variational_symbols(value_shape=(3, 3), names=("ep", "ep_t"))
+    al, _ = d.variational_symbols(value_shape=(), names=("al", "al_t"))
     assert ep.i(-2).value_shape == (3, 3)
     assert al.i(-1).value_shape == ()
 
@@ -52,7 +52,7 @@ def test_i_forwards_through_scalar_and_matrix_views():
 def test_positive_index_fails_loud():
     """``.i(k)`` is a PAST-state index; a future/positive offset is a mistake, not silently clamped."""
     d = _domain()
-    ep, _ = d.fem_symbols(value_shape=(3, 3), names=("ep", "ep_t"))
+    ep, _ = d.variational_symbols(value_shape=(3, 3), names=("ep", "ep_t"))
     with pytest.raises(ValueError, match="k must be <= 0|PAST-state"):
         ep.i(1)
 
@@ -62,9 +62,9 @@ def test_keep_depth_inferred_from_most_negative_index():
     d = _domain()
     co = d.variable("interior", split=True)
     coords = [co[0], co[1], co[2]]
-    u, phi = d.fem_symbols(value_shape=(3,))
-    ep, _ = d.fem_symbols(value_shape=(3, 3), names=("ep", "ep_t"))
-    al, _ = d.fem_symbols(value_shape=(), names=("al", "al_t"))
+    u, phi = d.variational_symbols(value_shape=(3,))
+    ep, _ = d.variational_symbols(value_shape=(3, 3), names=("ep", "ep_t"))
+    al, _ = d.variational_symbols(value_shape=(), names=("al", "al_t"))
     eu = jno.np.symgrad(u, coords)
     pe = jno.np.symgrad(phi, coords)
     sig = jno.np.function(lambda *a: a[0], [eu, ep.i(-1), ep.i(-2), al.i(-1)], name="stress")
@@ -77,14 +77,14 @@ def test_keep_depth_inferred_from_most_negative_index():
 def test_offsets_of_one_base_share_a_buffer_key():
     """ep.i(-1) and ep.i(-2) must map to the SAME history buffer (one keep-depth-2 buffer, not two)."""
     d = _domain()
-    ep, _ = d.fem_symbols(value_shape=(3, 3), names=("ep", "ep_t"))
+    ep, _ = d.variational_symbols(value_shape=(3, 3), names=("ep", "ep_t"))
     assert ep.i(-1).history_key == ep.i(-2).history_key
 
 
 def test_current_step_needs_no_buffer():
     """Reading only ``.i(0)`` (the current step) declares no history — depth 0, nothing to buffer."""
     d = _domain()
-    ep, _ = d.fem_symbols(value_shape=(3, 3), names=("ep", "ep_t"))
+    ep, _ = d.variational_symbols(value_shape=(3, 3), names=("ep", "ep_t"))
     assert history_variables([jno.np.function(lambda a: a, [ep.i(0)])]) == {}
 
 
@@ -94,5 +94,5 @@ def test_history_ref_is_not_the_unknown():
     from jno.trace import TrialFunction
 
     d = _domain()
-    ep, _ = d.fem_symbols(value_shape=(3, 3), names=("ep", "ep_t"))
+    ep, _ = d.variational_symbols(value_shape=(3, 3), names=("ep", "ep_t"))
     assert not isinstance(ep.i(-1), TrialFunction)

@@ -1786,12 +1786,11 @@ def inner(x, y, n_contract: int = 1, keepdims: bool = False) -> FunctionCall:
         # ``grad(u, [x])`` of a scalar FE symbol along ONE variable: ``(n_q,)`` for the trial, ``(n_q, n_dof)`` for the
         # test, with no direction axis (it is the same convention as ``u.x``), so there is nothing to contract.
         e = _u(e)
-        return (
-            isinstance(e, Jacobian)
-            and len(e.variables) == 1
-            and isinstance(e.target, (TrialFunction, TestFunction))
-            and not getattr(e.target, "value_shape", ())
-        )
+        if not (isinstance(e, Jacobian) and len(e.variables) == 1):
+            return False
+        # a first-order `d.unknown()` field stands for its trial symbol
+        target = getattr(getattr(e.target, "model", None), "__dict__", {}).get("_unknown_symbol") or e.target
+        return isinstance(target, (TrialFunction, TestFunction)) and not getattr(target, "value_shape", ())
 
     if n_contract == 1 and not keepdims and _scalar_fe_derivative(x) and _scalar_fe_derivative(y):
         # ``inner(grad(u, [x]), grad(v, [x]))`` is ``u.x * v.x``. Contracting the last axis summed the DOF axis of the

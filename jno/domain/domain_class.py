@@ -2106,7 +2106,7 @@ class domain(MeshIOMixin):
     def variational_symbols(
         self, value_shape=(), names=("u", "phi"), order=1, complex=False, space="Lagrange", symmetric=False, region=None
     ):
-        """Return generic variational symbols.
+        """The low-level (trial, test) symbol pair behind ``d.unknown()``; user code writes ``d.unknown(...)``.
 
         ``order`` is the element polynomial degree for this field (1 = P1, 2 = P2).
         It is per-field (mixed methods like Taylor-Hood use different orders for
@@ -2132,16 +2132,11 @@ class domain(MeshIOMixin):
         Returns:
             (trial, test): Symbolic variational placeholders carrying shape metadata.
 
-        Example::
+        The same fields, written as user code does::
 
-            Scalar Poisson:
-                u, phi = domain.fem_symbols()
-
-            2D vector elasticity:
-                u, v = domain.fem_symbols(value_shape=(2,))
-
-            3D vector elasticity:
-                u, v = domain.fem_symbols(value_shape=(3,))
+            u = domain.unknown(); phi = u.test()            # scalar Poisson
+            u = domain.unknown.vector(2); v = u.test()      # 2-D elasticity
+            u = domain.unknown.vector(3); v = u.test()      # 3-D elasticity
         """
         # Asking for variational symbols IS asking for a finite-element space, and that space is
         # defined on a mesh. Build it here, at the point the intent is unambiguous, rather than
@@ -2185,7 +2180,7 @@ class domain(MeshIOMixin):
             return (ComplexPair(re_tr, im_tr), ComplexPair(re_te, im_te))
         trial = TrialFunction(name=trial_name, value_shape=value_shape, order=order, space=space, symmetric=symmetric)
         test = TestFunction(name=test_name, value_shape=value_shape, order=order, space=space, symmetric=symmetric)
-        test.field_key = trial.field_key  # one field per fem_symbols() call (pairs u<->phi)
+        test.field_key = trial.field_key  # one field per call (pairs u<->phi)
         trial._test = test  # so `u.test()` returns this very test function
         # Carry the owning domain so a consumer can recover the mesh / FE space from a
         # symbol alone -- e.g. jno.np.parameter(phi) sizing a field parameter to the
@@ -2199,49 +2194,31 @@ class domain(MeshIOMixin):
     def fem_symbols(
         self, value_shape=(), names=("u", "phi"), order=1, complex=False, space="Lagrange", symmetric=False, region=None
     ):
-        """Backward-compatible alias for variational_symbols().
+        """Deprecated: write ``u = d.unknown(...)`` and ``v = u.test()``.
 
-        ``space`` selects the element family: ``"Lagrange"`` (default, nodal) or a non-nodal
-        family — ``"N1E"`` (H(curl) Nédélec, first kind), ``"N2E"`` (H(curl), second kind: full
-        P_k), ``"RT"`` (H(div) Raviart-Thomas), ``"P0"`` / ``"DG"`` (discontinuous P_0 / P_k),
-        all on triangles and tetrahedra; ``"Hermite"`` (C0 value+gradient), ``"Argyris"`` (C1
-        conforming biharmonic) or ``"Morley"`` (non-conforming biharmonic, cheap: 6 DOF) on
-        triangles. Non-nodal families assemble through the native push-forward engine.
-
-        ``order`` is the polynomial degree. For N1E / N2E / RT it is the basix degree: ``order=1``
-        is the lowest order (N1E_1 = "Whitney edges", 6 DOFs on a tet), ``order=k`` converges at
-        rate ``k`` in the energy norm, with edge, face and interior DOFs oriented per cell by basix's
-        own DOF transformations. ``DG`` takes ``order >= 0``; the C0/C1 plate families have a fixed
-        order and refuse another. A Lagrange field mixed with a non-nodal one (the A-V pair) may
-        carry any order too.
-
-        Example::
-
-            Scalar:
-                u, phi = domain.fem_symbols()
-
-            Vector:
-                u, v = domain.fem_symbols(value_shape=(2,))
-
-            Mixed order (Taylor-Hood: P2 velocity, P1 pressure):
-                u, v = domain.fem_symbols(value_shape=(2,), names=("u", "v"), order=2)
-                p, q = domain.fem_symbols(names=("p", "q"))  # order=1
-
-            Complex field (e.g. time-harmonic Maxwell / Helmholtz) — one symbol that is a
-            genuine complex trial/test (carried as two coupled real fields under the hood):
-                E, v = domain.fem_symbols(value_shape=(2,), complex=True)
-                weak = curl(E) * curl(v) - k2 * E.dot(v) - J.dot(v)   # `*` = complex product
-                fem  = jno.fem([weak.real, *bcs])                     # lowers to the real coupled solve
+        Returns ``(u, u.test())`` for the field ``d.unknown(value_shape, name=names[0], order=order, space=space,
+        complex=complex, symmetric=symmetric, region=region)`` builds, so code written with it keeps working.
+        ``d.unknown()`` serves every front end (``jno.fem``, ``jno.fdm``, ``jno.fvm``, ``jno.spectral``, coupling).
         """
-        return self.variational_symbols(
+        import warnings
+
+        warnings.warn(
+            "domain.fem_symbols() is deprecated: write `u = d.unknown(...)` and `v = u.test()` "
+            "(`d.unknown.vector(n)`, `d.unknown.matrix(n, m)` for shaped fields).",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        u = self._make_unknown(
             value_shape=value_shape,
-            names=names,
+            name=names[0],
             order=order,
-            complex=complex,
             space=space,
+            complex=complex,
             symmetric=symmetric,
             region=region,
+            test_name=names[1],
         )
+        return u, u.test()
 
     def test_function(self, value_shape=(), name="phi", order=1):
         """Return only the weak-form test function.
@@ -2316,8 +2293,9 @@ class domain(MeshIOMixin):
         symmetric=False,
         constant=False,
         region=None,
+        test_name=None,
     ) -> "Unknown":
-        """Build an unknown -- see :attr:`unknown`."""
+        """Build an unknown -- see :attr:`unknown`. ``test_name`` names its test function (default ``v_<name>``)."""
         from .._spectral.domain import is_spectral_space, make_spectral_unknown
 
         if is_spectral_space(space):
@@ -2355,7 +2333,7 @@ class domain(MeshIOMixin):
             return trial
         trial, _test = self.variational_symbols(
             value_shape=value_shape,
-            names=(name, f"v_{name}"),
+            names=(name, test_name or f"v_{name}"),
             order=order,
             complex=complex,
             space=space,
@@ -2371,6 +2349,12 @@ class domain(MeshIOMixin):
             return trial
         from ..architectures.models import parameter
 
+        if getattr(self, "mesh", None) is None:
+            raise RuntimeError(
+                "domain.unknown(): this domain has no mesh yet, and a field's values live on its nodes. Build it "
+                "first (`d.build_mesh(size)` for a Shapely geometry), or make the domain from a `jno.shape`, which "
+                "meshes when a mesh is needed."
+            )
         u = parameter(trial)  # a valued P1 nodal field sized to this mesh (jno.fdm solves for its values)
         # In jno.fem the same object IS the trial function: the assembler lowers it onto this symbol.
         u.model._unknown_symbol = trial

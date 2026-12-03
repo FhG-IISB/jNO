@@ -31,7 +31,7 @@ and 3-D forms. A `jno.np.parameter` that multiplies a sub-region term is recover
 through `crux`.
 
 !!! warning "Every field still spans the whole mesh"
-    `fem_symbols` has no region argument, so a field restricted *in its terms* still carries DOFs
+    A `d.unknown()` field spans the whole mesh unless it is built with `region=`, so a field restricted *in its terms* still carries DOFs
     everywhere. If **every** term touching a field is region-restricted, that field's DOFs on the rest of
     the mesh appear in no equation at all and the system is structurally singular — the case that shows
     up the moment you write different physics per region (Navier–Stokes on `fluid`, elasticity on
@@ -115,7 +115,7 @@ uses it, the way the equation is written, ∫ k(T) ∇T·∇v:
 d = (felt.name("insulation").attach(k=lambda T: 0.05 + 2e-4 * T)   # a law of the field T
      + crystal.name("crystal").attach(k=220.0)                      # a number, as before
      ).domain()
-T, v = d.fem_symbols(names=("T", "v"))
+T = d.unknown(name="T"); v = T.test()
 Ti, vi = T.bind(x=x, y=y), v.bind(x=x, y=y)
 heat = d.k(T) * (Ti.x * vi.x + Ti.y * vi.y) - d.q * vi              # numbers pass through, laws are evaluated
 ```
@@ -151,7 +151,7 @@ The rules that keep a law apart from a **function of position** (`.attach(k=lamb
 the coordinates when `d.k` is read, as before):
 
 * A plain function whose parameters are exactly the coordinates (one per dimension) is a function of
-  position, unless one of its parameters is named after a declared field (`fem_symbols(names=...)`), which
+  position, unless one of its parameters is named after a declared field (`d.unknown(name=...)`), which
   makes it a law. So `lambda T, c: ...` on a 2-D domain is a law once `T` is a field, not silently a function
   of (x, y).
 * A property with a law **must be called**: bare `d.k` returns a placeholder that raises in any arithmetic,

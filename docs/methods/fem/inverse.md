@@ -8,7 +8,7 @@
     viscosity from the previous iterate — use a **frozen field** instead:
 
     ```python
-    w, _ = d.fem_symbols(value_shape=(2,), names=("w", "z"))
+    w = d.unknown.vector(2, name="w")
     u_known = w.bind(x=xi, y=yi).freeze(nodal_values)      # arbitrary per-node data
     fem = jno.fem([(u_known[0]*ui.x + u_known[1]*ui.y)*vi + …])
     ```

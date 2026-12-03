@@ -144,3 +144,42 @@ def test_a_boundary_point_reads_exactly_zero():
     """The old guard left a bias: a point on a box edge read 1e-150, not 0. None now."""
     pts = np.array([[1.0, 0.5], [0.0, 0.25], [0.5, 1.0]])
     assert np.array_equal(np.asarray(S.rect(0, 0, 1, 1).sdf(pts)), np.zeros(3))
+
+
+def _pinn_error_with_boundary_factor(kind, epochs=30, n_pts=300):
+    """-Δu = 2π² sin(πx) sin(πy) on the unit square, u = B · net, trained on the strong-form residual at random
+    points by Levenberg-Marquardt. Only the boundary factor B differs between kinds. Relative L2 error on
+    held-out points."""
+    import foundax
+
+    rng = np.random.default_rng(0)
+    train, test = rng.uniform(0, 1, (n_pts, 2)), rng.uniform(0, 1, (2000, 2))
+    dom = S.rect(0, 0, 1, 1, size=0.2).domain()
+    x, y, _ = dom.variable("interior")
+    dom.context["interior"] = train[None, None]
+    if kind == "sdf":
+        B = -S.rect(0, 0, 1, 1).sdf(x, y)
+    else:  # the guide's smooth factor: the R-function conjunction of the four side distances
+        conj = lambda a, b: a + b - jno.np.sqrt(a * a + b * b)  # noqa: E731
+        B = conj(conj(x, 1 - x), conj(y, 1 - y))
+    net = jno.nn.wrap(
+        foundax.mlp(in_features=2, hidden_dims=32, num_layers=1, activation=jax.nn.tanh, key=jax.random.PRNGKey(0))
+    )
+    u = B * net(x, y)
+    exact = jno.np.sin(np.pi * x) * jno.np.sin(np.pi * y)
+    net.optimizer(jno.optimizers.lm())
+    crux = jno.core([(-u.laplacian(x, y) - 2 * np.pi**2 * exact).mse])
+    crux.solve(epochs)
+    dom.context["interior"] = test[None, None]
+    got, ref = (np.asarray(a).ravel() for a in crux.eval([u, exact]))
+    return np.linalg.norm(got - ref) / np.linalg.norm(ref)
+
+
+def test_a_strong_form_pinn_needs_a_boundary_factor_smooth_inside():
+    """#200. The exact distance of a rectangle is a min of side distances, creased on its diagonals: there the
+    Laplacian of `sdf * net` carries a line source a pointwise residual never samples, so the PINN converges to
+    a wrong field while the residual stalls (measured 0.53). The guide's smooth factor, zero on the same
+    boundary, converges with the same network, points and optimizer (measured 2.7e-3)."""
+    smooth, exact = _pinn_error_with_boundary_factor("rfunction"), _pinn_error_with_boundary_factor("sdf")
+    assert smooth < 1e-2, f"smooth boundary factor: relative L2 error {smooth:.2e}"
+    assert exact > 0.3, f"exact sdf factor: relative L2 error {exact:.2e} (the documented limitation)"

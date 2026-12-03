@@ -99,7 +99,7 @@ have no loop of their own to report.
 as a plain term list, which `eigs` assembles onto the same space for you:
 
 ```python
-u, v = d.fem_symbols()
+u = d.unknown(); v = u.test()
 xi, yi, _ = d.variable("interior", split=True)
 ui, vi = u.bind(x=xi, y=yi), v.bind(x=xi, y=yi)
 

@@ -1749,7 +1749,7 @@ class _Triangular(_Spec):
 def block_diag(*pairs, float32: bool = False) -> _BlockDiag:
     """Block-**diagonal** preconditioner over the per-field DOF blocks: each ``(field, spec)``
     pair materializes ``spec`` against that field's diagonal sub-operator (``field`` is the
-    trial symbol from ``d.fem_symbols()``, or the integer block index). Cheaper per application
+    field from ``d.unknown()``, or the integer block index). Cheaper per application
     than :func:`triangular` but ignores the coupling blocks — prefer :func:`triangular` for
     saddle systems.
 
@@ -1825,7 +1825,7 @@ class _CahouetChabard(_Spec):
         # the field, not on a coordinate-bound expression -- so it builds its own pair rather than
         # reusing the mass form's.
         domain = fem.domain
-        u_sym, v_sym = domain.fem_symbols()
+        u_sym, v_sym = domain.variational_symbols()
         coords = domain.variable("interior", split=True)
         axes = ("x", "y", "z")[: int(domain.dimension)]
         ub = u_sym.bind(**{ax: coords[i] for i, ax in enumerate(axes)})
@@ -1924,7 +1924,7 @@ class _LSC(_Spec):
         coords = dom.variable("interior", split=True)
         axes = ("x", "y", "z")[: int(dom.dimension)]
         for order in (1, 2, 3):
-            uu, vv = dom.fem_symbols(value_shape=shape, order=order, names=("u_lsc", "v_lsc"))
+            uu, vv = dom.variational_symbols(value_shape=shape, order=order, names=("u_lsc", "v_lsc"))
             ui = uu.bind(**{a: coords[i] for i, a in enumerate(axes)})
             vi = vv.bind(**{a: coords[i] for i, a in enumerate(axes)})
             try:
@@ -2192,7 +2192,7 @@ def _symbols_for_block(fem, idx, *, value_shape=(), tag="aux"):
     axes = ("x", "y", "z")[: int(dom.dimension)]
     want = n_scalar * max(1, _value_shape_components(value_shape))
     for order in (1, 2, 3):
-        a, b = dom.fem_symbols(value_shape=value_shape, order=order, names=(f"{tag}_t", f"{tag}_s"))
+        a, b = dom.variational_symbols(value_shape=value_shape, order=order, names=(f"{tag}_t", f"{tag}_s"))
         ai = a.bind(**{ax: coords[i] for i, ax in enumerate(axes)})
         bi = b.bind(**{ax: coords[i] for i, ax in enumerate(axes)})
         try:
@@ -2338,7 +2338,7 @@ class _PCD(_Spec):
                     "read onto them exactly. That holds for Taylor-Hood and for an equal-order pair; "
                     "for anything else, build F_p yourself and compose it with `@`."
                 )
-            wsym, _z = dom.fem_symbols(value_shape=(dim,), names=("pcd_w", "pcd_wz"), order=c["order"])
+            wsym, _z = dom.variational_symbols(value_shape=(dim,), names=("pcd_w", "pcd_wz"), order=c["order"])
             co = c["co"]  # the SAME interior coordinates the pressure symbols were bound to
             w = wsym.bind(**{ax: co[i] for i, ax in enumerate(axes)}).freeze(uv[who])
             conv = sum(w[i] * getattr(ai, ax) for i, ax in enumerate(axes)) * bi
@@ -2394,6 +2394,8 @@ def pcd(*, viscosity, inflow=None, velocity=None, inner=None, float32: bool = Fa
       fails (400); with ``inflow=`` given it takes **77** on the same problem and mesh. Leaving
       ``inflow`` unset is therefore the Neumann variant and is expected to be poor — it is allowed
       because it is what the literature calls the enclosed-flow form, not because it is a good default.
+      Its ``A_p`` is singular (the constant pressure), so an exact inner factorization either refuses it
+      as singular or, where round-off leaves a tiny pivot, gives the poor preconditioner above.
 
     Measured on channel flow, momentum block solved exactly so the count isolates the Schur factor:
 

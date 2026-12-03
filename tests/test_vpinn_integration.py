@@ -698,7 +698,7 @@ class TestVpinnCoupledAsVector:
         n1, n2 = make_scalar_net(), make_scalar_net()
         tai, tbi = ta.bind(x=xi, y=yi), tb.bind(x=xi, y=yi)
         s = xi * (1 - xi) * yi * (1 - yi)
-        with pytest.raises(NotImplementedError, match=r"value_shape"):
+        with pytest.raises(NotImplementedError, match=r"unknown\.vector"):
             jno.fem(
                 [
                     jnn.grad(n1(xi, yi) * s, xi) * jnn.grad(tai, xi) - 1.0 * tai,

@@ -51,7 +51,7 @@ import jno
 d = jno.shape.rect(0, 0, 1, 1, size=0.2).domain()
 xi, yi, _ = d.variable("interior", split=True)
 xb, yb, _ = d.variable("boundary", split=True)
-u, v = d.fem_symbols()
+u = d.unknown(); v = u.test()
 ui, vi = u.bind(x=xi, y=yi), v.bind(x=xi, y=yi)
 
 # Name the bilinear and linear forms once, then write the weak form as it reads on paper.
