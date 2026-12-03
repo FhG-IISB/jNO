@@ -193,9 +193,10 @@ class RedistributionPlan:
     """``M = M_all - sum_t M_t + sum_t T_t^T M_t T_t`` from the assembled ``M_all`` and ``M_t``, on the device.
 
     Built once on the host from the inputs' sparsity (their index arrays, positionally); applied as one fixed
-    sparse matrix to their concatenated values, so it is differentiable in them and costs one SpMV. ``N``
-    (scipy CSC, ``n x m``) holds one column per contact node, its unit normal on that node's DOFs -- the
-    directions that now carry no inertia."""
+    sparse matrix to their concatenated values, so it is differentiable in them and costs one SpMV. ``M_by_tag``
+    maps each redistributed contact tag ``t`` to its assembled boundary-element mass ``M_t`` (BCOO), ``T_by_tag``
+    maps each tag to its host congruence operator ``T_t`` (scipy CSC), and ``N`` (scipy CSC, ``n x m``) holds one
+    column per contact node, its unit normal on that node's DOFs -- the directions that now carry no inertia."""
 
     def __init__(self, M_all, M_by_tag: dict, T_by_tag: dict, N):
         import jax.numpy as jnp
