@@ -1408,3 +1408,159 @@ def count_cross_near_3d_warp(
         device=device,
     )
     return int(cnt_wp.numpy().max())
+
+
+def region_contains_points_warp(
+    pts: np.ndarray,
+    dim: int,
+    tol: float,
+    *,
+    edges: Optional[np.ndarray] = None,
+    triangles: Optional[np.ndarray] = None,
+    quads: Optional[np.ndarray] = None,
+    fallback_points: Optional[np.ndarray] = None,
+    slack_tri: float = 1e-6,
+    slack_quad: float = 1e-6,
+) -> Optional[np.ndarray]:
+    """Warp BVH implementation of :meth:`BoundaryRegion.contains_points`."""
+    import warp as wp
+
+    q = np.asarray(pts, dtype=np.float64)[:, :dim]
+    n_q = len(q)
+    if n_q == 0:
+        return np.zeros(0, dtype=bool)
+
+    kernels = _load_kernels()
+    device = _resolve_device()
+
+    if dim == 2 and edges is not None and len(edges) > 0:
+        E = np.ascontiguousarray(edges[:, :, :2], dtype=np.float64)
+        span = max(float(np.linalg.norm(E.reshape(-1, 2).max(axis=0) - E.reshape(-1, 2).min(axis=0))), 1.0)
+        pad = float(tol) + 1e-5 * span + 1e-6
+        bvh = _build_aabb_bvh(E, pad, device)
+        e_wp = wp.array(E, dtype=wp.vec2d, device=device)
+        q_wp = wp.array(np.ascontiguousarray(q, dtype=np.float64), dtype=wp.vec2d, device=device)
+        out_wp = wp.zeros(n_q, dtype=wp.uint8, device=device)
+        wp.launch(
+            kernels.region_contains_edges_2d_kernel,
+            dim=n_q,
+            inputs=[bvh.id, e_wp, q_wp, float(tol), float(pad), out_wp],
+            device=device,
+        )
+        return out_wp.numpy() > 0
+
+    if dim == 3 and quads is not None and len(quads) > 0:
+        Q = np.ascontiguousarray(quads[:, :, :3], dtype=np.float64)
+        span = max(float(np.linalg.norm(Q.reshape(-1, 3).max(axis=0) - Q.reshape(-1, 3).min(axis=0))), 1.0)
+        pad = float(tol) + 1e-5 * span + 1e-6
+        bvh = _build_aabb_bvh(Q, pad, device)
+        qd_wp = wp.array(Q, dtype=wp.vec3d, device=device)
+        q_wp = wp.array(np.ascontiguousarray(q, dtype=np.float64), dtype=wp.vec3d, device=device)
+        out_wp = wp.zeros(n_q, dtype=wp.uint8, device=device)
+        wp.launch(
+            kernels.region_contains_quads_3d_kernel,
+            dim=n_q,
+            inputs=[bvh.id, qd_wp, q_wp, float(tol), float(slack_quad), float(pad), out_wp],
+            device=device,
+        )
+        return out_wp.numpy() > 0
+
+    if dim == 3 and triangles is not None and len(triangles) > 0:
+        T = np.ascontiguousarray(triangles[:, :, :3], dtype=np.float64)
+        span = max(float(np.linalg.norm(T.reshape(-1, 3).max(axis=0) - T.reshape(-1, 3).min(axis=0))), 1.0)
+        pad = float(tol) + 1e-5 * span + 1e-6
+        bvh = _build_aabb_bvh(T, pad, device)
+        t_wp = wp.array(T, dtype=wp.vec3d, device=device)
+        q_wp = wp.array(np.ascontiguousarray(q, dtype=np.float64), dtype=wp.vec3d, device=device)
+        out_wp = wp.zeros(n_q, dtype=wp.uint8, device=device)
+        wp.launch(
+            kernels.region_contains_tris_3d_kernel,
+            dim=n_q,
+            inputs=[bvh.id, t_wp, q_wp, float(tol), float(slack_tri), float(pad), out_wp],
+            device=device,
+        )
+        return out_wp.numpy() > 0
+
+    if fallback_points is not None and len(fallback_points) > 0 and dim in (1, 2, 3):
+        _idx, dist = nearest_node_nd_warp(q, np.asarray(fallback_points, dtype=np.float64)[:, :dim])
+        return dist <= float(tol)
+
+    return None
+
+
+def view_factor_axisymmetric_closed_warp(
+    E0: np.ndarray,
+    E1: np.ndarray,
+    Nrm: np.ndarray,
+    sides: np.ndarray,
+    *,
+    n_quad: int = 3,
+    max_gaps: int = 6,
+) -> Tuple[np.ndarray, int]:
+    """Fused Warp kernel for :func:`jno.domain.view_factor_closed.view_factor_axisymmetric_closed`."""
+    import warp as wp
+
+    m = int(len(E0))
+    if m == 0:
+        return np.zeros((0, 0), dtype=np.float64), 0
+
+    gx, gw = np.polynomial.legendre.leggauss(int(n_quad))
+    s = 0.5 * (gx + 1.0)
+    L = np.linalg.norm(E1 - E0, axis=1)
+    qp = np.ascontiguousarray(E0[:, None, :] + s[None, :, None] * (E1 - E0)[:, None, :], dtype=np.float64)
+    w = (0.5 * gw)[None, :] * L[:, None]
+    aq = np.ascontiguousarray(qp[..., 0] * w, dtype=np.float64)
+    aq_sum = np.ascontiguousarray(aq.sum(axis=1), dtype=np.float64)
+
+    mids = 0.5 * (E0 + E1)
+    r_ = np.ascontiguousarray(mids[:, 0], dtype=np.float64)
+    z_ = np.ascontiguousarray(mids[:, 1], dtype=np.float64)
+
+    if len(sides):
+        sides_arr = np.asarray(sides, dtype=np.float64)
+        tol = 1e-7 * np.maximum(np.abs(sides_arr).max(1), 1e-7)
+        reach = (
+            (np.maximum(sides_arr[:, 1], sides_arr[:, 3]) + tol >= z_.min())
+            & (np.minimum(sides_arr[:, 1], sides_arr[:, 3]) - tol <= z_.max())
+            & (np.minimum(sides_arr[:, 0], sides_arr[:, 2]) - tol <= r_.max())
+        )
+        sides_arr = np.ascontiguousarray(sides_arr[reach], dtype=np.float64)
+    else:
+        sides_arr = np.zeros((0, 4), dtype=np.float64)
+
+    kernels = _load_kernels()
+    device = _resolve_device()
+
+    n_sides = int(len(sides_arr))
+    sides_wp = wp.array(
+        sides_arr if n_sides else np.zeros((1, 4), dtype=np.float64),
+        dtype=wp.float64,
+        device=device,
+    )
+    r_wp = wp.array(r_, dtype=wp.float64, device=device)
+    z_wp = wp.array(z_, dtype=wp.float64, device=device)
+    g0_wp = wp.zeros((m, m, int(max_gaps)), dtype=wp.float64, device=device)
+    g1_wp = wp.zeros((m, m, int(max_gaps)), dtype=wp.float64, device=device)
+    over_wp = wp.zeros((m, m), dtype=wp.int32, device=device)
+
+    wp.launch(
+        kernels.closed_vf_visible_gaps_kernel,
+        dim=(m, m),
+        inputs=[r_wp, z_wp, sides_wp, n_sides, int(max_gaps), g0_wp, g1_wp, over_wp],
+        device=device,
+    )
+    n_over = int(over_wp.numpy().sum())
+
+    qp_wp = wp.array(qp, dtype=wp.vec2d, device=device)
+    aq_wp = wp.array(aq, dtype=wp.float64, device=device)
+    aq_sum_wp = wp.array(aq_sum, dtype=wp.float64, device=device)
+    nrm_wp = wp.array(np.ascontiguousarray(Nrm, dtype=np.float64), dtype=wp.vec2d, device=device)
+    out_F_wp = wp.zeros((m, m), dtype=wp.float64, device=device)
+
+    wp.launch(
+        kernels.closed_vf_integrate_kernel,
+        dim=(m, m),
+        inputs=[qp_wp, aq_wp, aq_sum_wp, nrm_wp, g0_wp, g1_wp, int(n_quad), int(max_gaps), out_F_wp],
+        device=device,
+    )
+    return out_F_wp.numpy(), n_over

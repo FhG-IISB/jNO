@@ -13,6 +13,8 @@ wp.init()
 wp.set_module_options({"enable_backward": False})
 
 vec6d = wp.types.vector(length=6, dtype=wp.float64)
+vec8d = wp.types.vector(length=8, dtype=wp.float64)
+vec16d = wp.types.vector(length=16, dtype=wp.float64)
 vec32d = wp.types.vector(length=32, dtype=wp.float64)
 mat6x6d = wp.types.matrix(shape=(6, 6), dtype=wp.float64)
 mat12x2d = wp.types.matrix(shape=(12, 2), dtype=wp.float64)
@@ -1852,3 +1854,499 @@ def count_cross_near_kernel(
         if wp.length(ci - cb[j]) < reach * (ra[i] + rb[j]):
             cnt += 1
     counts[i] = cnt
+
+
+# ---------------------------------------------------------------------------
+# BoundaryRegion facet-membership kernels (2-D edges, 3-D triangles, 3-D quads)
+# ---------------------------------------------------------------------------
+
+
+@wp.kernel(enable_backward=False)
+def region_contains_edges_2d_kernel(
+    bvh_id: wp.uint64,
+    edges: wp.array2d[wp.vec2d],
+    qpts: wp.array[wp.vec2d],
+    tol: wp.float64,
+    pad_f32: wp.float32,
+    out_hit: wp.array[wp.uint8],
+):
+    qid = wp.tid()
+    p = qpts[qid]
+    p32 = wp.vec3(wp.float32(p[0]), wp.float32(p[1]), wp.float32(0.0))
+    pv = wp.vec3(pad_f32, pad_f32, wp.float32(1.0))
+    q = wp.bvh_query_aabb(bvh_id, p32 - pv, p32 + pv)
+    e = int(0)
+    tol2 = tol * tol
+    hit = wp.uint8(0)
+    while wp.bvh_query_next(q, e):
+        a = edges[e, 0]
+        b = edges[e, 1]
+        ab = b - a
+        ab_len2 = wp.max(wp.dot(ab, ab), wp.float64(1e-30))
+        t = wp.clamp(wp.dot(p - a, ab) / ab_len2, wp.float64(0.0), wp.float64(1.0))
+        d = (a + t * ab) - p
+        if wp.dot(d, d) <= tol2:
+            hit = wp.uint8(1)
+            break
+    out_hit[qid] = hit
+
+
+@wp.kernel(enable_backward=False)
+def region_contains_tris_3d_kernel(
+    bvh_id: wp.uint64,
+    tris: wp.array2d[wp.vec3d],
+    qpts: wp.array[wp.vec3d],
+    tol: wp.float64,
+    slack_tri: wp.float64,
+    pad_f32: wp.float32,
+    out_hit: wp.array[wp.uint8],
+):
+    qid = wp.tid()
+    p = qpts[qid]
+    p32 = wp.vec3(wp.float32(p[0]), wp.float32(p[1]), wp.float32(p[2]))
+    pv = wp.vec3(pad_f32, pad_f32, pad_f32)
+    q = wp.bvh_query_aabb(bvh_id, p32 - pv, p32 + pv)
+    e = int(0)
+    hit = wp.uint8(0)
+    while wp.bvh_query_next(q, e):
+        a = tris[e, 0]
+        b = tris[e, 1]
+        c = tris[e, 2]
+        ab = b - a
+        ac = c - a
+        ap = p - a
+        n = wp.cross(ab, ac)
+        n_norm = wp.max(wp.length(n), wp.float64(1e-30))
+        plane_dist = wp.abs(wp.dot(ap, n)) / n_norm
+        if plane_dist > tol:
+            continue
+        d00 = wp.dot(ab, ab)
+        d01 = wp.dot(ab, ac)
+        d11 = wp.dot(ac, ac)
+        d20 = wp.dot(ap, ab)
+        d21 = wp.dot(ap, ac)
+        denom = wp.max(d00 * d11 - d01 * d01, wp.float64(1e-30))
+        v = (d11 * d20 - d01 * d21) / denom
+        w = (d00 * d21 - d01 * d20) / denom
+        u = wp.float64(1.0) - v - w
+        cancel_v = (wp.abs(d11 * d20) + wp.abs(d01 * d21)) / denom
+        cancel_w = (wp.abs(d00 * d21) + wp.abs(d01 * d20)) / denom
+        slack_v = slack_tri * wp.max(cancel_v, wp.float64(1.0))
+        slack_w = slack_tri * wp.max(cancel_w, wp.float64(1.0))
+        if u >= -(slack_v + slack_w) and v >= -slack_v and w >= -slack_w:
+            hit = wp.uint8(1)
+            break
+    out_hit[qid] = hit
+
+
+@wp.kernel(enable_backward=False)
+def region_contains_quads_3d_kernel(
+    bvh_id: wp.uint64,
+    quads: wp.array2d[wp.vec3d],
+    qpts: wp.array[wp.vec3d],
+    tol: wp.float64,
+    slack_quad: wp.float64,
+    pad_f32: wp.float32,
+    out_hit: wp.array[wp.uint8],
+):
+    qid = wp.tid()
+    p = qpts[qid]
+    p32 = wp.vec3(wp.float32(p[0]), wp.float32(p[1]), wp.float32(p[2]))
+    pv = wp.vec3(pad_f32, pad_f32, pad_f32)
+    q = wp.bvh_query_aabb(bvh_id, p32 - pv, p32 + pv)
+    e = int(0)
+    hit = wp.uint8(0)
+    while wp.bvh_query_next(q, e):
+        q0 = quads[e, 0]
+        q1 = quads[e, 1]
+        q2 = quads[e, 2]
+        q3 = quads[e, 3]
+        n_raw = wp.cross(q2 - q0, q3 - q1)
+        scale = wp.max(wp.length(n_raw), wp.float64(1e-30))
+        n = n_raw / scale
+        plane_dist = wp.abs(wp.dot(p - q0, n))
+        if plane_dist > tol:
+            continue
+        lim = -slack_quad * scale
+        if wp.dot(wp.cross(q1 - q0, p - q0), n) < lim:
+            continue
+        if wp.dot(wp.cross(q2 - q1, p - q1), n) < lim:
+            continue
+        if wp.dot(wp.cross(q3 - q2, p - q2), n) < lim:
+            continue
+        if wp.dot(wp.cross(q0 - q3, p - q3), n) < lim:
+            continue
+        hit = wp.uint8(1)
+        break
+    out_hit[qid] = hit
+
+
+# ---------------------------------------------------------------------------
+# Closed-form axisymmetric view factors (Dupret et al. 1990)
+# ---------------------------------------------------------------------------
+
+
+@wp.func
+def _vf_blocked_at(
+    r: wp.float64,
+    z: wp.float64,
+    rp: wp.float64,
+    zp: wp.float64,
+    c: wp.float64,
+    rj: wp.float64,
+    zj: wp.float64,
+    rk: wp.float64,
+    zk: wp.float64,
+) -> int:
+    tiny = wp.float64(1e-300)
+    al = zk - zj
+    be = -(rk - rj)
+    ga = -(al * rj + be * zj)
+    dz = zp - z
+    p0 = r * r
+    p1 = wp.float64(2.0) * r * (rp * c - r)
+    p2 = r * r - wp.float64(2.0) * r * rp * c + rp * rp
+    q0 = be * z + ga
+    q1 = be * dz
+    A = al * al * p2 - q1 * q1
+    B = al * al * p1 - wp.float64(2.0) * q0 * q1
+    C = al * al * p0 - q0 * q0
+    disc = B * B - wp.float64(4.0) * A * C
+    dscale = wp.max(B * B, wp.abs(wp.float64(4.0) * A * C))
+    if disc < wp.float64(-1e-9) * dscale:
+        return 0
+    sq = wp.float64(0.0)
+    if disc > wp.float64(1e-9) * dscale:
+        sq = wp.sqrt(wp.max(disc, wp.float64(0.0)))
+    lin = wp.abs(A) <= tiny
+    sl = wp.sqrt((rk - rj) * (rk - rj) + (zk - zj) * (zk - zj))
+    tol = wp.float64(1e-9) * wp.max(sl, wp.float64(1e-9))
+    zmin = wp.min(zj, zk) - tol
+    zmax = wp.max(zj, zk) + tol
+    rmin = wp.min(rj, rk) - tol
+    rmax = wp.max(rj, rk) + tol
+    for s_idx in range(2):
+        sgn = wp.float64(1.0) if s_idx == 0 else wp.float64(-1.0)
+        if lin:
+            if wp.abs(B) <= tiny:
+                continue
+            t = -C / B
+        else:
+            t = (-B + sgn * sq) / (wp.float64(2.0) * A)
+        if t <= wp.float64(1e-9) or t >= wp.float64(1.0 - 1e-9):
+            continue
+        zt = z + t * dz
+        if zt < zmin or zt > zmax:
+            continue
+        rho = wp.sqrt(wp.max(p0 + p1 * t + p2 * t * t, wp.float64(0.0)))
+        if rho < rmin or rho > rmax:
+            continue
+        ar = al * rho
+        if ar * (-(q0 + q1 * t)) > wp.float64(-1e-9) * wp.max(wp.abs(ar), tiny):
+            return 1
+    return 0
+
+
+@wp.func
+def _vf_blocked_interval(
+    r: wp.float64,
+    z: wp.float64,
+    rp: wp.float64,
+    zp: wp.float64,
+    rj: wp.float64,
+    zj: wp.float64,
+    rk: wp.float64,
+    zk: wp.float64,
+) -> Tuple[wp.float64, wp.float64]:
+    tiny = wp.float64(1e-300)
+    dz = zp - z
+    cs = vec8d()
+    cs[0] = wp.float64(-1.0)
+    cs[1] = wp.float64(1.0)
+    n_c = int(2)
+
+    # Vertex eq. 31 roots
+    for v_idx in range(2):
+        rv = rj if v_idx == 0 else rk
+        zv = zj if v_idx == 0 else zk
+        den = wp.float64(2.0) * r * rp * (zv - z) * (zp - zv)
+        if wp.abs(den) > tiny:
+            num = rv * rv * dz * dz - r * r * (zp - zv) * (zp - zv) - rp * rp * (zv - z) * (zv - z)
+            val = num / den
+            if val >= wp.float64(-1.0) and val <= wp.float64(1.0):
+                cs[n_c] = val
+                n_c += 1
+
+    al = zk - zj
+    be = -(rk - rj)
+    ga = -(al * rj + be * zj)
+    q0 = be * z + ga
+    q1 = be * dz
+    a2 = al * al
+    A0 = a2 * (r * r + rp * rp) - q1 * q1
+    A1 = wp.float64(-2.0) * a2 * r * rp
+    B0 = wp.float64(-2.0) * a2 * r * r - wp.float64(2.0) * q0 * q1
+    B1 = wp.float64(2.0) * a2 * r * rp
+    C = a2 * r * r - q0 * q0
+    qa = B1 * B1
+    qb = wp.float64(2.0) * B0 * B1 - wp.float64(4.0) * C * A1
+    qc = B0 * B0 - wp.float64(4.0) * C * A0
+    dd = qb * qb - wp.float64(4.0) * qa * qc
+    scale = wp.max(qb * qb, wp.abs(wp.float64(4.0) * qa * qc))
+    if wp.abs(qa) > tiny and dd >= wp.float64(-1e-9) * scale:
+        sd = wp.sqrt(wp.max(dd, wp.float64(0.0)))
+        r1 = (-qb + sd) / (wp.float64(2.0) * qa)
+        r2 = (-qb - sd) / (wp.float64(2.0) * qa)
+        if r1 >= wp.float64(-1.0) and r1 <= wp.float64(1.0):
+            cs[n_c] = r1
+            n_c += 1
+        if r2 >= wp.float64(-1.0) and r2 <= wp.float64(1.0):
+            cs[n_c] = r2
+            n_c += 1
+
+    lin_a = A0 + B0 + C
+    lin_b = A1 + B1
+    if wp.abs(lin_b) > tiny:
+        r3 = -lin_a / lin_b
+        if r3 >= wp.float64(-1.0) and r3 <= wp.float64(1.0):
+            cs[n_c] = r3
+            n_c += 1
+
+    # Insertion sort cs[0 .. n_c - 1]
+    for si in range(1, n_c):
+        key = cs[si]
+        pj = si - 1
+        while pj >= 0 and cs[pj] > key:
+            cs[pj + 1] = cs[pj]
+            pj -= 1
+        cs[pj + 1] = key
+
+    lo = wp.float64(0.0)
+    hi = wp.float64(0.0)
+    any_b = int(0)
+    for k in range(n_c - 1):
+        c0 = cs[k]
+        c1 = cs[k + 1]
+        if c1 - c0 <= wp.float64(1e-14):
+            continue
+        if _vf_blocked_at(r, z, rp, zp, wp.float64(0.5) * (c0 + c1), rj, zj, rk, zk) != 0:
+            if any_b == 0:
+                lo = c0
+                hi = c1
+                any_b = 1
+            else:
+                lo = wp.min(lo, c0)
+                hi = wp.max(hi, c1)
+    if any_b == 0:
+        return wp.float64(0.0), wp.float64(0.0)
+    return (
+        wp.acos(wp.clamp(hi, wp.float64(-1.0), wp.float64(1.0))),
+        wp.acos(wp.clamp(lo, wp.float64(-1.0), wp.float64(1.0))),
+    )
+
+
+@wp.kernel(enable_backward=False)
+def closed_vf_visible_gaps_kernel(
+    r_arr: wp.array[wp.float64],
+    z_arr: wp.array[wp.float64],
+    sides: wp.array2d[wp.float64],
+    n_sides: int,
+    max_gaps: int,
+    out_g0: wp.array3d[wp.float64],
+    out_g1: wp.array3d[wp.float64],
+    out_over: wp.array2d[wp.int32],
+):
+    i, j = wp.tid()
+    if i > j:
+        return
+
+    R = r_arr[i]
+    Z = z_arr[i]
+    RP = r_arr[j]
+    ZP = z_arr[j]
+    z_lo = wp.min(Z, ZP)
+    z_hi = wp.max(Z, ZP)
+    r_hi = wp.max(R, RP)
+
+    pi = wp.float64(3.14159265358979323846)
+    v_lo = vec16d()
+    v_hi = vec16d()
+    n_lo = vec16d()
+    n_hi = vec16d()
+    v_lo[0] = wp.float64(0.0)
+    v_hi[0] = pi
+    n_vis = int(1)
+    overflow = int(0)
+
+    for s in range(n_sides):
+        if n_vis == 0:
+            break
+        rj = sides[s, 0]
+        zj = sides[s, 1]
+        rk = sides[s, 2]
+        zk = sides[s, 3]
+        m_abs = wp.max(wp.max(wp.abs(rj), wp.abs(zj)), wp.max(wp.abs(rk), wp.abs(zk)))
+        tol = wp.float64(1e-7) * wp.max(m_abs, wp.float64(1e-7))
+        if wp.max(zj, zk) + tol < z_lo or wp.min(zj, zk) - tol > z_hi or wp.min(rj, rk) - tol > r_hi:
+            continue
+        sl, sh = _vf_blocked_interval(R, Z, RP, ZP, rj, zj, rk, zk)
+        if sh <= sl + wp.float64(1e-15):
+            continue
+
+        n_new = int(0)
+        for k in range(n_vis):
+            a = v_lo[k]
+            b = v_hi[k]
+            if sh <= a + wp.float64(1e-15) or sl >= b - wp.float64(1e-15):
+                if n_new < 16:
+                    n_lo[n_new] = a
+                    n_hi[n_new] = b
+                    n_new += 1
+                else:
+                    overflow = 1
+            else:
+                if sl > a + wp.float64(1e-15):
+                    if n_new < 16:
+                        n_lo[n_new] = a
+                        n_hi[n_new] = sl
+                        n_new += 1
+                    else:
+                        overflow = 1
+                if sh < b - wp.float64(1e-15):
+                    if n_new < 16:
+                        n_lo[n_new] = sh
+                        n_hi[n_new] = b
+                        n_new += 1
+                    else:
+                        overflow = 1
+        for k in range(n_new):
+            v_lo[k] = n_lo[k]
+            v_hi[k] = n_hi[k]
+        n_vis = n_new
+
+    if n_vis > max_gaps:
+        overflow = 1
+    out_over[i, j] = overflow
+
+    n_write = wp.min(n_vis, max_gaps)
+    for g in range(max_gaps):
+        if g < n_write:
+            a = v_lo[g]
+            b = v_hi[g]
+            out_g0[i, j, g] = a
+            out_g1[i, j, g] = b
+            out_g0[j, i, g] = a
+            out_g1[j, i, g] = b
+        else:
+            out_g0[i, j, g] = wp.float64(0.0)
+            out_g1[i, j, g] = wp.float64(0.0)
+            out_g0[j, i, g] = wp.float64(0.0)
+            out_g1[j, i, g] = wp.float64(0.0)
+
+
+@wp.func
+def _vf_prim(
+    ap: wp.float64,
+    bp: wp.float64,
+    app: wp.float64,
+    bpp: wp.float64,
+    a: wp.float64,
+    b: wp.float64,
+    t: wp.float64,
+) -> wp.float64:
+    if t <= wp.float64(0.0):
+        return wp.float64(0.0)
+    tiny = wp.float64(1e-300)
+    if (a + b) <= wp.float64(1e-13) * wp.max(wp.abs(a), tiny):
+        b2 = wp.where(wp.abs(b) < tiny, wp.float64(1.0), b * b)
+        return (bp * bpp / b2) * t
+    s2 = wp.max(a * a - b * b, tiny)
+    s = wp.sqrt(s2)
+    T = (wp.float64(2.0) / s) * wp.atan2(
+        wp.sqrt(wp.max(a - b, wp.float64(0.0))) * wp.sin(wp.float64(0.5) * t),
+        wp.sqrt(wp.max(a + b, wp.float64(0.0))) * wp.cos(wp.float64(0.5) * t),
+    )
+    den = a + b * wp.cos(t)
+    S = wp.sin(t) / wp.where(wp.abs(den) < tiny, tiny, den)
+    G0 = (a * T - b * S) / s2
+    G1 = (a * S - b * T) / s2
+    if wp.abs(b) < wp.float64(1e-7) * wp.max(wp.abs(a), tiny):
+        G2 = (wp.float64(0.5) * t + wp.float64(0.25) * wp.sin(wp.float64(2.0) * t)) / wp.max(a * a, tiny)
+    else:
+        G2 = (t - wp.float64(2.0) * a * T + a * a * G0) / (b * b)
+    return ap * app * G0 + (ap * bpp + app * bp) * G1 + bp * bpp * G2
+
+
+@wp.func
+def _vf_facing_bounds(alpha: wp.float64, beta: wp.float64) -> Tuple[wp.float64, wp.float64]:
+    tiny = wp.float64(1e-300)
+    pi = wp.float64(3.14159265358979323846)
+    if wp.abs(beta) < tiny:
+        if alpha <= wp.float64(0.0):
+            return wp.float64(0.0), wp.float64(0.0)
+        return wp.float64(0.0), pi
+    x = -alpha / beta
+    if beta > wp.float64(0.0):
+        if x >= wp.float64(1.0):
+            return wp.float64(0.0), wp.float64(0.0)
+        return wp.float64(0.0), wp.acos(wp.clamp(x, wp.float64(-1.0), wp.float64(1.0)))
+    if x <= wp.float64(-1.0):
+        return wp.float64(0.0), wp.float64(0.0)
+    return wp.acos(wp.clamp(x, wp.float64(-1.0), wp.float64(1.0))), pi
+
+
+@wp.kernel(enable_backward=False)
+def closed_vf_integrate_kernel(
+    qp: wp.array2d[wp.vec2d],
+    aq: wp.array2d[wp.float64],
+    aq_sum: wp.array[wp.float64],
+    nrm: wp.array[wp.vec2d],
+    g0: wp.array3d[wp.float64],
+    g1: wp.array3d[wp.float64],
+    n_quad: int,
+    max_gaps: int,
+    out_F: wp.array2d[wp.float64],
+):
+    i, j = wp.tid()
+    ni = nrm[i]
+    nj = nrm[j]
+    nr = ni[0]
+    nz = ni[1]
+    nrp = nj[0]
+    nzp = nj[1]
+    two_over_pi = wp.float64(0.63661977236758134308)
+    num = wp.float64(0.0)
+
+    for qi in range(n_quad):
+        pi_q = qp[i, qi]
+        r_ = pi_q[0]
+        z_ = pi_q[1]
+        aqi = aq[i, qi]
+        for pj in range(n_quad):
+            pj_q = qp[j, pj]
+            rp_ = pj_q[0]
+            zp_ = pj_q[1]
+            d = zp_ - z_
+            ap = d * nz - r_ * nr
+            bp = rp_ * nr
+            app = -rp_ * nrp - d * nzp
+            bpp = r_ * nrp
+            a = r_ * r_ + rp_ * rp_ + d * d
+            b = wp.float64(-2.0) * r_ * rp_
+
+            f1l, f1h = _vf_facing_bounds(ap, bp)
+            f2l, f2h = _vf_facing_bounds(app, bpp)
+            lo = wp.max(f1l, f2l)
+            hi = wp.min(f1h, f2h)
+            if hi <= lo + wp.float64(1e-15):
+                continue
+
+            acc = wp.float64(0.0)
+            for g in range(max_gaps):
+                t0 = wp.max(g0[i, j, g], lo)
+                t1 = wp.min(g1[i, j, g], hi)
+                if t1 > t0 + wp.float64(1e-15):
+                    acc += _vf_prim(ap, bp, app, bpp, a, b, t1) - _vf_prim(ap, bp, app, bpp, a, b, t0)
+            num += two_over_pi * acc * aqi * aq[j, pj]
+
+    out_F[i, j] = num / aq_sum[i]

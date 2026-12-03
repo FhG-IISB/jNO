@@ -381,6 +381,22 @@ def view_factor_axisymmetric_closed(
     E1 = np.asarray(E1, dtype=float)
     Nrm = np.asarray(Nrm, dtype=float)
     sides = np.asarray(occluders, dtype=float) if len(occluders) else np.zeros((0, 4))
+
+    from ..utils.solver._warp_geom import view_factor_axisymmetric_closed_warp, warp_available
+
+    if warp_available():
+        F_w, n_over = view_factor_axisymmetric_closed_warp(E0, E1, Nrm, sides, n_quad=int(n_quad), max_gaps=int(max_gaps))
+        if n_over:
+            import logging
+
+            logging.getLogger(__name__).warning(
+                "%d element pairs needed more than max_gaps=%d visible azimuth intervals; "
+                "the excess was dropped. Raise max_gaps for strongly multiply-occluded geometry.",
+                n_over,
+                max_gaps,
+            )
+        return F_w
+
     m = len(E0)
     gx, gw = np.polynomial.legendre.leggauss(int(n_quad))
     s = 0.5 * (gx + 1.0)

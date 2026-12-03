@@ -629,3 +629,89 @@ def test_fem_periodic_preprocessing_and_peec_helpers_match_host(monkeypatch):
     _with_mode(monkeypatch, "1")
     kn1 = _counted_knear(pos_all, grp_all, ri, rj, 3.0)
     assert kn1 == kn0
+
+
+def test_boundary_region_and_closed_view_factors_match_host(monkeypatch):
+    import jax
+    from shapely.geometry import Polygon
+
+    from jno.domain.boundary_region import BoundaryRegion
+    from jno.domain.view_factor_closed import segments_from_polygons, view_factor_axisymmetric_closed
+
+    prev = jax.config.jax_enable_x64
+    jax.config.update("jax_enable_x64", True)
+    try:
+        rng = np.random.default_rng(51)
+
+        # 1. BoundaryRegion.contains_points: 2-D edges, 3-D triangles, 3-D quads
+        xs = np.linspace(0.0, 1.0, 11)
+        edges = np.stack(
+            [np.column_stack([xs[:-1], np.zeros(10)]), np.column_stack([xs[1:], np.zeros(10)])],
+            axis=1,
+        )
+        reg2 = BoundaryRegion.from_facets("bot", 2, edges.reshape(-1, 2), edges, tol=1e-8)
+        q2 = np.vstack([np.column_stack([rng.uniform(0.0, 1.0, 30), np.zeros(30)]), rng.uniform(-0.1, 1.1, size=(40, 2))])
+        _with_mode(monkeypatch, "0")
+        h2_ref = reg2.contains_points(q2)
+        _with_mode(monkeypatch, "1")
+        h2_got = reg2.contains_points(q2)
+        assert np.array_equal(h2_got, h2_ref)
+
+        X, Y = np.meshgrid(np.linspace(0.0, 1.0, 6), np.linspace(0.0, 1.0, 6), indexing="ij")
+        P3 = np.column_stack([X.ravel(), Y.ravel(), np.zeros(36)])
+        tris, quads = [], []
+        for i in range(5):
+            for j in range(5):
+                a, b, c, d = i * 6 + j, (i + 1) * 6 + j, (i + 1) * 6 + (j + 1), i * 6 + (j + 1)
+                quads.append(P3[[a, b, c, d]])
+                tris.extend([P3[[a, b, c]], P3[[a, c, d]]])
+        q3 = np.vstack(
+            [
+                np.column_stack([rng.uniform(0.0, 1.0, 40), rng.uniform(0.0, 1.0, 40), np.zeros(40)]),
+                rng.uniform(-0.1, 1.1, size=(40, 3)),
+            ]
+        )
+        for ents in (np.asarray(tris), np.asarray(quads)):
+            reg3 = BoundaryRegion.from_facets("face", 3, P3, ents, tol=1e-8)
+            _with_mode(monkeypatch, "0")
+            h3_ref = reg3.contains_points(q3)
+            _with_mode(monkeypatch, "1")
+            h3_got = reg3.contains_points(q3)
+            assert np.array_equal(h3_got, h3_ref)
+
+        # 2. view_factor_axisymmetric_closed (cylindrical cavity with inner ring occluder)
+        R_out, H = 1.0, 1.2
+        n_seg = 12
+        z_side = np.linspace(0.0, H, n_seg + 1)
+        r_cap = np.linspace(0.05, R_out, n_seg + 1)
+        e0 = np.vstack(
+            [
+                np.column_stack([np.full(n_seg, R_out), z_side[:-1]]),
+                np.column_stack([r_cap[:-1], np.zeros(n_seg)]),
+                np.column_stack([r_cap[:-1], np.full(n_seg, H)]),
+            ]
+        )
+        e1 = np.vstack(
+            [
+                np.column_stack([np.full(n_seg, R_out), z_side[1:]]),
+                np.column_stack([r_cap[1:], np.zeros(n_seg)]),
+                np.column_stack([r_cap[1:], np.full(n_seg, H)]),
+            ]
+        )
+        nrm = np.vstack(
+            [
+                np.tile([-1.0, 0.0], (n_seg, 1)),
+                np.tile([0.0, 1.0], (n_seg, 1)),
+                np.tile([0.0, -1.0], (n_seg, 1)),
+            ]
+        )
+        baffle = Polygon([(0.15, 0.55), (0.65, 0.55), (0.65, 0.62), (0.15, 0.62)])
+        sides = segments_from_polygons([baffle])
+
+        _with_mode(monkeypatch, "0")
+        F_ref = view_factor_axisymmetric_closed(e0, e1, nrm, occluders=sides, n_quad=3)
+        _with_mode(monkeypatch, "1")
+        F_got = view_factor_axisymmetric_closed(e0, e1, nrm, occluders=sides, n_quad=3)
+        assert np.allclose(F_got, F_ref, rtol=1e-11, atol=1e-12)
+    finally:
+        jax.config.update("jax_enable_x64", prev)
