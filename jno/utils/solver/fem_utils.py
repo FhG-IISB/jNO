@@ -12,6 +12,7 @@ Responsibilities:
 - normalize Dirichlet data and prepare residual/Jacobian runtime objects.
 """
 import hashlib as _hashlib
+import math
 from collections import OrderedDict
 from functools import partial
 from typing import Any, Dict, List, Optional, Sequence, Tuple
@@ -4714,18 +4715,35 @@ def build_periodic_prolongation_nonnodal(
 # ---------------------------------------------------------------------------
 
 
+@partial(jax.jit, static_argnames=("n", "zero_cols"))
+def _bcoo_zero_core(data, indices, dofs, *, n: int, zero_cols: bool):
+    """Fused mask for ``bcoo_zero_rows`` / ``bcoo_zero_rows_cols`` inside one compiled kernel."""
+    isd = jnp.zeros(n, dtype=bool).at[dofs].set(True)
+    keep = ~isd[indices[:, 0]]
+    if zero_cols:
+        keep = keep & (~isd[indices[:, 1]])
+    return jnp.where(keep, data, jnp.zeros_like(data))
+
+
+def _bcoo_zero_mask(A, dofs, *, zero_cols: bool):
+    dofs_arr = jnp.asarray(dofs, dtype=jnp.int32)
+    out_data = _bcoo_zero_core(A.data, A.indices, dofs_arr, n=int(A.shape[0]), zero_cols=zero_cols)
+    return jsparse.BCOO(
+        (out_data, A.indices),
+        shape=A.shape,
+        indices_sorted=bool(getattr(A, "indices_sorted", False)),
+        unique_indices=bool(getattr(A, "unique_indices", False)),
+    )
+
+
 def bcoo_zero_rows(A, dofs):
     """``A.at[dofs, :].set(0)`` for a BCOO ``A`` — mask out every stored entry on a ``dofs`` row."""
-    isd = jnp.zeros(A.shape[0], A.data.dtype).at[dofs].set(1.0)
-    keep = 1.0 - isd[A.indices[:, 0]]
-    return jsparse.BCOO((A.data * keep, A.indices), shape=A.shape)
+    return _bcoo_zero_mask(A, dofs, zero_cols=False)
 
 
 def bcoo_zero_rows_cols(A, dofs):
     """``A.at[dofs, :].set(0).at[:, dofs].set(0)`` for a BCOO ``A`` (symmetric elimination, no diagonal)."""
-    isd = jnp.zeros(A.shape[0], A.data.dtype).at[dofs].set(1.0)
-    keep = (1.0 - isd[A.indices[:, 0]]) * (1.0 - isd[A.indices[:, 1]])
-    return jsparse.BCOO((A.data * keep, A.indices), shape=A.shape)
+    return _bcoo_zero_mask(A, dofs, zero_cols=True)
 
 
 def bcoo_identity_rows(A, mask):
@@ -5318,6 +5336,11 @@ def _expr_digest(node, seen=None):
     seen.add(id(node))
 
     def _val(v):
+        if v is Ellipsis:
+            return ("ellipsis",)
+        if isinstance(v, slice):
+            s0, s1, s2 = _val(v.start), _val(v.stop), _val(v.step)
+            return None if (s0 is None or s1 is None or s2 is None) else ("slice", s0, s1, s2)
         if isinstance(v, (np.ndarray, jax.Array)):
             return _array_digest(v)
         if isinstance(v, (bool, int, float, complex, str, bytes, type(None), np.integer, np.floating)):
@@ -5414,6 +5437,14 @@ def _leaf_content_token(leaf, seen):
 
     if isinstance(leaf, _LiftedAval):  # an ARGUMENT of the compiled program: only its aval enters it
         return leaf.token
+    if leaf is Ellipsis:
+        return ("ellipsis",)
+    if isinstance(leaf, slice):
+        parts = tuple(
+            ("v", type(x).__name__, x) if isinstance(x, (bool, int, type(None), np.integer)) else None
+            for x in (leaf.start, leaf.stop, leaf.step)
+        )
+        return None if any(p is None for p in parts) else ("slice", parts)
     if isinstance(leaf, (np.ndarray, jax.Array)):
         return _array_digest(leaf)
     if isinstance(leaf, (bool, int, float, complex, str, bytes, type(None), np.integer, np.floating, np.bool_)):
@@ -6123,6 +6154,134 @@ def _block_keys(blk, stride: int, batch: int):
         yield k.reshape(-1)
 
 
+def _compress_plan_blocks_core(blocks, total: int):
+    """Uncached block compression returning ``(idx, inv32, nse)`` in bounded batches."""
+    stride = max(int(c.max()) for _k, r, c in blocks if r.size and c.size) + 1
+    uniq = np.zeros(0, np.int64)
+    pending, n_pending = [], 0
+    for b in blocks:
+        for k in _block_keys(b, stride, _PLAN_BATCH):
+            u = unique_values(k)
+            pending.append(u)
+            n_pending += u.shape[0]
+            # merge when the pending uniques outgrow what is merged: amortised O(nse log nse), bounded memory
+            if n_pending > max(_PLAN_BATCH, uniq.shape[0]):
+                uniq = unique_values(np.concatenate([uniq, *pending]))
+                pending, n_pending = [], 0
+    if pending:
+        uniq = unique_values(np.concatenate([uniq, *pending]))
+    del pending
+    inv32 = np.empty(total, np.int32)
+    off = 0
+    for b in blocks:
+        for k in _block_keys(b, stride, _PLAN_BATCH):
+            inv32[off : off + k.shape[0]] = np.searchsorted(uniq, k)
+            off += k.shape[0]
+    idx = np.empty((uniq.shape[0], 2), np.int32)
+    idx[:, 0] = uniq // stride
+    idx[:, 1] = uniq % stride
+    return idx, inv32, int(uniq.shape[0])
+
+
+def _try_compress_vector_blocks(blocks, total: int):
+    """Factor out uniform node-major ``v x v`` vector/tensor DOF blocks when every block shares it.
+
+    Compressing the node-level pattern cuts raw triplets and unique pairs by ``v^2`` (9x on 3-D vector
+    elasticity) while expanding back to the exact bit-for-bit lexicographically sorted ``(idx, inv32)``
+    in O(1) segmented arithmetic per triplet."""
+    if not all(k == "outer" and r.ndim == 2 and c.ndim == 2 and r.size and c.size for k, r, c in blocks):
+        return None
+    g = 0
+    for _k, r, c in blocks:
+        g = math.gcd(g, math.gcd(int(r.shape[1]), int(c.shape[1])))
+    if g < 2:
+        return None
+    r0 = blocks[0][1][0]
+    cands = [d for d in range(g, 1, -1) if g % d == 0]
+    node_blocks = None
+    vec = 0
+    for v in cands:
+        offs_v = np.arange(v, dtype=np.int32)
+        if int(r0[0]) < 0 or (int(r0[0]) % v) != 0 or not np.array_equal(r0[:v] - r0[0], offs_v):
+            continue
+        parsed = []
+        ok = True
+        for _k, r, c in blocks:
+            e, kr = r.shape
+            kc = c.shape[1]
+            r3 = r.reshape(e, kr // v, v)
+            c3 = c.reshape(e, kc // v, v)
+            br = r3[:, :, 0] // v
+            bc = c3[:, :, 0] // v
+            if (
+                int(br.min()) < 0
+                or int(bc.min()) < 0
+                or not np.array_equal(r3, (br * v)[:, :, None] + offs_v[None, None, :])
+                or not np.array_equal(c3, (bc * v)[:, :, None] + offs_v[None, None, :])
+            ):
+                ok = False
+                break
+            parsed.append((br, bc))
+        if ok:
+            vec = v
+            node_blocks = parsed
+            break
+    if node_blocks is None:
+        return None
+    nblocks = [("outer", br, bc) for br, bc in node_blocks]
+    node_total = sum(int(br.shape[0]) * int(br.shape[1]) * int(bc.shape[1]) for br, bc in node_blocks)
+    idx_n, inv_n, nse_n = _compress_plan_blocks_core(nblocks, node_total)
+    nr = idx_n[:, 0]
+    nc = idx_n[:, 1]
+    row_start = np.flatnonzero(np.concatenate(([True], nr[1:] != nr[:-1])))
+    row_end = np.concatenate((row_start[1:], [nse_n]))
+    row_len = (row_end - row_start).astype(np.int32)
+    nr_u = nr[row_start]
+    seg_starts = np.repeat(row_start, vec)
+    seg_lens = np.repeat(row_len, vec)
+    tot_rows_exp = int(seg_lens.sum())
+    dof_r_u = (nr_u[:, None] * vec + np.arange(vec, dtype=np.int32)[None, :]).reshape(-1)
+    idx_r = np.repeat(dof_r_u, seg_lens)
+    grp_offsets = np.cumsum(seg_lens) - seg_lens
+    flat_pos = np.arange(tot_rows_exp, dtype=np.int32) - np.repeat(grp_offsets - seg_starts, seg_lens)
+    nc_exp = nc[flat_pos]
+    idx_exp = np.empty((nse_n * vec * vec, 2), dtype=np.int32)
+    idx_exp[:, 0] = np.repeat(idx_r, vec)
+    idx_exp[:, 1] = (nc_exp[:, None] * vec + np.arange(vec, dtype=np.int32)[None, :]).reshape(-1)
+
+    max_nr = int(nr[-1]) + 1
+    row_start_node = np.empty(max_nr, dtype=np.int32)
+    row_len_arr = np.empty(max_nr, dtype=np.int32)
+    row_start_dof = np.empty(max_nr, dtype=np.int32)
+    row_start_node[nr_u] = row_start
+    row_len_arr[nr_u] = row_len
+    row_start_dof[nr_u] = np.cumsum(np.concatenate(([0], row_len[:-1])), dtype=np.int32) * (vec * vec)
+
+    cr_off = np.arange(vec, dtype=np.int32).reshape(1, 1, vec, 1, 1)
+    cc_off = np.arange(vec, dtype=np.int32).reshape(1, 1, 1, 1, vec)
+    inv32 = np.empty(total, dtype=np.int32)
+    in_off = 0
+    out_off = 0
+    for br, bc in node_blocks:
+        e_b, nr_b = br.shape
+        nc_b = bc.shape[1]
+        per_cell_n = nr_b * nc_b
+        per_cell_d = per_cell_n * vec * vec
+        cells = max(1, _PLAN_BATCH // max(1, per_cell_d))
+        for s in range(0, e_b, cells):
+            ke = min(cells, e_b - s)
+            m_n = ke * per_cell_n
+            m_d = ke * per_cell_d
+            p = inv_n[in_off : in_off + m_n]
+            p_nr = nr[p]
+            base5 = (row_start_dof[p_nr] + (p - row_start_node[p_nr]) * vec).reshape(ke, nr_b, 1, nc_b, 1)
+            str5 = (row_len_arr[p_nr] * vec).astype(np.int32).reshape(ke, nr_b, 1, nc_b, 1)
+            inv32[out_off : out_off + m_d] = (base5 + cr_off * str5 + cc_off).reshape(-1)
+            in_off += m_n
+            out_off += m_d
+    return idx_exp, inv32, int(idx_exp.shape[0])
+
+
 def compress_plan_blocks(blocks):
     """:func:`compress_plan` of a pattern given as BLOCKS, without ever materialising the raw triplets.
 
@@ -6151,31 +6310,9 @@ def compress_plan_blocks(blocks):
     if hit is not None:
         _PLAN_CACHE.move_to_end(key)
         return hit
-    stride = max(int(c.max()) for _k, r, c in blocks if r.size and c.size) + 1
-    uniq = np.zeros(0, np.int64)
-    pending, n_pending = [], 0
-    for b in blocks:
-        for k in _block_keys(b, stride, _PLAN_BATCH):
-            u = unique_values(k)
-            pending.append(u)
-            n_pending += u.shape[0]
-            # merge when the pending uniques outgrow what is merged: amortised O(nse log nse), bounded memory
-            if n_pending > max(_PLAN_BATCH, uniq.shape[0]):
-                uniq = unique_values(np.concatenate([uniq, *pending]))
-                pending, n_pending = [], 0
-    if pending:
-        uniq = unique_values(np.concatenate([uniq, *pending]))
-    del pending
-    inv32 = np.empty(total, np.int32)
-    off = 0
-    for b in blocks:
-        for k in _block_keys(b, stride, _PLAN_BATCH):
-            inv32[off : off + k.shape[0]] = np.searchsorted(uniq, k)
-            off += k.shape[0]
-    idx = np.empty((uniq.shape[0], 2), np.int32)
-    idx[:, 0] = uniq // stride
-    idx[:, 1] = uniq % stride
-    plan = (idx, inv32, int(uniq.shape[0]))
+    plan = _try_compress_vector_blocks(blocks, total)
+    if plan is None:
+        plan = _compress_plan_blocks_core(blocks, total)
     if plan[0].nbytes + plan[1].nbytes <= _PLAN_CACHE_MAX_BYTES:
         _PLAN_CACHE[key] = plan
         while len(_PLAN_CACHE) > _PLAN_CACHE_MAX or (
@@ -6203,6 +6340,56 @@ def raw_pattern_from_blocks(blocks):
     return jnp.stack([jnp.concatenate(rows), jnp.concatenate(cols)], axis=1)
 
 
+_nonzero_mask_jit = jax.jit(lambda x: jnp.abs(x) > 0.0)
+_take_pair_jit = jax.jit(lambda data, indices, sel: (data[sel], indices[sel]))
+_gather_rows_jit = jax.jit(lambda a, idx: a[idx])
+_scatter_add_flat_jit = jax.jit(lambda acc, idx, vals: acc.at[idx.reshape(-1)].add(vals.reshape(-1).astype(acc.dtype)))
+
+
+def _is_cpu_array(x) -> bool:
+    """True when concrete ``x`` lives solely on CPU (host-sliceable without XLA gather compiles)."""
+    if isinstance(x, np.ndarray):
+        return True
+    devs = getattr(x, "devices", None)
+    if callable(devs):
+        try:
+            ds = devs()
+            return bool(ds) and all(getattr(d, "platform", None) == "cpu" for d in ds)
+        except Exception:  # noqa: BLE001
+            return False
+    return False
+
+
+def _drop_explicit_zeros_bcoo(data, indices, shape, orig=None):
+    """Return a canonical BCOO with explicit zeros stripped, without redundant XLA compiles on CPU."""
+    if _is_cpu_array(data) and _is_cpu_array(indices):
+        d_np = np.asarray(data)
+        keep = np.abs(d_np) > 0.0
+        if bool(keep.all()):
+            return (
+                orig
+                if orig is not None
+                else jsparse.BCOO((data, indices), shape=shape, indices_sorted=True, unique_indices=True)
+            )
+        sel = np.flatnonzero(keep)
+        return jsparse.BCOO(
+            (jnp.asarray(d_np[sel]), jnp.asarray(np.asarray(indices)[sel])),
+            shape=shape,
+            indices_sorted=True,
+            unique_indices=True,
+        )
+    keep = np.asarray(_nonzero_mask_jit(data))
+    if bool(keep.all()):
+        return (
+            orig
+            if orig is not None
+            else jsparse.BCOO((data, indices), shape=shape, indices_sorted=True, unique_indices=True)
+        )
+    sel = jnp.asarray(np.flatnonzero(keep))
+    data, indices = _take_pair_jit(data, indices, sel)
+    return jsparse.BCOO((data, indices), shape=shape, indices_sorted=True, unique_indices=True)
+
+
 def compress_eager(A):
     """Collapse duplicates in a CONCRETE operator without an on-device sort.
 
@@ -6228,11 +6415,7 @@ def compress_eager(A):
         return A
     if getattr(A, "unique_indices", False) and getattr(A, "indices_sorted", False):
         try:
-            keep = np.asarray(jnp.abs(A.data) > 0.0)
-            if bool(keep.all()):
-                return A
-            sel = jnp.asarray(np.flatnonzero(keep))
-            return jsparse.BCOO((A.data[sel], A.indices[sel]), shape=A.shape, indices_sorted=True, unique_indices=True)
+            return _drop_explicit_zeros_bcoo(A.data, A.indices, A.shape, orig=A)
         except Exception:  # noqa: BLE001 -- traced data: keep the canonical operator as-is
             return A
     try:
@@ -6243,11 +6426,7 @@ def compress_eager(A):
         return A
     idx, inverse, nse = plan
     data = jax.ops.segment_sum(A.data, inverse, num_segments=nse)
-    keep = np.asarray(jnp.abs(data) > 0.0)  # concrete and already compressed -> cheap
-    if not bool(keep.all()):
-        sel = jnp.asarray(np.flatnonzero(keep))
-        data, idx = data[sel], idx[sel]
-    return jsparse.BCOO((data, idx), shape=A.shape, indices_sorted=True, unique_indices=True)
+    return _drop_explicit_zeros_bcoo(data, idx, A.shape)
 
 
 def apply_compress_plan(data, plan, shape):
@@ -6257,7 +6436,12 @@ def apply_compress_plan(data, plan, shape):
     unique slot exactly once, which is the same accumulation ``sum_duplicates`` performs and the same
     one BCOO performs lazily on each matvec."""
     idx, inverse, nse = plan
-    return jsparse.BCOO((jax.ops.segment_sum(data, inverse, num_segments=nse), idx), shape=shape)
+    return jsparse.BCOO(
+        (jax.ops.segment_sum(data, inverse, num_segments=nse), idx),
+        shape=shape,
+        indices_sorted=True,
+        unique_indices=True,
+    )
 
 
 def bcoo_set_dirichlet_rows(A, dofs):

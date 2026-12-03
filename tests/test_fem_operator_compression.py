@@ -772,3 +772,100 @@ def test_plan_cache_is_bounded_by_bytes_not_only_count(monkeypatch):
     plan = fem_utils.compress_plan(_pattern(9))
     assert plan is not None
     assert len(fem_utils._PLAN_CACHE) == 0, "an oversized plan must not evict the world to cache itself"
+
+
+def test_compress_plan_blocks_vector_factorization_matches_core():
+    """Uniform vector-block factorization must produce bit-for-bit identical plans to the general sort."""
+    from jno.utils.solver import fem_utils
+
+    rng = np.random.default_rng(13)
+    for v in (2, 3):
+        t1 = rng.integers(0, 30, size=(25, 4), dtype=np.int32) * 2 + 1  # skipped node ids
+        t2 = rng.integers(0, 30, size=(10, 3), dtype=np.int32) * 2
+        b1 = (t1[:, :, None] * v + np.arange(v, dtype=np.int32)[None, None, :]).reshape(25, 4 * v)
+        b2 = (t2[:, :, None] * v + np.arange(v, dtype=np.int32)[None, None, :]).reshape(10, 3 * v)
+        blks = [("outer", b1, b1), ("outer", b2, b2)]
+        total = sum(int(x[1].shape[0]) * int(x[1].shape[1]) * int(x[2].shape[1]) for x in blks)
+        idx_fast, inv_fast, nse_fast = fem_utils.compress_plan_blocks(blks)
+        idx_ref, inv_ref, nse_ref = fem_utils._compress_plan_blocks_core(blks, total)
+        assert nse_fast == nse_ref
+        assert np.array_equal(idx_fast, idx_ref)
+        assert np.array_equal(inv_fast, inv_ref)
+
+
+def test_apply_dirichlet_symmetric_canonical_and_missing_diag():
+    """In-place Dirichlet elimination preserves canonical flags when diagonals exist, handles duplicate
+    DOFs (last wins), and accurately appends any missing diagonal slot."""
+    import jax.numpy as jnp
+    from jax.experimental import sparse as jsp
+
+    from jno.utils.solver.fem_1d import _apply_dirichlet_symmetric
+
+    # Symmetric 3x3 with all diagonals present
+    idx = jnp.asarray([[0, 0], [0, 1], [1, 0], [1, 1], [1, 2], [2, 1], [2, 2]], dtype=jnp.int32)
+    dat = jnp.asarray([4.0, -1.0, -1.0, 5.0, -2.0, -2.0, 6.0], dtype=jnp.float64)
+    A = jsp.BCOO((dat, idx), shape=(3, 3), indices_sorted=True, unique_indices=True)
+    b = jnp.asarray([1.0, 2.0, 3.0], dtype=jnp.float64)
+
+    A_out, b_out = _apply_dirichlet_symmetric(A, b, [(0, 9.0), (0, 2.5)])
+    assert bool(A_out.unique_indices) and bool(A_out.indices_sorted)
+    sol = np.linalg.solve(np.asarray(A_out.todense()), np.asarray(b_out))
+    assert np.isclose(sol[0], 2.5)
+    # Free rows 1, 2 match dense elimination
+    A_ref = np.array(A.todense(), copy=True)
+    b_ref = np.array(b, copy=True) - A_ref[:, 0] * 2.5
+    A_ref[0, :] = 0.0
+    A_ref[:, 0] = 0.0
+    A_ref[0, 0] = 1.0
+    b_ref[0] = 2.5
+    assert np.allclose(sol, np.linalg.solve(A_ref, b_ref))
+
+    # Missing diagonal at DOF 1
+    idx_m = jnp.asarray([[0, 0], [0, 1], [1, 0], [1, 2], [2, 1], [2, 2]], dtype=jnp.int32)
+    dat_m = jnp.asarray([4.0, -1.0, -1.0, -2.0, -2.0, 6.0], dtype=jnp.float64)
+    A_m = jsp.BCOO((dat_m, idx_m), shape=(3, 3), indices_sorted=True, unique_indices=True)
+    A_m_out, b_m_out = _apply_dirichlet_symmetric(A_m, b, [(1, 3.0)])
+    sol_m = np.linalg.solve(np.asarray(A_m_out.todense()), np.asarray(b_m_out))
+    assert np.isclose(sol_m[1], 3.0)
+
+
+def test_bcoo_zero_helpers_preserve_canonical_flags():
+    """``bcoo_zero_rows`` / ``bcoo_zero_rows_cols`` must keep sorted/unique flags intact so transient
+    mass compression skips re-sorting."""
+    import jax.numpy as jnp
+    from jax.experimental import sparse as jsp
+
+    from jno.utils.solver.fem_utils import bcoo_zero_rows, bcoo_zero_rows_cols
+
+    idx = jnp.asarray([[0, 0], [0, 1], [1, 0], [1, 1]], dtype=jnp.int32)
+    dat = jnp.asarray([2.0, 1.0, 1.0, 3.0], dtype=jnp.float64)
+    A = jsp.BCOO((dat, idx), shape=(2, 2), indices_sorted=True, unique_indices=True)
+
+    A_r = bcoo_zero_rows(A, jnp.asarray([0], dtype=jnp.int32))
+    assert bool(A_r.indices_sorted) and bool(A_r.unique_indices)
+    assert np.allclose(np.asarray(A_r.todense()), np.array([[0.0, 0.0], [1.0, 3.0]]))
+
+    A_rc = bcoo_zero_rows_cols(A, jnp.asarray([0], dtype=jnp.int32))
+    assert bool(A_rc.indices_sorted) and bool(A_rc.unique_indices)
+    assert np.allclose(np.asarray(A_rc.todense()), np.array([[0.0, 0.0], [0.0, 3.0]]))
+
+
+def test_elem_map_content_key_handles_ellipsis_and_component_indexing():
+    """Component indexing like ``v[1]`` closes over ``Ellipsis``; content keying must not bail on it."""
+    from jno.utils.solver import fem_utils
+
+    assert fem_utils._leaf_content_token(Ellipsis, set()) == ("ellipsis",)
+    assert fem_utils._leaf_content_token(slice(1, 3, None), set()) is not None
+
+    d = jno.shape.box(0, 0, 0, 1, 0.3, 0.3, size=0.35).domain()
+    u = d.unknown.vector(3, order=1)
+    v = u.test()
+    ci = d.variable("interior", split=True)
+    cb = d.variable("left", split=True)
+    vi = v.bind(x=ci[0], y=ci[1], z=ci[2])
+    eq = jno.np.inner(jno.np.grad(u, [ci[0], ci[1], ci[2]]), jno.np.grad(v, [ci[0], ci[1], ci[2]]), n_contract=2) - vi[1]
+    prev_bail = dict(fem_utils._ELEM_MAP_STATS.get("content_bail", {}))
+    jno.fem([eq, u(cb[0], cb[1], cb[2]) - 0.0])
+    after_bail = fem_utils._ELEM_MAP_STATS.get("content_bail", {})
+    assert after_bail.get("ellipsis", 0) == prev_bail.get("ellipsis", 0)
+    assert after_bail.get("FunctionCall", 0) == prev_bail.get("FunctionCall", 0)
