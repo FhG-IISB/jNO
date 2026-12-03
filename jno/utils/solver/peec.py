@@ -1346,7 +1346,7 @@ def solve_network(
                 "near",
                 lambda: near_block(
                     geometry_host if geometry_host is not None else fil,
-                    lambda r: 1.0 / r,
+                    _INV_R,
                     mu_scale=mu0 / (4.0 * jnp.pi),
                     # A network of face sheets wants a SHORT reach: the band's job is the strongest
                     # couplings, and a sheet's partner on the opposite face is already within one
@@ -3795,6 +3795,13 @@ def _bcoo(val, row, col, shape):
 
 #: sub-point PAIRS held at once inside `near_block`; the displacement it builds is 24 bytes each.
 _NEAR_PAIR_BUDGET = 4_000_000
+
+
+def _INV_R(r):
+    return 1.0 / r
+
+
+_INV_R._warp_kernel = ("inv_r", 1.0)
 
 
 def _near_values(fil: Filaments, nr, nc, g, mu_scale=1.0, chunk: int = 4096):

@@ -518,7 +518,11 @@ def variable_radius_pairs_2d_warp(pts: np.ndarray, radii: np.ndarray) -> np.ndar
 
 
 def variable_radius_pairs_3d_warp(pts: np.ndarray, radii: np.ndarray) -> np.ndarray:
-    """All 3-D pairs ``(i, j)`` with ``i < j`` and ``||pts[i] - pts[j]|| <= radii[i] + radii[j]``."""
+    """All 3-D pairs ``(i, j)`` with ``i < j`` and ``||pts[i] - pts[j]|| <= radii[i] + radii[j]``.
+
+    Uses padded ``float32`` BVH AABBs strictly for broad-phase pruning; the distance cutoff is
+    evaluated in exact ``float64``.
+    """
     import warp as wp
 
     X = np.asarray(pts, dtype=np.float64)
@@ -595,8 +599,55 @@ def peec_near_block_warp(
     kernels = _load_kernels()
     device = _resolve_device()
     q_pts = int(P3.shape[1])
+    mu_arr = np.asarray(mu_scale)
 
-    # Probe g(r) to detect standard 1/r or complex Helmholtz exp(alpha * r) / r
+    def _run_inv_r(c_est: float):
+        p3_wp = wp.array(np.ascontiguousarray(P3, dtype=np.float64), dtype=wp.vec3d, device=device)
+        m3_wp = wp.array(np.ascontiguousarray(M3, dtype=np.float64), dtype=wp.vec3d, device=device)
+        pairs_wp = wp.array(np.ascontiguousarray(pairs, dtype=np.int32), dtype=wp.int32, device=device)
+        out_wp = wp.zeros(len(pairs), dtype=wp.float64, device=device)
+        wp.launch(
+            kernels.peec_near_1_over_r_kernel,
+            dim=len(pairs),
+            inputs=[p3_wp, m3_wp, pairs_wp, q_pts, float(mu_arr) * c_est, out_wp],
+            device=device,
+        )
+        return pairs[:, 0], pairs[:, 1], out_wp.numpy()
+
+    def _run_helmholtz(c_est: complex, alpha: complex):
+        tot_scale = complex(mu_arr) * complex(c_est)
+        p3_wp = wp.array(np.ascontiguousarray(P3, dtype=np.float64), dtype=wp.vec3d, device=device)
+        m3_wp = wp.array(np.ascontiguousarray(M3, dtype=np.float64), dtype=wp.vec3d, device=device)
+        pairs_wp = wp.array(np.ascontiguousarray(pairs, dtype=np.int32), dtype=wp.int32, device=device)
+        out_re = wp.zeros(len(pairs), dtype=wp.float64, device=device)
+        out_im = wp.zeros(len(pairs), dtype=wp.float64, device=device)
+        wp.launch(
+            kernels.peec_near_helmholtz_kernel,
+            dim=len(pairs),
+            inputs=[
+                p3_wp,
+                m3_wp,
+                pairs_wp,
+                q_pts,
+                float(alpha.real),
+                float(alpha.imag),
+                float(tot_scale.real),
+                float(tot_scale.imag),
+                out_re,
+                out_im,
+            ],
+            device=device,
+        )
+        return pairs[:, 0], pairs[:, 1], out_re.numpy() + 1j * out_im.numpy()
+
+    # Prefer an explicit kernel tag when provided (no probing); otherwise probe untagged callables.
+    spec = getattr(g, "_warp_kernel", None)
+    if spec is not None:
+        if spec[0] == "inv_r" and not np.iscomplexobj(mu_arr):
+            return _run_inv_r(float(spec[1]))
+        if spec[0] == "helmholtz":
+            return _run_helmholtz(complex(spec[1]), complex(spec[2]))
+
     r_probe = np.array([0.37, 0.73, 1.0, 1.61, 2.29], dtype=np.float64) * max(float(rad), 1e-12)
     try:
         vals = np.asarray(g(r_probe))
@@ -604,53 +655,22 @@ def peec_near_block_warp(
         vals = None
 
     if vals is not None and vals.shape == r_probe.shape and np.all(np.isfinite(vals)):
-        mu_arr = np.asarray(mu_scale)
         is_cplx = np.iscomplexobj(vals) or np.iscomplexobj(mu_arr)
         if not is_cplx:
             c_est = float(vals[2] * r_probe[2])
             if np.isfinite(c_est) and np.allclose(vals, c_est / r_probe, rtol=1e-13, atol=0.0):
-                p3_wp = wp.array(np.ascontiguousarray(P3, dtype=np.float64), dtype=wp.vec3d, device=device)
-                m3_wp = wp.array(np.ascontiguousarray(M3, dtype=np.float64), dtype=wp.vec3d, device=device)
-                pairs_wp = wp.array(np.ascontiguousarray(pairs, dtype=np.int32), dtype=wp.int32, device=device)
-                out_wp = wp.zeros(len(pairs), dtype=wp.float64, device=device)
-                wp.launch(
-                    kernels.peec_near_1_over_r_kernel,
-                    dim=len(pairs),
-                    inputs=[p3_wp, m3_wp, pairs_wp, q_pts, float(mu_arr) * c_est, out_wp],
-                    device=device,
-                )
-                return pairs[:, 0], pairs[:, 1], out_wp.numpy()
+                return _run_inv_r(c_est)
         else:
             prod = vals.astype(np.complex128) * r_probe
             if np.all(np.abs(prod) > 0.0):
                 alpha = np.log(prod[3] / prod[1]) / (r_probe[3] - r_probe[1])
                 c_est = prod[2] * np.exp(-alpha * r_probe[2])
                 if np.allclose(vals, c_est * np.exp(alpha * r_probe) / r_probe, rtol=1e-12, atol=0.0):
-                    tot_scale = complex(mu_arr) * complex(c_est)
-                    p3_wp = wp.array(np.ascontiguousarray(P3, dtype=np.float64), dtype=wp.vec3d, device=device)
-                    m3_wp = wp.array(np.ascontiguousarray(M3, dtype=np.float64), dtype=wp.vec3d, device=device)
-                    pairs_wp = wp.array(np.ascontiguousarray(pairs, dtype=np.int32), dtype=wp.int32, device=device)
-                    out_re = wp.zeros(len(pairs), dtype=wp.float64, device=device)
-                    out_im = wp.zeros(len(pairs), dtype=wp.float64, device=device)
-                    wp.launch(
-                        kernels.peec_near_helmholtz_kernel,
-                        dim=len(pairs),
-                        inputs=[
-                            p3_wp,
-                            m3_wp,
-                            pairs_wp,
-                            q_pts,
-                            float(alpha.real),
-                            float(alpha.imag),
-                            float(tot_scale.real),
-                            float(tot_scale.imag),
-                            out_re,
-                            out_im,
-                        ],
-                        device=device,
-                    )
-                    return pairs[:, 0], pairs[:, 1], out_re.numpy() + 1j * out_im.numpy()
+                    return _run_helmholtz(c_est, alpha)
 
+    from ..logger import get_logger
+
+    get_logger(__name__).debug("peec.near_block: custom kernel g(r) uses Warp BVH pairs with chunked NumPy quadrature.")
     return pairs[:, 0], pairs[:, 1], None
 
 
