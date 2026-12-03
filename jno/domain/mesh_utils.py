@@ -1156,65 +1156,11 @@ class MeshUtils:
 
         import numpy as np
 
+        from jno.utils.solver._warp_geom import visibility_raytrace_2d_warp
+
         P = np.asarray(boundary_points, dtype=np.float64)
         edges = np.asarray(boundary_edges, dtype=np.int32)
-        n_bnd = P.shape[0]
-        n_edges = edges.shape[0]
-
-        E0 = P[edges[:, 0]]  # (n_edges, 2)
-        E1 = P[edges[:, 1]]  # (n_edges, 2)
-
-        # ==================================================================
-        # Build adjacency: adj_mask[j, k] = True if edge k touches point j
-        # ==================================================================
-        adj_mask = np.zeros((n_bnd, n_edges), dtype=bool)
-        for k in range(n_edges):
-            adj_mask[edges[k, 0], k] = True
-            adj_mask[edges[k, 1], k] = True
-
-        # ==================================================================
-        # Precompute edge directions and 2-D cross-product helper
-        # ==================================================================
-        edge_dir = E1 - E0  # (n_edges, 2)
-
-        def cross2d(a, b):
-            return a[..., 0] * b[..., 1] - a[..., 1] * b[..., 0]
-
-        # ==================================================================
-        # For each source point, test all target segments against all edges
-        # ==================================================================
-        VM = np.zeros((n_bnd, n_bnd), dtype=np.float32)
-
-        for i in range(n_bnd):
-            A = P[i]  # (2,)
-
-            AB = P - A  # (n_bnd, 2)  — direction vectors to every target
-            AB_exp = AB[:, None, :]  # (n_bnd, 1, 2)
-            edge_exp = edge_dir[None, :, :]  # (1, n_edges, 2)
-            diff_row = (E0 - A)[None, :, :]  # (1, n_edges, 2)
-
-            denom = cross2d(AB_exp, edge_exp)  # (n_bnd, n_edges)
-            parallel = np.abs(denom) < 1e-12
-            denom_safe = np.where(parallel, 1.0, denom)
-
-            t_seg = cross2d(diff_row, edge_exp) / denom_safe  # param on A→B
-            t_edge = cross2d(diff_row, AB_exp) / denom_safe  # param on edge
-
-            eps = 1e-10
-            crossings = (~parallel) & (t_seg > eps) & (t_seg < 1 - eps) & (t_edge > eps) & (t_edge < 1 - eps)
-
-            # Ignore edges that share an endpoint with source or target
-            crossings[:, adj_mask[i]] = False  # edges touching source i
-            crossings &= ~adj_mask  # edges touching each target j
-
-            any_crossing = np.any(crossings, axis=1)  # (n_bnd,)
-
-            visible = ~any_crossing
-            visible[i] = False  # no self-visibility
-
-            VM[i, :] = visible.astype(np.float32)
-
-        return jnp.array(VM)
+        return jnp.array(visibility_raytrace_2d_warp(P, edges))
 
     @staticmethod
     def extract_boundary_edges(triangles: jnp.ndarray, n_points: int) -> jnp.ndarray:

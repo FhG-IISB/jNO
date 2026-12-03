@@ -311,65 +311,28 @@ def _lagrange_weights(nodes):
     return np.array([np.sum(gw * np.array([_lagrange_values(x, gi)[j] for gi in g])) for j in range(x.size)])
 
 
-def _closest_on_segments(p, a, b):
-    """Closest point of each query ``p`` (q, d) on each candidate segment ``a``-``b`` (q, k, d): the parameter
-    (q, k) and the squared distance (q, k)."""
-    ab = b - a
-    t = np.einsum("qkd,qkd->qk", p[:, None, :] - a, ab) / np.maximum(np.einsum("qkd,qkd->qk", ab, ab), 1e-300)
-    t = np.clip(t, 0.0, 1.0)
-    c = a + t[..., None] * ab
-    return t, np.einsum("qkd,qkd->qk", p[:, None, :] - c, p[:, None, :] - c)
-
-
-def _closest_on_triangles(p, v0, v1, v2):
-    """Barycentric coordinates (q, k, 3) of the closest point of ``p`` on each candidate triangle, and the squared
-    distance (q, k). Inside the projection the barycentric solve; outside, the closest of the three edges."""
-    e1, e2, r = v1 - v0, v2 - v0, p[:, None, :] - v0
-    g11, g12, g22 = (np.einsum("qkd,qkd->qk", x, y) for x, y in ((e1, e1), (e1, e2), (e2, e2)))
-    r1, r2 = np.einsum("qkd,qkd->qk", r, e1), np.einsum("qkd,qkd->qk", r, e2)
-    det = np.maximum(g11 * g22 - g12 * g12, 1e-300)
-    s = (g22 * r1 - g12 * r2) / det
-    t = (g11 * r2 - g12 * r1) / det
-    lam = np.stack([1.0 - s - t, s, t], axis=-1)
-    inside = (lam >= 0.0).all(axis=-1)
-    c = v0 + s[..., None] * e1 + t[..., None] * e2
-    best_d = np.where(inside, np.einsum("qkd,qkd->qk", p[:, None, :] - c, p[:, None, :] - c), np.inf)
-    best = np.where(inside[..., None], lam, 0.0)
-    for i, j in ((0, 1), (1, 2), (2, 0)):
-        vs = (v0, v1, v2)
-        u, d = _closest_on_segments(p, vs[i], vs[j])
-        edge = np.zeros_like(lam)
-        edge[..., i], edge[..., j] = 1.0 - u, u
-        take = d < best_d
-        best_d = np.where(take, d, best_d)
-        best = np.where(take[..., None], edge, best)
-    return best, best_d
-
-
 def _stencil(iface: Interface, qpts, k: int = 8):
     """Each query point at the closest point of ``iface``'s facets: ``(nodes (q, k_f), shape values (q, k_f),
     facet (q,), parameter)`` -- ``parameter`` the position along the segment in 2-D (``None`` in 3-D)."""
-    from scipy.spatial import cKDTree
-
+    del k
     qpts = np.asarray(qpts, dtype=float)
     simp = _simplices(iface.facets)
-    v = iface.points[simp]  # (f, k_f, d)
-    kk = int(min(k, simp.shape[0]))
-    _, cand = cKDTree(v.mean(axis=1)).query(qpts, k=kk)
-    cand = np.asarray(cand).reshape(qpts.shape[0], kk)
-    vc = v[cand]  # (q, kk, k_f, d)
-    t = None
-    if simp.shape[1] == 2:
-        tt, d2 = _closest_on_segments(qpts, vc[:, :, 0], vc[:, :, 1])
-        lam = np.stack([1.0 - tt, tt], axis=-1)
-    else:
-        lam, d2 = _closest_on_triangles(qpts, vc[:, :, 0], vc[:, :, 1], vc[:, :, 2])
-    pick = np.argmin(d2, axis=1)
-    q = np.arange(qpts.shape[0])
-    facet = cand[q, pick]
-    if simp.shape[1] == 2:
-        t = tt[q, pick]
-    return simp[facet], lam[q, pick], facet, t
+    if len(qpts) == 0 or len(simp) == 0:
+        kf = simp.shape[1]
+        return (
+            np.zeros((0, kf), dtype=int),
+            np.zeros((0, kf), dtype=float),
+            np.zeros(0, dtype=int),
+            np.zeros(0, dtype=float) if kf == 2 else None,
+        )
+
+    from ..utils.solver._warp_geom import closest_facets_warp
+
+    wres = closest_facets_warp(qpts, simp, iface.points)
+    if wres is None:
+        raise ValueError(f"_stencil: unsupported facet/dimension shape ({simp.shape[1]}, {iface.points.shape[1]}).")
+    facet, lam, t = wres
+    return simp[facet], lam, facet, t
 
 
 def consistent(target: Interface, source: Interface, k: int = 8):

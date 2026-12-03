@@ -51,8 +51,6 @@ def _manage_nodes(
     ``max_growth`` caps insertion per call (as a fraction of the node count) so a stretching body cannot
     grow its mesh without bound; the longest edges are served first.
     """
-    from scipy.spatial import cKDTree
-
     from .fem_adapt import _boundary_edges_from_triangles
 
     on_bnd = np.zeros(X.shape[0], dtype=bool)
@@ -71,12 +69,12 @@ def _manage_nodes(
 
     drop: set[int] = set()
     if short_f > 0.0:
-        _hmax = float(np.max(hv)) if hv is not None else float(h)
-        for i, j in cKDTree(X).query_pairs(short_f * _hmax, output_type="ndarray"):
+        from ._warp_geom import variable_radius_pairs_2d_warp
+
+        r_node = 0.5 * short_f * (hv if hv is not None else np.full(X.shape[0], float(h)))
+        for i, j in variable_radius_pairs_2d_warp(X, r_node):
             if i in drop or j in drop:
                 continue
-            if hv is not None and np.linalg.norm(X[i] - X[j]) > short_f * 0.5 * (hv[i] + hv[j]):
-                continue  # the KD-tree query used the GLOBAL max; re-test against the local scale
             if not on_bnd[i]:
                 drop.add(int(i))
             elif not on_bnd[j]:

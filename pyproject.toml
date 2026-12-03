@@ -49,6 +49,7 @@ dependencies = [
 
     "fenics-basix", "matfree>=0.6.1,<0.7",
     "folx>=0.2.30,<0.3",  # forward Laplacian: one pass for value, gradient and Laplacian of a PINN target
+    "warp-lang>=1.20.0",  # BVH spatial/geometric queries (contact, point location, visibility, mortar, PEEC)
 ]
 
 [project.urls]

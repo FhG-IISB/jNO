@@ -101,7 +101,22 @@ class BoundaryRegion:
         return int(len(f)) if f is not None else int(len(self.points))
 
     def contains_points(self, pts) -> np.ndarray:
-        """:meth:`contains` for every row of ``pts``, in memory-bounded batches (:func:`map_points`)."""
+        """:meth:`contains` for every row of ``pts`` via BVH facet queries."""
+        from ..utils.solver._warp_geom import region_contains_points_warp
+
+        got = region_contains_points_warp(
+            pts,
+            self.dim,
+            float(self.tol),
+            edges=self.edges,
+            triangles=self.triangles,
+            quads=self.quads,
+            fallback_points=self.points,
+            slack_tri=_SLACK_TRI,
+            slack_quad=_SLACK_QUAD,
+        )
+        if got is not None:
+            return got
         return map_points(self.contains, pts, self.n_entities).astype(bool)
 
     @property

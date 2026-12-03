@@ -41,80 +41,12 @@ from typing import Any, Optional, Sequence, Tuple
 
 import numpy as np
 
-from .fem_utils import _edge_shape, _log, _tri_shape
+from .fem_utils import _log
 from .newton_krylov import exact_steps
 
 #: Reported for a query with no facet inside the capture distance: wide open, so a contact pressure
 #: ``max(0, -g)`` yields exactly zero. Chosen over ``inf`` so a stray multiplication cannot make a NaN.
 OPEN_GAP = 1.0e30
-
-#: Chunk size for the unbounded all-pairs narrow phase, so a large interface cannot blow up memory.
-_CHUNK = 4096
-
-
-def facet_geometry(facets: np.ndarray, points: np.ndarray) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Per-facet vertex coordinates, centroid and radius.
-
-    The leading columns are the **vertices**, and that is not the same as the nodes: a P2 edge carries
-    3 nodes but 2 vertices, a P2 triangle 6 and 3. Letting a midside node into the centroid would bias
-    it off the facet's own centre and, through the broad phase's radius, silently shrink the region a
-    query is allowed to see.
-    """
-    pts = np.asarray(points, dtype=float)
-    dim = int(pts.shape[1])
-    nv = 2 if dim == 2 else 3
-    V = pts[np.asarray(facets, dtype=int)[:, :nv]]  # (n_f, nv, dim)
-    cent = V.mean(axis=1)
-    rad = np.linalg.norm(V - cent[:, None, :], axis=2).max(axis=1)
-    return V, cent, rad
-
-
-def closest_point_on_segment(x: np.ndarray, a: np.ndarray, b: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
-    """Closest point on segment ``a-b`` to each ``x``, and its parameter in ``[0, 1]``.
-
-    Batched over the leading axis; ``x``, ``a``, ``b`` are all ``(n, dim)``.
-    """
-    ab = b - a
-    dd = np.einsum("nd,nd->n", ab, ab)
-    t = np.clip(np.einsum("nd,nd->n", x - a, ab) / np.where(dd < 1e-300, 1.0, dd), 0.0, 1.0)
-    return a + t[:, None] * ab, t
-
-
-def closest_point_on_triangle(x: np.ndarray, V: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
-    """Closest point on each triangle ``V`` (``(n, 3, 3)``) to each ``x``, plus its barycentrics.
-
-    The in-plane projection when it lands inside; otherwise the nearest of the three edges (Ericson,
-    *Real-Time Collision Detection*, 5.1.5). Clamping to the edge is what makes a query beyond the
-    surface's rim pair with the rim rather than with a facet it does not overlap.
-    """
-    a, b, c = V[:, 0], V[:, 1], V[:, 2]
-    ab, ac = b - a, c - a
-    nrm = np.cross(ab, ac)
-    n2 = np.einsum("nd,nd->n", nrm, nrm)
-    n2s = np.where(n2 < 1e-300, 1.0, n2)
-    ap = x - a
-    l2 = np.einsum("nd,nd->n", np.cross(ab, ap), nrm) / n2s
-    l1 = np.einsum("nd,nd->n", np.cross(ap, ac), nrm) / n2s
-    bary = np.stack([1.0 - l1 - l2, l1, l2], axis=1)
-    inside = (bary >= -1e-12).all(axis=1)
-    p = np.einsum("nk,nkd->nd", bary, V)
-    if not inside.all():
-        out = ~inside
-        best_d = best_p = best_b = None
-        for i, j in ((0, 1), (1, 2), (2, 0)):
-            q, t = closest_point_on_segment(x[out], V[out, i], V[out, j])
-            d = np.linalg.norm(q - x[out], axis=1)
-            bb = np.zeros((int(out.sum()), 3))
-            bb[:, i], bb[:, j] = 1.0 - t, t
-            if best_d is None:
-                best_d, best_p, best_b = d, q, bb
-            else:
-                take = d < best_d
-                best_d = np.where(take, d, best_d)
-                best_p = np.where(take[:, None], q, best_p)
-                best_b = np.where(take[:, None], bb, best_b)
-        p[out], bary[out] = best_p, best_b
-    return p, bary
 
 
 def closest_point_weights(x, V, k: int):
@@ -166,16 +98,6 @@ def closest_point_weights(x, V, k: int):
     )
 
 
-def _narrow(x: np.ndarray, V: np.ndarray, dim: int) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Closest point, its facet-local coordinates, and the distance -- for one query against many facets."""
-    if dim == 2:
-        p, t = closest_point_on_segment(x, V[:, 0], V[:, 1])
-        loc = t[:, None]
-    else:
-        p, loc = closest_point_on_triangle(x, V)
-    return p, loc, np.linalg.norm(p - x, axis=1)
-
-
 def project_points(
     query: np.ndarray,
     m_facets: np.ndarray,
@@ -220,69 +142,90 @@ def project_points(
     if q.shape[0] == 0 or facets.shape[0] == 0:
         return (np.zeros((0, k), int), np.zeros((0, k)), np.zeros(0), np.zeros(0, bool))
 
-    V, cent, rad = facet_geometry(facets, pts)
-    nrm_q = np.asarray(secondary_normals, dtype=float).reshape(-1, dim)
-    best_i = np.zeros(len(q), dtype=int)
-    best_d = np.full(len(q), np.inf)
-    best_p = np.zeros((len(q), dim))
-    best_loc = np.zeros((len(q), 3 if dim == 3 else 1))
+    from ._warp_geom import project_points_warp
 
-    mn = None if main_normals is None else np.asarray(main_normals, dtype=float).reshape(-1, dim)
-    if mn is not None and len(mn) != len(facets):
-        raise ValueError(f"project_points: main_normals has {len(mn)} rows for {len(facets)} main facets.")
-    if capture is None and exclude_nodes is None and mn is None:
-        # Unbounded and unfiltered: every facet is a candidate, so scan them all. Same O(n_q * n_f) the
-        # flattened path already paid, just chunked so a large interface cannot exhaust memory.
-        for lo in range(0, len(q), _CHUNK):
-            qs = q[lo : lo + _CHUNK]
-            d = np.empty((len(qs), len(facets)))
-            ps = np.empty((len(qs), len(facets), dim))
-            ls = np.empty((len(qs), len(facets), best_loc.shape[1]))
-            for f in range(len(facets)):
-                ps[:, f], ls[:, f], d[:, f] = _narrow(qs, np.repeat(V[f][None], len(qs), 0), dim)
-            j = np.argmin(d, axis=1)
-            r = np.arange(len(qs))
-            best_i[lo : lo + len(qs)] = j
-            best_d[lo : lo + len(qs)] = d[r, j]
-            best_p[lo : lo + len(qs)] = ps[r, j]
-            best_loc[lo : lo + len(qs)] = ls[r, j]
-    else:
-        from scipy.spatial import cKDTree  # local import: the pattern the rest of jNO uses for scipy
+    res = project_points_warp(
+        q,
+        facets,
+        pts,
+        secondary_normals,
+        capture=capture,
+        exclude_nodes=exclude_nodes,
+        main_normals=main_normals,
+    )
+    if res is None:
+        raise ValueError(f"project_points: unsupported spatial dimension {dim}; expected 2 or 3.")
+    return res
 
-        tree = cKDTree(cent)
-        # BROAD PHASE. The radius must cover the capture distance PLUS the largest facet: a query
-        # sitting off the end of a long facet is far from that facet's centroid but close to the facet.
-        reach = (float(capture) if capture is not None else float(np.linalg.norm(pts.max(0) - pts.min(0)))) + float(
-            rad.max()
+
+def project_points_jax(
+    query,
+    m_facets,
+    points,
+    secondary_normals,
+    *,
+    capture=None,
+    exclude_nodes: Optional[Sequence] = None,
+    main_normals=None,
+    excl_packed: Optional[Tuple] = None,
+):
+    """Device-resident JAX contact projection (via ``warp.jax_callable`` when x64 is enabled,
+    falling back to ``jax.pure_callback`` over :func:`project_points` in float32 mode)."""
+    import jax
+    import jax.numpy as jnp
+
+    from ._warp_geom import project_points_jax as _project_points_jax_warp
+
+    if jax.config.jax_enable_x64:
+        return _project_points_jax_warp(
+            query,
+            m_facets,
+            points,
+            secondary_normals,
+            capture=capture,
+            exclude_nodes=exclude_nodes,
+            main_normals=main_normals,
+            excl_packed=excl_packed,
         )
-        cand = tree.query_ball_point(q, reach)
-        for n, cs in enumerate(cand):
-            if not len(cs):
-                continue
-            cs = np.asarray(cs, dtype=int)
-            if exclude_nodes is not None:
-                ex = np.asarray(list(exclude_nodes[n]), dtype=int)
-                if ex.size:
-                    cs = cs[~np.isin(facets[cs], ex).any(axis=1)]
-                if not len(cs):
-                    continue
-            if mn is not None:
-                cs = cs[mn[cs] @ nrm_q[n] < 0.0]  # keep only facets whose outward normal faces the query
-                if not len(cs):
-                    continue
-            p, loc, d = _narrow(np.repeat(q[n][None, :], len(cs), axis=0), V[cs], dim)
-            j = int(np.argmin(d))
-            best_i[n], best_d[n], best_p[n], best_loc[n] = cs[j], d[j], p[j], loc[j]
 
-    active = best_d <= (np.inf if capture is None else float(capture))
-    ids = facets[best_i]
-    w = _edge_shape(best_loc[:, 0], k) if dim == 2 else _tri_shape(best_loc, k)
-    nrm = np.asarray(secondary_normals, dtype=float).reshape(-1, dim)
-    # Measured from the secondary TOWARD the main (``proj - x``), because ``n`` points that way.
-    g0 = np.einsum("qd,qd->q", nrm, best_p - q)
-    w = np.where(active[:, None], w, 0.0)
-    g0 = np.where(active, g0, OPEN_GAP)
-    return ids, w, g0, active
+    pts = jnp.asarray(points)
+    facets_np = np.asarray(m_facets, dtype=np.int32)
+    dim = int(pts.shape[1])
+    q = jnp.asarray(query).reshape(-1, dim)
+    n_q = int(q.shape[0])
+    k = int(facets_np.shape[1])
+    nrm_q = jnp.asarray(secondary_normals).reshape(n_q, dim)
+    fdtype = pts.dtype
+
+    out_specs = (
+        jax.ShapeDtypeStruct((n_q, k), jnp.int32),
+        jax.ShapeDtypeStruct((n_q, k), fdtype),
+        jax.ShapeDtypeStruct((n_q,), fdtype),
+        jax.ShapeDtypeStruct((n_q,), jnp.bool_),
+    )
+
+    def _host_cb(q_h, pts_h, nrm_h, mn_h, cap_h):
+        cap_v = None if float(cap_h) < 0.0 else float(cap_h)
+        mn_v = None if main_normals is None else np.asarray(mn_h)
+        ids_np, w_np, g0_np, act_np = project_points(
+            np.asarray(q_h),
+            facets_np,
+            np.asarray(pts_h),
+            np.asarray(nrm_h),
+            capture=cap_v,
+            exclude_nodes=exclude_nodes,
+            main_normals=mn_v,
+        )
+        return (
+            ids_np.astype(np.int32),
+            w_np.astype(fdtype),
+            g0_np.astype(fdtype),
+            act_np.astype(bool),
+        )
+
+    mn_arg = jnp.zeros((1, dim), dtype=fdtype) if main_normals is None else jnp.asarray(main_normals, dtype=fdtype)
+    cap_arg = jnp.asarray(-1.0, dtype=fdtype) if capture is None else jnp.asarray(capture, dtype=fdtype)
+    return jax.pure_callback(_host_cb, out_specs, q, pts, nrm_q, mn_arg, cap_arg)
 
 
 # ----------------------------------------------------------------------------------------------
@@ -383,12 +326,21 @@ def arclength_of(query: np.ndarray, facets: np.ndarray, points: np.ndarray) -> T
     _o, closed, A, B, starts, lengths, total = chain_arclength(facets, points)
     pts = np.asarray(points, dtype=float)
     q = np.asarray(query, dtype=float).reshape(-1, pts.shape[1])
+    if len(q) == 0 or len(A) == 0:
+        return np.zeros(len(q)), total, closed
+    if pts.shape[1] == 2:
+        from ._warp_geom import closest_facets_warp
+
+        facet, _lam, t = closest_facets_warp(q, np.column_stack([A, B]), pts)
+        return starts[facet] + t * lengths[facet], total, closed
     a, b = pts[A], pts[B]
     best_s = np.zeros(len(q))
     best_d = np.full(len(q), np.inf)
-    for k in range(len(A)):  # chains are short (an interface, not a mesh); clarity over vectorising
-        p, t = closest_point_on_segment(q, np.repeat(a[k][None], len(q), 0), np.repeat(b[k][None], len(q), 0))
-        d = np.linalg.norm(p - q, axis=1)
+    for k in range(len(A)):
+        ab = b[k] - a[k]
+        dd = float(ab @ ab)
+        t = np.clip((q - a[k]) @ ab / (dd if dd >= 1e-300 else 1.0), 0.0, 1.0)
+        d = np.linalg.norm(a[k] + t[:, None] * ab - q, axis=1)
         take = d < best_d
         best_d = np.where(take, d, best_d)
         best_s = np.where(take, starts[k] + t * lengths[k], best_s)

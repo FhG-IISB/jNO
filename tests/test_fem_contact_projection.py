@@ -23,7 +23,38 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from jno.utils.solver.contact_search import OPEN_GAP, closest_point_on_triangle, project_points
+from jno.utils.solver.contact_search import OPEN_GAP, project_points
+
+
+def _closest_triangle_oracle(x: np.ndarray, V: np.ndarray) -> np.ndarray:
+    """Closest point on each triangle ``V`` ``(n, 3, 3)`` to each ``x`` (brute-force test oracle)."""
+    a, b, c = V[:, 0], V[:, 1], V[:, 2]
+    ab, ac = b - a, c - a
+    nrm = np.cross(ab, ac)
+    n2 = np.einsum("nd,nd->n", nrm, nrm)
+    n2s = np.where(n2 < 1e-300, 1.0, n2)
+    ap = x - a
+    l2 = np.einsum("nd,nd->n", np.cross(ab, ap), nrm) / n2s
+    l1 = np.einsum("nd,nd->n", np.cross(ap, ac), nrm) / n2s
+    bary = np.stack([1.0 - l1 - l2, l1, l2], axis=1)
+    inside = (bary >= -1e-12).all(axis=1)
+    p = np.einsum("nk,nkd->nd", bary, V)
+    if not inside.all():
+        out = ~inside
+        best_d = np.full(int(out.sum()), np.inf)
+        best_p = np.zeros((int(out.sum()), 3))
+        for i, j in ((0, 1), (1, 2), (2, 0)):
+            ea, eb = V[out, i], V[out, j]
+            eab = eb - ea
+            dd = np.einsum("nd,nd->n", eab, eab)
+            t = np.clip(np.einsum("nd,nd->n", x[out] - ea, eab) / np.where(dd < 1e-300, 1.0, dd), 0.0, 1.0)
+            q = ea + t[:, None] * eab
+            d = np.linalg.norm(q - x[out], axis=1)
+            take = d < best_d
+            best_d = np.where(take, d, best_d)
+            best_p = np.where(take[:, None], q, best_p)
+        p[out] = best_p
+    return p
 
 
 # ----------------------------------------------------------------------------------------------
@@ -63,7 +94,7 @@ def _brute_g0(q, P, facets, nrm):
             t = np.clip(np.einsum("sd,sd->s", xr - a, ab) / np.einsum("sd,sd->s", ab, ab), 0, 1)
             p = a + t[:, None] * ab
         else:
-            p, _ = closest_point_on_triangle(xr, V)
+            p = _closest_triangle_oracle(xr, V)
         out[i] = float(nrm[i] @ (p[int(np.argmin(np.linalg.norm(p - xr, axis=1)))] - x))
     return out
 

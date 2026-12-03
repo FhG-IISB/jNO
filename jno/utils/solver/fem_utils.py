@@ -3176,14 +3176,14 @@ def _main_covers_secondary_3d(s_facets: np.ndarray, m_facets: np.ndarray, loc: n
     m = np.asarray(m_facets, int)[:, :3]
     if s.size == 0 or m.size == 0:
         return False
-    pts = np.asarray(loc, dtype=float)[unique_values(s)]
-    best = np.full(len(pts), -np.inf)
-    for f in range(m.shape[0]):
-        v = np.asarray(loc, dtype=float)[m[f]]
-        if abs(_signed_area(v)) <= 0.0:
-            continue
-        best = np.maximum(best, _tri_bary(pts, v).min(axis=1))
-    return bool(np.all(best >= -1.0e-9))
+    loc_arr = np.asarray(loc, dtype=float)
+    pts = loc_arr[unique_values(s)]
+    from ._warp_geom import locate_in_cells_warp
+
+    got = locate_in_cells_warp(loc_arr, m, pts, tol=1.0e-9)
+    if got is None:
+        raise ValueError(f"_main_covers_secondary_3d: expected 2-D in-interface coordinates, got shape {loc_arr.shape}.")
+    return bool(np.all(got[3]))
 
 
 def _facet_rim_nodes(facets: np.ndarray, *, edges: bool) -> np.ndarray:
@@ -3329,87 +3329,36 @@ def _mortar_rows_3d(
 
     s_nodes, m_nodes = unique_values(s_facets), unique_values(m_facets)
     s_at = {int(v): i for i, v in enumerate(s_nodes)}
-    m_at = {int(v): i for i, v in enumerate(m_nodes)}
     diag = np.zeros(len(s_nodes))
     cross = np.zeros((len(s_nodes), len(m_nodes)))
 
     bary_q, w_q = _tri_quadrature(max(ks, km) // 3 + 2)
     dual = _dual_coeffs(_tri_shape(bary_q, ks), w_q)
     area_tol = 1.0e-12 * max(span, 1.0) ** 2
-
-    # Bounding boxes make the facet pairing O(n_s + n_m) per secondary in practice instead of a full
-    # O(n_s * n_m) Python double loop, which a face of a few thousand triangles would not survive.
     P3 = None if pts3 is None else np.asarray(pts3, dtype=float)
-    if P3 is None:
-        m_v = xy[m_facets[:, :3]]  # (n_m, 3, 2)
-        m_lo, m_hi = m_v.min(axis=1), m_v.max(axis=1)
-    else:
-        # A box overlap in the flattened coordinate is meaningless once the surface curves, so pair by
-        # PROXIMITY in space instead -- the same centroid/radius + KD-tree the contact pairing uses.
-        from scipy.spatial import cKDTree
 
-        from .contact_search import facet_geometry
+    if s_facets.size > 0 and m_facets.size > 0:
+        from ._warp_geom import mortar_rows_3d_warp
 
-        _mV, m_cent, m_rad = facet_geometry(m_facets, P3)
-        m_tree, m_reach = cKDTree(m_cent), float(m_rad.max())
-
-    for e in range(s_facets.shape[0]):
-        if P3 is None:
-            sv = xy[s_facets[e, :3]]
-            area_e = abs(_signed_area(sv))
-            if area_e <= area_tol:
-                continue
-            s_lo, s_hi = sv.min(axis=0), sv.max(axis=0)
-            near = np.flatnonzero(np.all(m_lo <= s_hi, axis=1) & np.all(m_hi >= s_lo, axis=1))
-        else:
-            V3 = P3[s_facets[e, :3]]
-            e1, e2 = V3[1] - V3[0], V3[2] - V3[0]
-            nrm = np.cross(e1, e2)
-            n2 = float(np.linalg.norm(nrm))
-            if 0.5 * n2 <= area_tol:  # a sliver: its local frame is ill-conditioned. Skip on the TRUE
-                continue  # 3-D area, never the projected one, which can vanish spuriously.
-            t1 = e1 / np.linalg.norm(e1)
-            t2 = np.cross(nrm / n2, t1)
-            org, F = V3[0], np.stack([t1, t2])  # the secondary facet's OWN plane
-            sv = (V3 - org) @ F.T
-            area_e = abs(_signed_area(sv))  # == the true 3-D area, by construction
-            cen = V3.mean(axis=0)
-            near = np.asarray(
-                m_tree.query_ball_point(
-                    cen, float(np.linalg.norm(V3 - cen, axis=1).max()) + m_reach + 1e-9 * max(span, 1.0)
-                ),
-                dtype=int,
-            )
-        rows = [s_at[int(v)] for v in s_facets[e]]
-        sv_ccw = _as_ccw(sv)
-        covered = 0.0
-        for f in near:
-            mv = xy[m_facets[f, :3]] if P3 is None else (P3[m_facets[f, :3]] - org) @ F.T
-            poly = _clip_convex(sv_ccw, _as_ccw(mv))
-            if poly.shape[0] < 3:
-                continue
-            cols = [m_at[int(v)] for v in m_facets[f]]
-            for i in range(1, poly.shape[0] - 1):  # fan-triangulate the convex clip polygon
-                sub = poly[[0, i, i + 1]]
-                a_sub = abs(_signed_area(sub))
-                if a_sub <= area_tol:
-                    continue
-                covered += a_sub
-                x_q = bary_q @ sub  # barycentric -> cartesian on the sub-triangle
-                n_s = _tri_shape(_tri_bary(x_q, sv), ks)
-                n_m = _tri_shape(_tri_bary(x_q, mv), km)
-                psi = n_s @ dual.T
-                w = w_q * (a_sub / 0.5)  # reference weights sum to 1/2; rescale to the real area
-                diag[rows] += np.einsum("qi,qi,q->i", psi, n_s, w)
-                cross[np.ix_(rows, cols)] += np.einsum("qi,qj,q->ij", psi, n_m, w)
-
-        if abs(covered - area_e) > 1.0e-8 * area_e:
-            raise ValueError(
-                f"Mortar segmentation covered {covered:.6g} of a secondary facet of area {area_e:.6g}. "
-                "The main face contains the secondary face's vertices, so this is a HOLE in the main "
-                "face -- its triangles do not tile it. Check the main tag selects a connected set "
-                "of whole boundary facets."
-            )
+        s_lut = np.empty(int(s_nodes.max()) + 1, dtype=np.int64)
+        s_lut[s_nodes] = np.arange(len(s_nodes), dtype=np.int64)
+        m_lut = np.empty(int(m_nodes.max()) + 1, dtype=np.int64)
+        m_lut[m_nodes] = np.arange(len(m_nodes), dtype=np.int64)
+        diag, cross = mortar_rows_3d_warp(
+            s_facets,
+            m_facets,
+            xy,
+            s_lut[s_facets],
+            m_lut[m_facets],
+            len(s_nodes),
+            len(m_nodes),
+            bary_q,
+            w_q,
+            dual,
+            span=span,
+            area_tol=area_tol,
+            P3=P3,
+        )
 
     if np.any(np.abs(diag) <= area_tol):
         raise ValueError(
@@ -3811,22 +3760,9 @@ def _nearest_in_interface(s_loc, m_loc):
         return np.zeros(n_s, dtype=int), np.zeros(n_s)
     if np.shape(s_loc)[1] == 0:  # a point interface (1-D): every node is at the origin of its frame
         return np.zeros(n_s, dtype=int), np.zeros(n_s)
-    from scipy.spatial import cKDTree
+    from ._warp_geom import nearest_node_nd_warp
 
-    s_loc, m_loc = np.asarray(s_loc, dtype=float), np.asarray(m_loc, dtype=float)
-    tree = cKDTree(m_loc)
-    d0, _ = tree.query(s_loc, k=1)
-    # Every main node within a hair of the nearest distance is a candidate; the dense formula then decides
-    # among them, so the pick -- and its lowest-index tie break -- is exactly the dense argmin's.
-    cands = tree.query_ball_point(s_loc, r=d0 * (1.0 + 1e-9) + 1e-300)
-    idx = np.empty(n_s, dtype=int)
-    dist = np.empty(n_s)
-    for i, c in enumerate(cands):
-        c = np.sort(np.asarray(c, dtype=int))
-        d2 = np.sum((s_loc[i] - m_loc[c]) ** 2, axis=-1)
-        j = int(np.argmin(d2))
-        idx[i], dist[i] = c[j], np.sqrt(d2[j])
-    return idx, dist
+    return nearest_node_nd_warp(s_loc, m_loc)
 
 
 def _refuse_uncovered_secondary(m_facets, loc, s_loc, main_tag, secondary_tag):
@@ -4107,6 +4043,52 @@ def build_periodic_prolongation(
         if _mode == "collocated" and m_fc is not None:
             _refuse_uncovered_secondary(m_fc, loc, s_loc, main_tag, secondary_tag)
 
+        _colloc_batch = None
+        if _mode == "collocated" and m_fc is not None and loc.shape[1] == 2 and len(s_ids) > 0:
+            from ._warp_geom import locate_in_cells_warp, locate_in_tensor_cells_warp
+
+            _m_arr = np.asarray(m_fc, dtype=int)
+            _mk = int(_m_arr.shape[1])
+            if _mk in (3, 6):
+                _got_c = locate_in_cells_warp(loc, _m_arr[:, :3], s_loc, tol=1.0e-9)
+                if _got_c is not None:
+                    _cidx, _wbar, _ref_c, _inc = _got_c
+                    _colloc_batch = []
+                    for _ki in range(len(s_ids)):
+                        if not _inc[_ki]:
+                            _colloc_batch.append(_periodic_facet_weights(s_loc[_ki], _m_arr, loc))
+                        else:
+                            _fi = int(_cidx[_ki])
+                            _L0, _L1, _L2 = float(_wbar[_ki, 0]), float(_wbar[_ki, 1]), float(_wbar[_ki, 2])
+                            _a, _b, _c = int(_m_arr[_fi, 0]), int(_m_arr[_fi, 1]), int(_m_arr[_fi, 2])
+                            if _mk < 6:
+                                _colloc_batch.append([(_a, _L0), (_b, _L1), (_c, _L2)])
+                            else:
+                                _mab, _mbc, _mca = int(_m_arr[_fi, 3]), int(_m_arr[_fi, 4]), int(_m_arr[_fi, 5])
+                                _colloc_batch.append(
+                                    [
+                                        (_a, _L0 * (2.0 * _L0 - 1.0)),
+                                        (_b, _L1 * (2.0 * _L1 - 1.0)),
+                                        (_c, _L2 * (2.0 * _L2 - 1.0)),
+                                        (_mab, 4.0 * _L0 * _L1),
+                                        (_mbc, 4.0 * _L1 * _L2),
+                                        (_mca, 4.0 * _L2 * _L0),
+                                    ]
+                                )
+            elif _mk == 4:
+                _perm = [0, 1, 3, 2]
+                _got_q = locate_in_tensor_cells_warp(loc, _m_arr[:, _perm], s_loc, tol=1.0e-9, cell="quadrilateral")
+                if _got_q is not None:
+                    _cidx, _wq, _ref_q, _inq = _got_q
+                    _colloc_batch = []
+                    for _ki in range(len(s_ids)):
+                        if not _inq[_ki]:
+                            _colloc_batch.append(_periodic_facet_weights(s_loc[_ki], _m_arr, loc))
+                        else:
+                            _fi = int(_cidx[_ki])
+                            _ids_q = _m_arr[_fi][_perm]
+                            _colloc_batch.append([(int(_id), float(_wt)) for _id, _wt in zip(_ids_q, _wq[_ki])])
+
         for k, sid in enumerate(s_ids):
             if _mode == "mortar" and int(sid) in _rim:
                 # An explicit branch, never an omission: a rim node that fell through would land in
@@ -4123,7 +4105,10 @@ def build_periodic_prolongation(
             if w is not None:
                 n_mortar += 1
             else:
-                w = _periodic_facet_weights(s_loc[k], facets.get(main_tag), loc) if facets else None
+                if _colloc_batch is not None:
+                    w = _colloc_batch[k]
+                else:
+                    w = _periodic_facet_weights(s_loc[k], facets.get(main_tag), loc) if facets else None
                 n_collocated += w is not None
             if w is None:
                 raise ValueError(

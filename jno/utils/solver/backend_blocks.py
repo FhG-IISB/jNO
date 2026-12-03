@@ -72,9 +72,19 @@ def _index2_rows(M, A, n, dtype):
 def _block_mass_and_operator(block, args=None, state=None):
     """The mass and the operator (the tangent at ``state``, or at the initial state, for a nonlinear block) a time
     block's step uses, as ``(M, A)``; ``None`` when the block has neither."""
+    import jax
     import jax.numpy as jnp
 
     args = {} if args is None else args
+    # A compiled contact march carries traced `__gap_tables__` inside `args`; passing them into
+    # `jacobian`/`operator_fn` would fail when hoisting concrete contact sparsity patterns. Strip
+    # only when traced so concrete build-time tables classify the algebraic/Dirichlet rows safely.
+    gt = args.get("__gap_tables__") if isinstance(args, dict) else None
+    jac_args = (
+        {k: v for k, v in args.items() if k != "__gap_tables__"}
+        if gt is not None and any(isinstance(v, jax.core.Tracer) for v in jax.tree_util.tree_leaves(gt))
+        else args
+    )
     if getattr(block, "mass_fn", None) is not None:
         M = block.mass_fn(block.t0, args)
     elif getattr(block, "M", None) is not None:
@@ -87,17 +97,17 @@ def _block_mass_and_operator(block, args=None, state=None):
         return None
     # the runtime operator when the arguments are at hand; else the assembled one (same sparsity and zero
     # pattern -- the static placeholder of a parametric block)
-    if getattr(block, "operator_fn", None) is not None and args:
-        A = block.operator_fn(block.t0, args)
+    if getattr(block, "operator_fn", None) is not None and jac_args:
+        A = block.operator_fn(block.t0, jac_args)
     elif getattr(block, "A", None) is not None:
         A = block.A
     elif getattr(block, "operator_fn", None) is not None:
-        A = block.operator_fn(block.t0, args)
+        A = block.operator_fn(block.t0, jac_args)
     elif getattr(block, "jacobian", None) is not None:
         u = state if state is not None else block.state0
         if u is None:
             return None
-        A = block.jacobian(jnp.asarray(u).reshape(-1), block.t0, args)
+        A = block.jacobian(jnp.asarray(u).reshape(-1), block.t0, jac_args)
     else:
         return None
     return M, A

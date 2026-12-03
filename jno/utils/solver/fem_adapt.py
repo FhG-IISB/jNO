@@ -727,15 +727,32 @@ def _locate_in_tensor_cells(src_pts, src_cells, qpts, *, tol, k, cell):
     The returned ``cell_idx`` indexes the ORIGINAL ``src_cells``, and ``weights`` are the Q1 shape
     values in basix order, matching ``ref``.
     """
+    from .fem_native import _basix_ordered
+
+    cells_b = _basix_ordered(np.asarray(src_cells), cell)
+
+    from ._warp_geom import locate_in_tensor_cells_warp
+
+    if len(qpts) > 0 and len(src_cells) > 0:
+        wres = locate_in_tensor_cells_warp(src_pts, cells_b, qpts, tol=tol, cell=cell)
+        if wres is not None:
+            chosen, weights, ref, inside = wres
+            if not inside.all():
+                miss = ~inside
+                mc, mw, mr, mi = _locate_in_tensor_cells_host(src_pts, cells_b, qpts[miss], tol=tol, k=k, cell=cell)
+                chosen[miss], weights[miss], ref[miss], inside[miss] = mc, mw, mr, mi
+            return chosen, weights, ref, inside
+    return _locate_in_tensor_cells_host(src_pts, cells_b, qpts, tol=tol, k=k, cell=cell)
+
+
+def _locate_in_tensor_cells_host(src_pts, cells_b, qpts, *, tol, k, cell):
     from scipy.spatial import cKDTree
 
     from .fem_lagrange import _invert_tensor_map
-    from .fem_native import _basix_ordered
 
     dim = src_pts.shape[1]
-    cells_b = _basix_ordered(np.asarray(src_cells), cell)
     cell_verts = src_pts[cells_b]  # (C, A, dim)
-    kk = int(min(max(k, 1), len(src_cells)))
+    kk = int(min(max(k, 1), len(cells_b)))
     _, cand = cKDTree(cell_verts.mean(axis=1)).query(qpts, k=kk)
     cand = np.asarray(cand).reshape(len(qpts), kk)
 
@@ -791,12 +808,29 @@ def _locate_in_cells(src_pts: np.ndarray, src_cells: np.ndarray, qpts: np.ndarra
 
     Pure host/NumPy — the shared point-location core behind :func:`_locate_barycentric` (P1
     interpolation) and :func:`_eval_fe_fields_at_points` (general P{k}/vector transfer)."""
-    from scipy.spatial import cKDTree
-
     dim = src_pts.shape[1]
     family = _cell_family(dim, np.asarray(src_cells).shape[1])
     if family in ("quadrilateral", "hexahedron"):
         return _locate_in_tensor_cells(src_pts, src_cells, qpts, tol=tol, k=k, cell=family)
+
+    from ._warp_geom import locate_in_cells_warp
+
+    if len(qpts) > 0 and len(src_cells) > 0:
+        wres = locate_in_cells_warp(src_pts, src_cells, qpts, tol=tol)
+        if wres is not None:
+            chosen, weights, ref, inside = wres
+            if not inside.all():
+                miss = ~inside
+                mc, mw, mr, mi = _locate_in_simplices_host(src_pts, src_cells, qpts[miss], tol=tol, k=k)
+                chosen[miss], weights[miss], ref[miss], inside[miss] = mc, mw, mr, mi
+            return chosen, weights, ref, inside
+    return _locate_in_simplices_host(src_pts, src_cells, qpts, tol=tol, k=k)
+
+
+def _locate_in_simplices_host(src_pts: np.ndarray, src_cells: np.ndarray, qpts: np.ndarray, *, tol: float, k: int):
+    from scipy.spatial import cKDTree
+
+    dim = src_pts.shape[1]
     cell_verts = src_pts[src_cells]  # (C, D+1, D)
     kk = int(min(max(k, 1), len(src_cells)))
     _, cand = cKDTree(cell_verts.mean(axis=1)).query(qpts, k=kk)
