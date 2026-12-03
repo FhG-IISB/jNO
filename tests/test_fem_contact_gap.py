@@ -346,13 +346,16 @@ def test_the_traction_sign_is_the_stabilising_one():
 
     Since `dg/du_s = -n`, only one of the two adds a positive-definite `+c (n.du)(n.phi)` to the
     tangent; the other is anti-stabilising. At large `c` the penalty dominates and both enforce the
-    constraint, which is why this has to be measured where the penalty is a perturbation: at `c=1e2`
+    constraint, which is why this has to be measured where the penalty is a perturbation: at `c=30`
     the correct sign reduces the interface jump well below the unpenalised one, and the wrong sign
-    makes it *worse* than not penalising at all.
+    makes it *worse* than not penalising at all. Measured jump / unpenalised jump (good, bad):
+    c = 3: 0.78, 2.28; c = 10: 0.54, 1.94; c = 30: 0.29, 1.28; c = 100: 0.11, 0.16. Until the gap was
+    read at every quadrature point (it read each face's first one) the penalty was weaker and c = 100
+    still sat in this regime.
     """
     free, _ = _vector_poisson(None)
-    good, _ = _vector_poisson(1e2, traction_sign=+1)
-    bad, _ = _vector_poisson(1e2, traction_sign=-1)
+    good, _ = _vector_poisson(30.0, traction_sign=+1)
+    bad, _ = _vector_poisson(30.0, traction_sign=-1)
     assert good < 0.5 * free, f"the documented sign did not close the interface: {good:.3e} vs free {free:.3e}"
     assert bad > free, (
         f"the flipped sign was expected to be anti-stabilising but gave {bad:.3e} <= free {free:.3e} -- "
@@ -673,3 +676,48 @@ def test_augmented_lagrangian_beats_the_penalty_error_at_the_same_c():
     assert errs[0] > 2e-3, "step 0 is the pure-penalty answer and must carry the 1/c error"
     assert all(e2 <= e1 * 1.05 for e1, e2 in zip(errs, errs[1:])), f"AL error must fall monotonically: {errs}"
     assert errs[-1] < 1e-4, f"AL must beat the penalty error by orders of magnitude: final err {errs[-1]:.2e}"
+
+
+def test_the_gap_is_read_at_every_quadrature_point_of_a_face():
+    """The gap is a per-point SCALAR, `(n_q, 1)`. Packed as `(n_q,)` the evaluator's component slice
+    `[0:1]` took the first quadrature point, so every face read that point's gap at all of its points:
+    a face half in contact was all open or all closed, silently.
+
+    Oracle by partition of unity: with a LINEAR penalty `-c g (n . phi)` on a flat bottom (`n = -e_y`) and a
+    rigid displacement (no elastic force), the vertical residual summed over the body is
+    `c * sum_faces sum_q w_q g_q`, whatever order the points come in."""
+    import jax
+    import jax.numpy as jnp
+
+    jax.config.update("jax_enable_x64", True)
+    X0, YB, W, H, t = -0.6, 1.05, 0.3, 0.2, 0.4
+    blk = jno.shape.rect(X0 - W / 2, YB, X0 + W / 2, YB + H)
+    d = jno.shape.regions(disk=jno.shape.disk(0, 0, 1.0).sized(0.1), blk=blk.sized(0.05), conforming=False).domain()
+    _ = d.built_mesh
+    d.tag("s_blk", lambda x, y: y < YB + 1e-6, region="blk")
+    d.tag("s_disk", lambda x, y: y > 0.3, region="disk")
+    u, v = d.fem_symbols(value_shape=(2,))
+    x, y = d.variable("interior", split=True)[:2]
+    sb, nb = d.variable("s_blk", split=True), d.variable("s_blk", normals=True)
+    g = u.gap("s_blk", "s_disk", domain=d)
+    xd, yd = d.variable("disk", split=True)[:2]
+    c = 1.0e3
+    fem = jno.fem(
+        [
+            jno.np.inner(jno.np.symgrad(u, [x, y]), jno.np.symgrad(v, [x, y]), n_contract=2),
+            -c * g * jno.np.inner(nb, v.bind(x=sb[0], y=sb[1]), n_contract=1),
+            u(xd, yd) - 0.0,
+        ]
+    )
+    pts = np.asarray(fem.points)[:, :2]
+    on_blk = pts[:, 1] > YB - 1e-6
+    uu = np.zeros(2 * pts.shape[0])
+    uu[0::2][on_blk], uu[1::2][on_blk] = 0.6 * t, -0.2 * t  # the face straddles g = 0 here
+    tb = fem._op.repair_contact(uu)
+    (tab,) = tb.values()
+    faces = np.asarray(tab["faces"])
+    gq = np.asarray(tab["g0_full"])[faces] - 0.2 * t  # g = g0 - n.u_s, n = (0, -1), the disk fixed
+    assert (gq.max(1) > 0).any() and (gq.min(1) < 0).any(), "the case must have a face straddling g = 0"
+    w_q = 0.05 / 2  # 2-point Gauss on edges of length 0.05
+    r = np.asarray(fem._op.residual(jnp.asarray(uu), {"__gap_tables__": tb}))
+    np.testing.assert_allclose(r[1::2][on_blk].sum(), c * w_q * gq.sum(), rtol=1e-10)

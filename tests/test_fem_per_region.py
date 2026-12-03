@@ -15,7 +15,7 @@ These tests lock the headline behaviours:
     coefficient (centroid vs quad-point differ only on interface cells -> O(h));
   * it works in **nonlinear**, **multifield**, **transient**, and **3D** forms;
   * a **scalar parameter trained on a sub-region** is recovered through ``crux``;
-  * the one not-yet-wired path (second-order-in-time) **fails loud**, never silently whole-domain.
+  * it works **second order in time** (one inertia + stiffness term per material).
 """
 
 from __future__ import annotations
@@ -409,29 +409,82 @@ def test_scalar_parameter_trained_on_subregion_recovers():
 
 
 # ==========================================================================
-# the one not-yet-wired path fails loud (never silently whole-domain)
+# second order in time: one inertia + stiffness term per material
 # ==========================================================================
-def test_second_order_in_time_region_fails_loud():
-    d = jno.domain(box(0.0, 0.0, 1.0, 1.0), mesh_size=0.3, time=(0.0, 0.1, 5))
-    d.tag("disk", _DISK)
-    u, phi = d.fem_symbols()
-    xi, yi, ti = d.variable("interior", split=True)
-    xd, yd, td = d.variable("disk", split=True)
+def _two_material_wave():
+    """A unit square split at x = 1/2 into regions ``a`` and ``b`` along cell edges, so a cell's region (its
+    centroid) and a coordinate indicator at its quadrature points agree EXACTLY -- the oracle is then exact."""
+    d = (
+        jno.shape.regions(a=jno.shape.rect(0, 0, 0.5, 1), b=jno.shape.rect(0.5, 0, 1, 1))
+        .sized(0.125)
+        .domain(time=(0.0, 0.5, 11))
+    )
+    u, v = d.fem_symbols()
+
+    def bound(tag):
+        x, y, t = d.variable(tag, split=True)
+        return (x, y), u.bind(x=x, y=y, t=t), v.bind(x=x, y=y, t=t)
+
+    (xi, yi), Ui, Vi = bound("interior")
+    _, Ua, Va = bound("a")
+    _, Ub, Vb = bound("b")
     xb, yb, _ = d.variable("boundary", split=True)
-    xi0, yi0, ti0 = d.variable("initial", split=True)
-    ui, vi = u.bind(x=xi, y=yi, t=ti), phi.bind(x=xi, y=yi, t=ti)
-    ud, vd = u.bind(x=xd, y=yd, t=td), phi.bind(x=xd, y=yd, t=td)
-    ui0 = u.bind(x=xi0, y=yi0, t=ti0)
-    with pytest.raises(NotImplementedError, match="per-region|second-order"):
-        jno.fem(
-            [
-                ui.tt * vi + ui.x * vi.x + ui.y * vi.y,
-                2.0 * (ud.x * vd.x + ud.y * vd.y),
-                u(xb, yb) - 0.0,
-                u(xi0, yi0) - 1.0,
-                ui0.t - 0.0,
-            ]
-        )
+    x0, y0, t0 = d.variable("initial", split=True)
+    rest = [
+        u(xb, yb) - 0.0,
+        u(x0, y0) - jno.np.sin(np.pi * x0) * jno.np.sin(np.pi * y0),
+        u.bind(x=x0, y=y0, t=t0).t - 0.0,
+    ]
+    ind = jno.fn(lambda x, y: jnp.where(x > 0.5, 1.0, 0.0), [xi, yi])
+    return (Ui, Vi), (Ua, Va), (Ub, Vb), ind, rest
+
+
+def _march(fem):
+    # direct per-step solves: the default iterative one stops at its tolerance (~1e-9 here), and two forms
+    # with a different operator nnz layout stop at different iterates
+    if fem.is_linear:
+        traj = fem.solve(linear=jno.solve.lu())
+    else:
+        traj = fem.solve(nonlinear=jno.solve.newton(rtol=1e-13, atol=1e-13, direct=True))
+    return np.asarray(traj.eval() if hasattr(traj, "eval") else traj)
+
+
+def _k(U, V):
+    return U.x * V.x + U.y * V.y
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "inertia and stiffness per region",
+        "inertia per region, one stiffness",
+        "stiffness per region, one inertia",
+        "nonlinear stiffness on one region",
+    ],
+)
+def test_second_order_in_time_region_terms_match_the_indicator_form(case):
+    """Two materials in one elastodynamic-type form, one ``rho u.tt v + k grad u . grad v`` term per region,
+    against the same form with a coordinate-indicator coefficient. Exact (to round-off): the region mask
+    must reach the inertia (M2) and the stiffness (K) split of each term, not one of them for both."""
+    (Ui, Vi), (Ua, Va), (Ub, Vb), ind, rest = _two_material_wave()
+    ra, rb, ka, kb = 1.0, 3.0, 1.0, 5.0
+    rho, kk = ra + (rb - ra) * ind, ka + (kb - ka) * ind
+    if case == "inertia and stiffness per region":
+        reg = [ra * Ua.tt * Va + ka * _k(Ua, Va), rb * Ub.tt * Vb + kb * _k(Ub, Vb)]
+        ref = [rho * Ui.tt * Vi + kk * _k(Ui, Vi)]
+    elif case == "inertia per region, one stiffness":
+        reg = [ra * Ua.tt * Va, rb * Ub.tt * Vb, ka * _k(Ui, Vi)]
+        ref = [rho * Ui.tt * Vi + ka * _k(Ui, Vi)]
+    elif case == "stiffness per region, one inertia":
+        reg = [ra * Ui.tt * Vi + ka * _k(Ui, Vi), (kb - ka) * _k(Ub, Vb)]
+        ref = [ra * Ui.tt * Vi + kk * _k(Ui, Vi)]
+    else:
+        reg = [ra * Ui.tt * Vi + ka * _k(Ui, Vi), 4.0 * Ub**3 * Vb]
+        ref = [ra * Ui.tt * Vi + ka * _k(Ui, Vi) + 4.0 * ind * Ui**3 * Vi]
+    a, r = _march(jno.fem(reg + rest)), _march(jno.fem(ref + rest))
+    uniform = _march(jno.fem([ra * Ui.tt * Vi + ka * _k(Ui, Vi)] + rest))
+    assert np.abs(r - uniform).max() > 1e-2  # the second material is felt: a vacuous match would also pass
+    np.testing.assert_allclose(a, r, rtol=0, atol=1e-10 * np.abs(r).max())
 
 
 # ==========================================================================

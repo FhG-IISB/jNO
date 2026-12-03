@@ -287,6 +287,11 @@ def _looks_like_weak_expression(node) -> bool:
     )
 
 
+def _mass_redistribution(x, *, tag):
+    """The identity: marks an inertia term whose mass ``inertia.redistribute(tag)`` modifies (see there)."""
+    return x
+
+
 class Placeholder:
     """Base node for the traced DSL graph.
 
@@ -1559,6 +1564,30 @@ class Placeholder:
         passed to ``.bind()``.
         """
         return HistoryRef(self, offset)
+
+    def redistribute(self, tag: str) -> "FunctionCall":
+        """Remove the inertia of the contact surface ``tag`` from this inertia term, ``rho * inner(u.tt, v)``.
+
+        With mass on the contact nodes the semi-discrete impact problem is ill-posed, and the trapezoidal
+        march of a ``u.tt`` form oscillates in the contact stress and gains energy at each impact, with any
+        contact law (Khenous, Laborde & Renard, *Eur. J. Mech. A/Solids* 27, 2008; Chouly, Hild & Renard,
+        *ESAIM M2AN* 49, 2015, part 2, §4.1.2). This term's mass ``M`` is replaced, in the equation of
+        motion, by ``M_r = T^T M T``: ``T`` extrapolates each contact node's NORMAL velocity from nearby
+        non-contact nodes, exactly for affine fields. So the contact-normal DOFs carry no inertia, ``M_r`` is
+        positive semidefinite, and total mass, centre of gravity and inertia tensor are kept exactly; the
+        change is local and vanishes with h. The tangential direction keeps its mass::
+
+            inertia = rho * inner(u.bind(x=x, y=y, t=t).tt, v)
+            fem = jno.fem([inertia.redistribute("ball"), stiffness, contact, ...])
+
+        Only on a term carrying ``u.tt``; ``tag`` names the boundary that can touch (a ``domain.tag``).
+        ``T`` is built once on the host from the reference mesh, so the mass is not differentiable in the
+        coordinates; a runtime or trainable density is redistributed again every step and differentiates, and
+        on a coupled form only the marked field's block changes. Details: ``jno/utils/solver/mass_redistribution.py``.
+        """
+        if not isinstance(tag, str) or not tag:
+            raise TypeError(f".redistribute(tag): tag must name a boundary tag, got {tag!r}.")
+        return FunctionCall(_mass_redistribution, [self], name="redistribute", kwargs={"tag": tag})
 
     def bounds(self, lo=None, hi=None) -> "BoundConstraint":
         """Declare a **box constraint** ``lo <= self <= hi`` on this unknown.

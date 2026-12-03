@@ -75,6 +75,16 @@ CASES = {
         lambda u, ub, pb, p, F, X: inner(dot(F, pb), ub),
         lambda u, ub, pb, p, F, X: inner(pb, einsum("...ji,...j->...i", F, ub)),
     ),
+    # symgrad of a vector field over three coordinates is a matrix: (eps u) . phi, the n.sigma.n shape
+    "symgrad-vector": (
+        lambda u, ub, pb, p, F, X: inner(dot(jno.np.symgrad(u, X), ub), pb),
+        lambda u, ub, pb, p, F, X: inner(einsum("...ij,...j->...i", 0.5 * (grad(u, X) + T(grad(u, X))), ub), pb),
+    ),
+    # matrix functions keep the rank of their argument
+    "expm-vector": (
+        lambda u, ub, pb, p, F, X: inner(dot(jno.np.expm(0.1 * F), ub), pb),
+        lambda u, ub, pb, p, F, X: inner(einsum("...ij,...j->...i", jno.np.expm(0.1 * F), ub), pb),
+    ),
     # scalar . vector is a scaling, as in numpy
     "scalar-vector": (
         lambda u, ub, pb, p, F, X: inner(dot(2.0, ub), pb),

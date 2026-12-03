@@ -1592,7 +1592,7 @@ _small_matmul.__name__ = "matmul"
 _small_matmul.__doc__ = jnp.matmul.__doc__
 
 #: FunctionCall names whose result has the rank of their first operand.
-_RANK_PRESERVING = {"transpose", "sym", "antisym", "inv", "matmul", "dot"}
+_RANK_PRESERVING = {"transpose", "sym", "antisym", "symgrad", "inv", "expm", "logm", "sqrtm", "matmul", "dot"}
 
 
 def _value_rank(x):
@@ -1602,7 +1602,8 @@ def _value_rank(x):
     one 4x3 matrix. Known: a field's ``value_shape``, a ``grad`` over several coordinates (one more than its
     target), a typed view, a constant (its ``ndim``; ``identity`` is a matrix), elementwise arithmetic (the
     larger rank), ``transpose``/``sym``/``inv`` (unchanged), ``trace``/``det`` (two fewer) and ``dot``/``matmul``
-    of known ranks. Anything else -- an opaque ``function``, a single-coordinate derivative -- is ``None``."""
+    of known ranks, ``symgrad`` (the rank of its ``grad``), the matrix functions ``expm``/``logm``/``sqrtm``
+    (unchanged). Anything else -- an opaque ``function``, a single-coordinate derivative -- is ``None``."""
     from .trace import BinaryOp, Literal
     from .trace.views import MatrixView, ScalarView, VectorView
 
