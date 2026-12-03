@@ -213,3 +213,24 @@ def test_the_plans_go_with_their_form():
     del fem
     gc.collect()
     assert not any(k[0] == key for k in L._LDL_PLANS)
+
+
+@pytest.mark.parametrize("nonlinear", [False, True])
+def test_the_log_names_the_trapezoidal_rule_for_a_second_order_form(nonlinear):
+    """it said "theta(1) backward-Euler" for a `u.tt` block, which is assembled and marched at theta = 1/2"""
+    d = jno.shape.rect(0.0, 0.0, 1.0, 1.0, size=0.5).domain(time=(0.0, 1.0, 3))
+    x, y, t = d.variable("interior", split=True)
+    xb, yb, _ = d.variable("boundary", split=True)
+    x0, y0, t0 = d.variable("initial", split=True)
+    u, v = d.fem_symbols()
+    U, V = u.bind(x=x, y=y, t=t), v.bind(x=x, y=y, t=t)
+    g = lambda f: jno.np.grad(f, [x, y])  # noqa: E731
+    react = U**3 * V if nonlinear else 0.0
+    fem = jno.fem(
+        [U.tt * V + inner(g(U), g(V)) + react, u(xb, yb) - 0.0, u(x0, y0) - 0.0, u.bind(x=x0, y=y0, t=t0).t - 0.0]
+    )
+    assert fem.is_linear is not nonlinear
+    assert fem._op.metadata["theta"] == 0.5
+    line = _route_line(fem)
+    assert "backward-Euler" not in line and "theta(1)" not in line, line
+    assert "trapezoidal" in line, line
