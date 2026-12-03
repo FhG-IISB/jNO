@@ -1158,6 +1158,12 @@ class MeshUtils:
 
         P = np.asarray(boundary_points, dtype=np.float64)
         edges = np.asarray(boundary_edges, dtype=np.int32)
+
+        from jno.utils.solver._warp_geom import visibility_raytrace_2d_warp, warp_available
+
+        if warp_available():
+            return jnp.array(visibility_raytrace_2d_warp(P, edges))
+
         n_bnd = P.shape[0]
         n_edges = edges.shape[0]
 

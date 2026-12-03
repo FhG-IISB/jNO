@@ -3310,10 +3310,15 @@ def _counted_knear(pos, grp, ri, rj, reach, margin=_CROSS_KNEAR_MARGIN, cap=None
     cb, rb = cen_rad(np.asarray(rj))
     if len(ra) > len(rb):  # count from the THIN side, as the block chunks over it
         ca, ra, cb, rb = cb, rb, ca, ra
-    most = 0
-    for lo in range(0, len(ra), 256):
-        d = np.linalg.norm(ca[lo : lo + 256, None, :] - cb[None, :, :], axis=-1)
-        most = max(most, int((d < reach * (ra[lo : lo + 256, None] + rb[None, :])).sum(1).max()))
+    from ._warp_geom import count_cross_near_3d_warp, warp_available
+
+    if warp_available():
+        most = count_cross_near_3d_warp(ca, ra, cb, rb, float(reach))
+    else:
+        most = 0
+        for lo in range(0, len(ra), 256):
+            d = np.linalg.norm(ca[lo : lo + 256, None, :] - cb[None, :, :], axis=-1)
+            most = max(most, int((d < reach * (ra[lo : lo + 256, None] + rb[None, :])).sum(1).max()))
     # at least one candidate beyond the largest near set: the truncation guard cannot tell "exactly k
     # near" from "more than k" (the k-th candidate is near either way), so k = most would read as cut short
     k = max(int(np.ceil(margin * max(most, 1))), most + 1)
@@ -3898,22 +3903,45 @@ def near_block(fil: Filaments, g, mu_scale=1.0, reach=2.0):
     size = float(np.mean(cut(fil.length)))
     rad = reach * size
 
-    from scipy.spatial import cKDTree
+    from ._warp_geom import peec_near_block_warp, variable_radius_pairs_3d_warp, warp_available
 
-    pairs = np.asarray(list(cKDTree(cen).query_pairs(rad)), dtype=int).reshape(-1, 2)
-    if pairs.size == 0:
-        return np.zeros(0, int), np.zeros(0, int), np.zeros(0)
+    order = np.argsort(grp, kind="stable")
+    counts = np.bincount(grp, minlength=ne)
+
+    if warp_available():
+        if counts.min() == counts.max():
+            q = int(counts[0])
+            P3 = pos[order].reshape(ne, q, 3)
+            M3 = mom[order].reshape(ne, q, 3)
+            nr_w, nc_w, out_w = peec_near_block_warp(cen, rad, P3, M3, g, mu_scale)
+            if nr_w.size == 0:
+                return np.zeros(0, int), np.zeros(0, int), np.zeros(0)
+            if out_w is not None:
+                return nr_w, nc_w, out_w
+            pairs = np.column_stack([nr_w, nc_w])
+        else:
+            pairs = variable_radius_pairs_3d_warp(cen, np.full(ne, 0.5 * rad))
+            if pairs.size == 0:
+                return np.zeros(0, int), np.zeros(0, int), np.zeros(0)
+            raise ValueError(
+                "peec.near_block: elements carry different numbers of sub-points, which the vectorised "
+                "quadrature assumes. Discretise the whole network at one `quad`."
+            )
+    else:
+        from scipy.spatial import cKDTree
+
+        pairs = np.asarray(list(cKDTree(cen).query_pairs(rad)), dtype=int).reshape(-1, 2)
+        if pairs.size == 0:
+            return np.zeros(0, int), np.zeros(0, int), np.zeros(0)
+        if counts.min() != counts.max():
+            raise ValueError(
+                "peec.near_block: elements carry different numbers of sub-points, which the vectorised "
+                "quadrature assumes. Discretise the whole network at one `quad`."
+            )
     # The element-to-element term, summed over each pair's sub-points — vectorised over pairs, not
     # looped. Every element carries the same number of sub-points, so the whole thing is one einsum;
     # as a python loop over 154,000 pairs it cost 1.1 s at 6,800 elements and 2.1 s at 12,300, paid
     # again at every frequency of a sweep.
-    order = np.argsort(grp, kind="stable")
-    counts = np.bincount(grp, minlength=ne)
-    if counts.min() != counts.max():
-        raise ValueError(
-            "peec.near_block: elements carry different numbers of sub-points, which the vectorised "
-            "quadrature assumes. Discretise the whole network at one `quad`."
-        )
     q = int(counts[0])
     P3 = pos[order].reshape(ne, q, 3)
     M3 = mom[order].reshape(ne, q, 3)

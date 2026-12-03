@@ -109,10 +109,18 @@ def _solid_polygon_visibility(domain, elem_tag, mids, normals, length):
     if not geoms:
         return 1.0 - np.eye(m)
     union = unary_union(geoms)
-    prepared = prep(union)
     eps = 0.5 * float(np.median(length))  # nudge endpoints off the solid boundary into the medium
     tol = 0.25 * eps
     P = mids + eps * np.asarray(normals)
+
+    from ..utils.solver._warp_geom import solid_polygon_visibility_2d_warp, warp_available
+
+    if warp_available():
+        vm_w = solid_polygon_visibility_2d_warp(union, P, tol)
+        if vm_w is not None:
+            return vm_w
+
+    prepared = prep(union)
     vm = np.eye(m) * 0.0
     for i in range(m):
         for j in range(i + 1, m):
@@ -287,6 +295,11 @@ def _chord_blocked(sdf, ri, zi, rj, zj, cphi, sphi, depth, max_iter=160):
 
     Arrays broadcast over any leading shape; the endpoints may differ per element pair and per azimuth.
     """
+    from ..utils.solver._warp_geom import chord_blocked_warp, warp_available
+
+    if warp_available():
+        return chord_blocked_warp(sdf, ri, zi, rj, zj, cphi, sphi, float(depth), int(max_iter))
+
     # broadcast endpoints AND azimuths together: the caller may vary phi per pair (graded rule) or hold
     # it fixed across a whole (i, j) block (uniform rule), so neither shape may be resolved on its own.
     ri, zi, rj, zj, cphi, sphi = np.broadcast_arrays(ri, zi, rj, zj, cphi, sphi)
@@ -445,6 +458,10 @@ def _solid_polygon_visibility_3d(domain, elem_tag, P, length, phi, occluders=Non
         union = unary_union(geoms)
         r, z = P[:, 0], P[:, 1]
         sdf, depth = _chord_test_setup(geoms, union, r, z)
+        from ..utils.solver._warp_geom import solid_polygon_visibility_3d_warp, warp_available
+
+        if warp_available():
+            return solid_polygon_visibility_3d_warp(sdf, r, z, phi, float(depth))
         # phi and 2*pi - phi give the same chord -> compute the half-grid, mirror the rest.
         half = [k for k in range(n_phi) if phi[k] <= np.pi + 1e-12]
         for k in half:

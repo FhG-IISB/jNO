@@ -2751,6 +2751,134 @@ def assemble_fem_native(
         V = np.asarray(pts_f_all[g["fidx"]], dtype=float)[np.asarray(conn.face_nodes)[g["sf"]]]
         return 3.0 * float(np.mean(np.linalg.norm(V.max(axis=1) - V.min(axis=1), axis=-1)))
 
+    def _build_jit_repair(_key):
+        from ._warp_geom import _pack_exclude
+        from ._warp_geom import project_points_jax as _proj_jax
+
+        g = _gap_geom[_key]
+        fidx = g["fidx"]
+        vt = int(vecs[fidx])
+        ref_np = np.asarray(pts_f_all[fidx], dtype=np.float64)
+        n_nodes = int(ref_np.shape[0])
+        d_cols = min(vt, dim)
+
+        ref_j = jnp.asarray(ref_np, dtype=jnp.float64)
+        cells_pc_j = jnp.asarray(np.asarray(cells_f_all[fidx])[g["pc"]][:, : dim + 1], dtype=jnp.int32)
+        fp_qp_lk_j = jnp.asarray(g["fp_qp"][g["lk"]], dtype=jnp.float64)
+        n_s, n_qp = int(fp_qp_lk_j.shape[0]), int(fp_qp_lk_j.shape[1])
+
+        fn_sf_j = jnp.asarray(np.asarray(conn.face_nodes)[g["sf"]], dtype=jnp.int32)
+        ref_nrm_sf_j = jnp.asarray(np.asarray(normals_np)[g["sf"]][:, :dim], dtype=jnp.float64)
+        mf_j = jnp.asarray(g["mf"], dtype=jnp.int32)
+        sf_j = jnp.asarray(g["sf"], dtype=jnp.int32)
+
+        verts_ref = ref_j[cells_pc_j]
+        J_ref = jnp.stack([verts_ref[:, i + 1] - verts_ref[:, 0] for i in range(dim)], axis=-1)
+        xq_ref_j = (verts_ref[:, 0][:, None, :] + jnp.einsum("fqd,fDd->fqD", fp_qp_lk_j, J_ref))[..., :dim]
+
+        is_self = g["exclude"] is not None
+        if is_self:
+            exc_flat = [g["exclude"][i] for i in range(n_s) for _ in range(n_qp)]
+            off_np, ids_np = _pack_exclude(exc_flat, n_s * n_qp)
+            excl_packed = (
+                1,
+                jnp.asarray(off_np, dtype=jnp.int32),
+                jnp.asarray(ids_np if ids_np.size else np.zeros(1, dtype=np.int32), dtype=jnp.int32),
+            )
+            fn_mf_j = jnp.asarray(np.asarray(conn.face_nodes)[g["mfaces"]], dtype=jnp.int32)
+            ref_nrm_mf_j = jnp.asarray(np.asarray(normals_np)[g["mfaces"]][:, :dim], dtype=jnp.float64)
+        else:
+            excl_packed = None
+            fn_mf_j = ref_nrm_mf_j = None
+
+        def _normals_jax(pts_d, fn_j, ref_n_j):
+            if dim == 2:
+                e = pts_d[fn_j[:, 1]] - pts_d[fn_j[:, 0]]
+                n = jnp.stack([e[:, 1], -e[:, 0]], axis=-1)
+            else:
+                n = jnp.cross(pts_d[fn_j[:, 1]] - pts_d[fn_j[:, 0]], pts_d[fn_j[:, 2]] - pts_d[fn_j[:, 0]])
+            n = n / jnp.maximum(jnp.linalg.norm(n, axis=1, keepdims=True), 1e-300)
+            return n * jnp.sign(jnp.sum(n * ref_n_j, axis=1, keepdims=True) + 1e-300)
+
+        off_start = int(offs[fidx])
+        slice_len = n_nodes * vt
+        n_bf = int(conn.n_bfaces)
+
+        def _trace_fn(u_vec, cap_val):
+            u1d = jnp.asarray(u_vec, dtype=jnp.float64).reshape(-1)
+            un = jax.lax.dynamic_slice_in_dim(u1d, off_start, slice_len).reshape(n_nodes, vt)
+            is_zero = jnp.all(un[:, :d_cols] == 0.0)
+            pts = ref_j.at[:, :d_cols].add(un[:, :d_cols])
+            pts_d = pts[:, :dim]
+
+            verts = pts[cells_pc_j]
+            J = jnp.stack([verts[:, i + 1] - verts[:, 0] for i in range(dim)], axis=-1)
+            xq = (verts[:, 0][:, None, :] + jnp.einsum("fqd,fDd->fqD", fp_qp_lk_j, J))[..., :dim]
+
+            nrm_face = jnp.where(is_zero, ref_nrm_sf_j, _normals_jax(pts_d, fn_sf_j, ref_nrm_sf_j))
+            nrm = jnp.broadcast_to(nrm_face[:, None, :], xq.shape)
+            mnrm = _normals_jax(pts_d, fn_mf_j, ref_nrm_mf_j) if is_self else None
+
+            ids_f, w_f, _g0_def, _act = _proj_jax(
+                xq.reshape(-1, dim),
+                mf_j,
+                pts_d,
+                nrm.reshape(-1, dim),
+                capture=cap_val,
+                main_normals=mnrm,
+                excl_packed=excl_packed,
+            )
+            ids = ids_f.reshape(n_s, n_qp, -1)
+            w = w_f.reshape(n_s, n_qp, -1)
+
+            phi_ref = jnp.einsum("sqk,sqkd->sqd", w, ref_j[ids][..., :dim])
+            g0_ref = jnp.einsum("sqd,sqd->sq", nrm, phi_ref - xq_ref_j)
+            g0 = jnp.where(w.sum(axis=-1) > 0.0, g0_ref, OPEN_GAP)
+
+            ids_full = jnp.zeros((n_bf,) + ids.shape[1:], dtype=jnp.int32).at[sf_j].set(ids)
+            w_full = jnp.zeros((n_bf,) + w.shape[1:], dtype=jnp.float64).at[sf_j].set(w)
+            g0_full = jnp.zeros((n_bf, g0.shape[1]), dtype=jnp.float64).at[sf_j].set(g0)
+            n_closed = jnp.sum(g0 < 0.5 * OPEN_GAP)
+            return ids, w, ids_full, w_full, g0_full, g0, sf_j, n_closed
+
+        return _trace_fn, jax.jit(_trace_fn)
+
+    def _use_gpu_ffi_repair() -> bool:
+        from ._warp_geom import _resolve_device, warp_available
+
+        return (
+            warp_available()
+            and bool(jax.config.jax_enable_x64)
+            and jax.default_backend() == "gpu"
+            and _resolve_device().startswith("cuda")
+        )
+
+    def _get_repair_fns(_key):
+        g = _gap_geom[_key]
+        pair = g.get("_warp_repair_fns")
+        if pair is None:
+            pair = _build_jit_repair(_key)
+            g["_warp_repair_fns"] = pair
+        return pair
+
+    def _repair_contact_jax(u_flat, capture=None):
+        """Device-resident traceable re-pairing (callable inside ``@jax.jit`` / ``lax.while_loop``)."""
+        out = {}
+        for _key in _gap_geom:
+            cap = float(capture) if capture is not None else _capture_default(_key)
+            trace_fn, _jit_fn = _get_repair_fns(_key)
+            ids, w, ids_full, w_full, g0_full, g0, sf_j, _nc = trace_fn(u_flat, cap)
+            out[_key] = {
+                "ids": ids,
+                "w": w,
+                "ids_full": ids_full,
+                "w_full": w_full,
+                "g0_full": g0_full,
+                "g0": g0,
+                "faces": sf_j,
+            }
+        return out
+
     def _repair_contact(u_flat, capture=None):
         """Re-pair every declared gap from the deformed configuration ``x + u``.
 
@@ -2758,8 +2886,32 @@ def assemble_fem_native(
         never move. This is the host-side search that ``fem.solve(contact=...)`` runs between rounds.
         ``capture=None`` derives the search radius per pair from the local facet size.
         """
+        use_gpu_ffi = _use_gpu_ffi_repair()
         out = {}
         for _key, g in _gap_geom.items():
+            cap = float(capture) if capture is not None else _capture_default(_key)
+            if use_gpu_ffi:
+                _trace_fn, jit_fn = _get_repair_fns(_key)
+                ids, w, ids_full, w_full, g0_full, g0, sf_j, n_closed = jit_fn(u_flat, cap)
+                if not int(n_closed):
+                    raise ValueError(
+                        "fem.solve(contact=...): re-pairing u.gap({!r}, {!r}) left every one of {} secondary "
+                        "quadrature points outside the search radius {:.4g}, so the surfaces would read as "
+                        "open everywhere and the contact term would contribute nothing. The bodies are "
+                        "further apart than the search looks -- pass an explicit `capture=` covering the "
+                        "closing distance.".format(g["secondary"], g["main"], int(g0.size), cap)
+                    )
+                out[_key] = {
+                    "ids": ids,
+                    "w": w,
+                    "ids_full": ids_full,
+                    "w_full": w_full,
+                    "g0_full": g0_full,
+                    "g0": g0,
+                    "faces": sf_j,
+                }
+                continue
+
             fidx = g["fidx"]
             vt, n_nodes = vecs[fidx], int(np.asarray(pts_f_all[fidx]).shape[0])
             un = np.asarray(u_flat).reshape(-1)[offs[fidx] : offs[fidx] + n_nodes * vt].reshape(n_nodes, vt)
@@ -2857,25 +3009,41 @@ def assemble_fem_native(
                 "mains": _mains,
                 "exclude": _adjacency_ring(_sf, _mfaces) if _selfc else None,
             }
-            _ids, _w, _g0 = _pair_at(_key, None)
-            _g0_full = np.zeros((conn.n_bfaces, np.asarray(_g0).shape[1]))
-            _g0_full[_sf] = np.asarray(_g0)
-            # Scattered up to ALL boundary faces for the same reason ``_gap_gather`` does it: a term's
-            # face list is built separately from the gap's, so the reaction indexes by global face id
-            # rather than assuming the two orders agree.
-            _ids_full = np.zeros((conn.n_bfaces,) + np.asarray(_ids).shape[1:], dtype=np.int64)
-            _w_full = np.zeros((conn.n_bfaces,) + np.asarray(_w).shape[1:])
-            _ids_full[_sf], _w_full[_sf] = np.asarray(_ids), np.asarray(_w)
-            _gap_tables[_key] = {
-                "faces": jnp.asarray(_sf, dtype=jnp.int32),
-                "ids": jnp.asarray(np.asarray(_ids), dtype=jnp.int32),  # (n_s, n_q, k) main node ids
-                "w": jnp.asarray(np.asarray(_w)),  # (n_s, n_q, k)
-                "ids_full": jnp.asarray(_ids_full, dtype=jnp.int32),  # (n_bfaces, n_q, k)
-                "w_full": jnp.asarray(_w_full),  # (n_bfaces, n_q, k), zero off the secondary face
-                "g0_full": jnp.asarray(_g0_full),  # (n_bfaces, n_q), zero off the secondary face
-                "field": int(_fidx),
-                "secondary": _secondary,
-            }
+            if _use_gpu_ffi_repair():
+                _tfn, _jfn = _get_repair_fns(_key)
+                _ids_j, _w_j, _ids_f_j, _w_f_j, _g0_f_j, _g0_j, _sf_j, _nc = _jfn(
+                    jnp.zeros((total,), dtype=jnp.float64), -1.0
+                )
+                _gap_tables[_key] = {
+                    "faces": _sf_j,
+                    "ids": _ids_j,
+                    "w": _w_j,
+                    "ids_full": _ids_f_j,
+                    "w_full": _w_f_j,
+                    "g0_full": _g0_f_j,
+                    "field": int(_fidx),
+                    "secondary": _secondary,
+                }
+            else:
+                _ids, _w, _g0 = _pair_at(_key, None)
+                _g0_full = np.zeros((conn.n_bfaces, np.asarray(_g0).shape[1]))
+                _g0_full[_sf] = np.asarray(_g0)
+                # Scattered up to ALL boundary faces for the same reason ``_gap_gather`` does it: a term's
+                # face list is built separately from the gap's, so the reaction indexes by global face id
+                # rather than assuming the two orders agree.
+                _ids_full = np.zeros((conn.n_bfaces,) + np.asarray(_ids).shape[1:], dtype=np.int64)
+                _w_full = np.zeros((conn.n_bfaces,) + np.asarray(_w).shape[1:])
+                _ids_full[_sf], _w_full[_sf] = np.asarray(_ids), np.asarray(_w)
+                _gap_tables[_key] = {
+                    "faces": jnp.asarray(_sf, dtype=jnp.int32),
+                    "ids": jnp.asarray(np.asarray(_ids), dtype=jnp.int32),  # (n_s, n_q, k) main node ids
+                    "w": jnp.asarray(np.asarray(_w)),  # (n_s, n_q, k)
+                    "ids_full": jnp.asarray(_ids_full, dtype=jnp.int32),  # (n_bfaces, n_q, k)
+                    "w_full": jnp.asarray(_w_full),  # (n_bfaces, n_q, k), zero off the secondary face
+                    "g0_full": jnp.asarray(_g0_full),  # (n_bfaces, n_q), zero off the secondary face
+                    "field": int(_fidx),
+                    "secondary": _secondary,
+                }
 
     # -------------------------------------------------------------------------
     # Cell-level field data builder (called inside vmap'd kernels)
@@ -6901,6 +7069,7 @@ def assemble_fem_native(
             _op.path_specs = path_specs  # {fid: {frames (n_steps, n_nodes), ...}} — per-step load-path fields
             _op.derived_specs = derived_specs  # {fid: {fn, in_slices, every, ...}} — jno.derived rules
             _op.repair_contact = _repair_contact  # host-side contact search; see `fem.solve(contact=...)`
+            _op.repair_contact_jax = _repair_contact_jax
             _op.contact_pairs = dict(_contact_pairs)
             return (_op, "nonlinear", offs)
 
@@ -7011,6 +7180,7 @@ def assemble_fem_native(
         _op_np.dirichlet_dofs = s_d_dofs
         _op_np.derived_specs = derived_specs  # {fid: {fn, in_slices, every, ...}} — jno.derived rules
         _op_np.repair_contact = _repair_contact  # host-side contact search; see `fem.solve(contact=...)`
+        _op_np.repair_contact_jax = _repair_contact_jax
         _op_np.contact_pairs = dict(_contact_pairs)
         return (_op_np, "nonlinear", offs)
 

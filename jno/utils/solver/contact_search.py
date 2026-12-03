@@ -171,6 +171,21 @@ def project_points(
     if q.shape[0] == 0 or facets.shape[0] == 0:
         return (np.zeros((0, k), int), np.zeros((0, k)), np.zeros(0), np.zeros(0, bool))
 
+    from ._warp_geom import project_points_warp, warp_available
+
+    if dim in (2, 3) and warp_available():
+        res = project_points_warp(
+            q,
+            facets,
+            pts,
+            secondary_normals,
+            capture=capture,
+            exclude_nodes=exclude_nodes,
+            main_normals=main_normals,
+        )
+        if res is not None:
+            return res
+
     V, cent, rad = facet_geometry(facets, pts)
     nrm_q = np.asarray(secondary_normals, dtype=float).reshape(-1, dim)
     best_i = np.zeros(len(q), dtype=int)
@@ -234,6 +249,77 @@ def project_points(
     w = np.where(active[:, None], w, 0.0)
     g0 = np.where(active, g0, OPEN_GAP)
     return ids, w, g0, active
+
+
+def project_points_jax(
+    query,
+    m_facets,
+    points,
+    secondary_normals,
+    *,
+    capture=None,
+    exclude_nodes: Optional[Sequence] = None,
+    main_normals=None,
+    excl_packed: Optional[Tuple] = None,
+):
+    """Device-resident JAX contact projection (via ``warp.jax_callable`` when Warp + x64 are active,
+    falling back to ``jax.pure_callback`` over :func:`project_points` otherwise)."""
+    import jax
+    import jax.numpy as jnp
+
+    from ._warp_geom import project_points_jax as _project_points_jax_warp
+    from ._warp_geom import warp_available
+
+    if warp_available() and jax.config.jax_enable_x64:
+        return _project_points_jax_warp(
+            query,
+            m_facets,
+            points,
+            secondary_normals,
+            capture=capture,
+            exclude_nodes=exclude_nodes,
+            main_normals=main_normals,
+            excl_packed=excl_packed,
+        )
+
+    pts = jnp.asarray(points)
+    facets_np = np.asarray(m_facets, dtype=np.int32)
+    dim = int(pts.shape[1])
+    q = jnp.asarray(query).reshape(-1, dim)
+    n_q = int(q.shape[0])
+    k = int(facets_np.shape[1])
+    nrm_q = jnp.asarray(secondary_normals).reshape(n_q, dim)
+    fdtype = pts.dtype
+
+    out_specs = (
+        jax.ShapeDtypeStruct((n_q, k), jnp.int32),
+        jax.ShapeDtypeStruct((n_q, k), fdtype),
+        jax.ShapeDtypeStruct((n_q,), fdtype),
+        jax.ShapeDtypeStruct((n_q,), jnp.bool_),
+    )
+
+    def _host_cb(q_h, pts_h, nrm_h, mn_h, cap_h):
+        cap_v = None if float(cap_h) < 0.0 else float(cap_h)
+        mn_v = None if main_normals is None else np.asarray(mn_h)
+        ids_np, w_np, g0_np, act_np = project_points(
+            np.asarray(q_h),
+            facets_np,
+            np.asarray(pts_h),
+            np.asarray(nrm_h),
+            capture=cap_v,
+            exclude_nodes=exclude_nodes,
+            main_normals=mn_v,
+        )
+        return (
+            ids_np.astype(np.int32),
+            w_np.astype(fdtype),
+            g0_np.astype(fdtype),
+            act_np.astype(bool),
+        )
+
+    mn_arg = jnp.zeros((1, dim), dtype=fdtype) if main_normals is None else jnp.asarray(main_normals, dtype=fdtype)
+    cap_arg = jnp.asarray(-1.0, dtype=fdtype) if capture is None else jnp.asarray(capture, dtype=fdtype)
+    return jax.pure_callback(_host_cb, out_specs, q, pts, nrm_q, mn_arg, cap_arg)
 
 
 # ----------------------------------------------------------------------------------------------

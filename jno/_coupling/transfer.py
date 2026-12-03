@@ -349,10 +349,19 @@ def _closest_on_triangles(p, v0, v1, v2):
 def _stencil(iface: Interface, qpts, k: int = 8):
     """Each query point at the closest point of ``iface``'s facets: ``(nodes (q, k_f), shape values (q, k_f),
     facet (q,), parameter)`` -- ``parameter`` the position along the segment in 2-D (``None`` in 3-D)."""
-    from scipy.spatial import cKDTree
-
     qpts = np.asarray(qpts, dtype=float)
     simp = _simplices(iface.facets)
+
+    from ..utils.solver._warp_geom import closest_facets_warp, warp_available
+
+    if warp_available() and len(qpts) > 0 and len(simp) > 0:
+        wres = closest_facets_warp(qpts, simp, iface.points)
+        if wres is not None:
+            facet, lam, t = wres
+            return simp[facet], lam, facet, t
+
+    from scipy.spatial import cKDTree
+
     v = iface.points[simp]  # (f, k_f, d)
     kk = int(min(k, simp.shape[0]))
     _, cand = cKDTree(v.mean(axis=1)).query(qpts, k=kk)

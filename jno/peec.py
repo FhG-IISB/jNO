@@ -2049,12 +2049,26 @@ def _join_contacts(inc, nodes, bounds, owners):
             inside = np.zeros(len(mine), dtype=bool)
             for sh in owners[j]:
                 inside |= np.asarray(sh.contains(nodes[mine])).reshape(-1)
-            for k in np.flatnonzero(inside):
-                a = mine[k]
-                near = theirs[int(np.argmin(((nodes[theirs] - nodes[a]) ** 2).sum(1)))]
-                ra, rb = find(a), find(near)
-                if ra != rb:
-                    root[ra] = rb
+            hit_k = np.flatnonzero(inside)
+            if hit_k.size == 0:
+                continue
+            from .utils.solver._warp_geom import nearest_node_nd_warp, warp_available
+
+            if warp_available():
+                nn_idx, _ = nearest_node_nd_warp(nodes[mine[hit_k]], nodes[theirs])
+                for k_pos, near_local in zip(hit_k, nn_idx):
+                    a = mine[k_pos]
+                    near = theirs[int(near_local)]
+                    ra, rb = find(a), find(near)
+                    if ra != rb:
+                        root[ra] = rb
+            else:
+                for k in hit_k:
+                    a = mine[k]
+                    near = theirs[int(np.argmin(((nodes[theirs] - nodes[a]) ** 2).sum(1)))]
+                    ra, rb = find(a), find(near)
+                    if ra != rb:
+                        root[ra] = rb
     lab = np.array([find(a) for a in range(len(nodes))])
     keep, inverse = np.unique(lab, return_inverse=True)
     # merging rows is a left-multiply by the (kept x all) membership matrix, which keeps it sparse
