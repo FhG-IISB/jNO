@@ -37,6 +37,7 @@ References:
 
 from __future__ import annotations
 
+import itertools
 import warnings
 import weakref
 from typing import Any, Dict, List, Optional, Tuple
@@ -720,7 +721,7 @@ def build_native_fem_context(domain, *, element_type, quad_degree, vec=1, neuman
         raise NotImplementedError(
             "jno.fem: the VPINN / grouped weak-form context is built once from the reference mesh, so "
             "coordinate parameters (`x.trainable()`, a parametric shape) would not move it. Not supported "
-            "yet; use an FE trial field (`d.fem_symbols()`), whose assembly follows the moving mesh."
+            "yet; use an FE field (`d.unknown()`), whose assembly follows the moving mesh."
         )
     dim = int(domain.dimension)
     # element-type label -> polynomial order: TRI6/TET10 == P2; generic "TRI-P{k}"/"TET-P{k}" carries k.
@@ -2075,7 +2076,7 @@ def assemble_fem_native(
                 "used whole in a scalar form. Index it, k[i] for component i (e.g. "
                 "`k[0] * ui.x * vi.x + k[1] * ui.y * vi.y`), or declare it with one component. For one value "
                 "per cell or node, declare it on an FE space instead, a FIELD parameter: "
-                "`jno.np.parameter(s0)` with `_, s0 = d.fem_symbols(space='P0')` (P1 for nodes)."
+                "`jno.np.parameter(s0)` with `s0 = d.unknown(space='P0').test()` (P1 for nodes)."
             )
     vector_parameter_tags: Tuple[str, ...] = tuple(sorted(_vector_param_sizes))
     # A nodal field parameter on a VECTOR / tensor symbol holds `value_shape` values per vertex, rows by vertex. Its
@@ -2646,6 +2647,7 @@ def assemble_fem_native(
     # in the DOFs; the pairing itself is frozen, which is what limits this to SMALL SLIDING.
     _gap_tables: Dict[str, dict] = {}
     _gap_geom: Dict[str, dict] = {}  # per-pair inputs a re-pairing needs; see `_pair_at`
+    _gap_cons: Dict[str, dict] = {}  # per-pair constants of the CONSISTENT gap; see `_gap_gather`
     _contact_pairs = dict(getattr(domain, "_contact_pairs", {}) or {})
 
     from .contact_search import OPEN_GAP
@@ -2731,9 +2733,18 @@ def assemble_fem_native(
             # close. Re-evaluate the SAME definition, `g0 = n . (Phi(x_s) - x_s)`, on reference
             # coordinates using the pairing and the normal just found in the deformed one: then
             # `g0 - n . D(u*)` reproduces the measured deformed gap exactly, and stays right as u moves.
+            #
+            # `n` there must be the normal the RESIDUAL contracts `D(u)` with, not the one the search used:
+            # the reference facet normal, unless the secondary region follows its deformed normal
+            # (`follow_normals=True`). Built with the deformed normal while the residual used the
+            # reference one, the gap read `n_def . (Phi - x_ref) - n_ref . u`, off by `(n_def - n_ref) . u`:
+            # first order in the rotation times the displacement. Measured on a block sliding onto a
+            # disk, that error fed back through every round and the per-step search crept instead of
+            # settling (each round moving the state by 0.98x the last).
             xq_ref = _qp(ref)
             phi_ref = np.einsum("sqk,sqkd->sqd", w, ref[ids][..., :dim])
-            g0_ref = np.einsum("sqd,sqd->sq", nrm, phi_ref - xq_ref[..., :dim])
+            n_res = nrm if g["secondary"] in _follow_tags else np.asarray(normals_np)[g["sf"]][:, None, :dim]
+            g0_ref = np.einsum("sqd,sqd->sq", np.broadcast_to(n_res, phi_ref.shape), phi_ref - xq_ref[..., :dim])
             # An INACTIVE slot (nothing within `capture`) carries `w = 0`, so `phi_ref` collapses to the
             # ORIGIN and the formula above would return `-n . x_q` -- a fabricated penetration the size
             # of the body, which a penalty reads as an enormous contact force. Keep such a slot open.
@@ -2832,7 +2843,8 @@ def assemble_fem_native(
             w = w_f.reshape(n_s, n_qp, -1)
 
             phi_ref = jnp.einsum("sqk,sqkd->sqd", w, ref_j[ids][..., :dim])
-            g0_ref = jnp.einsum("sqd,sqd->sq", nrm, phi_ref - xq_ref_j)
+            n_res = nrm if g["secondary"] in _follow_tags else jnp.broadcast_to(ref_nrm_sf_j[:, None, :], xq.shape)
+            g0_ref = jnp.einsum("sqd,sqd->sq", n_res, phi_ref - xq_ref_j)
             g0 = jnp.where(w.sum(axis=-1) > 0.0, g0_ref, OPEN_GAP)
 
             ids_full = jnp.zeros((n_bf,) + ids.shape[1:], dtype=jnp.int32).at[sf_j].set(ids)
@@ -2874,12 +2886,14 @@ def assemble_fem_native(
             }
         return out
 
-    def _repair_contact(u_flat, capture=None):
+    def _repair_contact(u_flat, capture=None, allow_open=False):
         """Re-pair every declared gap from the deformed configuration ``x + u``.
 
         Returns the ``args["__gap_tables__"]`` payload -- only the entries a pairing owns, so the shapes
         never move. This is the host-side search that ``fem.solve(contact=...)`` runs between rounds.
-        ``capture=None`` derives the search radius per pair from the local facet size.
+        ``capture=None`` derives the search radius per pair from the local facet size. A steady solve
+        raises when every point lands outside the search radius (the contact would do nothing); a time
+        march passes ``allow_open=True``, since a body that has not arrived yet is open everywhere.
         """
         use_gpu_ffi = _use_gpu_ffi_repair()
         out = {}
@@ -2888,7 +2902,7 @@ def assemble_fem_native(
             if use_gpu_ffi:
                 _trace_fn, jit_fn = _get_repair_fns(_key)
                 ids, w, ids_full, w_full, g0_full, g0, sf_j, n_closed = jit_fn(u_flat, cap)
-                if not int(n_closed):
+                if not allow_open and not int(n_closed):
                     raise ValueError(
                         "fem.solve(contact=...): re-pairing u.gap({!r}, {!r}) left every one of {} secondary "
                         "quadrature points outside the search radius {:.4g}, so the surfaces would read as "
@@ -2914,7 +2928,7 @@ def assemble_fem_native(
             disp[:, : min(vt, dim)] = un[:, : min(vt, dim)]
             cap = float(capture) if capture is not None else _capture_default(_key)
             ids, w, g0 = _pair_at(_key, disp, capture=cap)
-            if not int(np.sum(np.asarray(g0) < 0.5 * OPEN_GAP)):
+            if not allow_open and not int(np.sum(np.asarray(g0) < 0.5 * OPEN_GAP)):
                 raise ValueError(
                     "fem.solve(contact=...): re-pairing u.gap({!r}, {!r}) left every one of {} secondary "
                     "quadrature points outside the search radius {:.4g}, so the surfaces would read as "
@@ -3009,6 +3023,7 @@ def assemble_fem_native(
                 _ids_j, _w_j, _ids_f_j, _w_f_j, _g0_f_j, _g0_j, _sf_j, _nc = _jfn(
                     jnp.zeros((total,), dtype=jnp.float64), -1.0
                 )
+                _kf = int(_ids_j.shape[-1])
                 _gap_tables[_key] = {
                     "faces": _sf_j,
                     "ids": _ids_j,
@@ -3021,6 +3036,7 @@ def assemble_fem_native(
                 }
             else:
                 _ids, _w, _g0 = _pair_at(_key, None)
+                _kf = int(np.asarray(_ids).shape[-1])
                 _g0_full = np.zeros((conn.n_bfaces, np.asarray(_g0).shape[1]))
                 _g0_full[_sf] = np.asarray(_g0)
                 # Scattered up to ALL boundary faces for the same reason ``_gap_gather`` does it: a term's
@@ -3038,6 +3054,23 @@ def assemble_fem_native(
                     "g0_full": jnp.asarray(_g0_full),  # (n_bfaces, n_q), zero off the secondary face
                     "field": int(_fidx),
                     "secondary": _secondary,
+                }
+            # The CONSISTENT gap of a re-paired table (`_gap_gather`): the search fixes which facet each point
+            # reads, the closest point on it is re-derived in JAX from the state. Needs the secondary points'
+            # reference positions and the parent-cell shape values there, both host constants. Simplex cells
+            # and Lagrange facets only (P1/P2 edges, P1/P2 triangles); anything else keeps the frozen weights.
+            if (not _tensor_product) and _cblk[_fidx] == 1 and _kf in ((2, 3) if dim == 2 else (3, 6)):
+                _ref = np.asarray(pts_f_all[_fidx], dtype=float)
+                _cfa = np.asarray(cells_f_all[_fidx])
+                _vt = _ref[_cfa[_pc][:, : dim + 1]]
+                _Jt = np.stack([_vt[:, i + 1] - _vt[:, 0] for i in range(dim)], axis=-1)
+                _Xq = (_vt[:, 0][:, None, :] + np.einsum("fqd,fDd->fqD", _fp_qp[_lk], _Jt))[..., :dim]
+                _gap_cons[_key] = {
+                    "Xq": jnp.asarray(_Xq),  # (n_s, n_q, dim) reference secondary quadrature points
+                    "Nq": jnp.asarray(np.asarray(face_tables_per_field[_fidx][0])[_lk]),  # (n_s, n_q, n_loc)
+                    "sd": jnp.asarray(_cfa[_pc], dtype=jnp.int32),  # (n_s, n_loc) parent-cell nodes
+                    "X": jnp.asarray(_ref[:, :dim]),  # (n_nodes, dim) reference nodes
+                    "k": _kf,
                 }
 
     # -------------------------------------------------------------------------
@@ -3602,7 +3635,7 @@ def assemble_fem_native(
                         f"{flat.shape[0]} values but is bound to no FE space, so nothing says which "
                         "value belongs to which element -- only the first would be used, for every "
                         "element. Declare it on a space instead: "
-                        "`jno.np.parameter(d.fem_symbols(space='P0')[1])` for one value per ELEMENT "
+                        "`jno.np.parameter(d.unknown(space='P0').test())` for one value per ELEMENT "
                         "(the design variable of a density topology optimisation), or "
                         "`jno.np.parameter(u)` for one per NODE. A genuine scalar keeps shape (1,)."
                     )
@@ -3757,9 +3790,14 @@ def assemble_fem_native(
     # traces slower (10-25 % per program, which a rebuilt-per-call march pays on every call); the scalar
     # forms run no faster seeded on either device (the tangent of a scalar P2 tetrahedron is slower), while
     # the 3-D vector tangents run faster seeded on the GPU (vector P2 tetrahedron, stabilised flow).
+    #
+    # It also pays for a SUM-FACTORISED field (a Q_k quad or hex, k >= SUMFACT_MIN_DEGREE), scalar or not: the
+    # seeded reverse pass runs back through the 1-D factors, one contraction per axis, where the per-DOF path
+    # contracts the dense (n_quad, n_dof) test tables per cell -- O(k^(2d)), the cost sum factorisation exists
+    # to avoid (`test_the_matrix_free_apply_is_one_contraction_per_axis_each_way`).
     def _seeding_pays(tfi):
         mode = _SEEDED_TEST[0]
-        return mode if mode is not None else int(vecs[tfi]) > 1
+        return mode if mode is not None else (int(vecs[tfi]) > 1 or _sumfact[tfi] is not None)
 
     def _seeded_element_residual(seeded, tfi, per, loc, w):
         """``r = ∂/∂s Σ_q w_q I(s)`` for the seeded pieces, or ``None`` if one of them does not reduce to a
@@ -4070,11 +4108,57 @@ def assemble_fem_native(
         tb = _gap_tb(key, args)
         fidx, vt = tb["field"], vecs[tb["field"]]
         dofs = offs[fidx] + tb["ids"][..., None] * vt + jnp.arange(vt)  # (n_s, n_q, k, vec)
-        um = jnp.einsum("sqk,sqkv->sqv", tb["w"], u_flat[dofs])
-        # Scattered up to ALL boundary faces so a region's slice is a plain index -- the gap's own face
-        # list and a term's ``surface_work`` face list are built separately, and assuming they agree in
-        # order would be exactly the kind of silent mismatch this file keeps warning about.
-        return jnp.zeros((conn.n_bfaces,) + um.shape[1:], um.dtype).at[tb["faces"]].set(um)
+
+        def _full(a):
+            # Scattered up to ALL boundary faces so a region's slice is a plain index -- the gap's own face
+            # list and a term's ``surface_work`` face list are built separately, and assuming they agree in
+            # order would be exactly the kind of silent mismatch this file keeps warning about.
+            return jnp.zeros((conn.n_bfaces,) + a.shape[1:], a.dtype).at[tb["faces"]].set(a)
+
+        live = isinstance(args, dict) and key in (args.get("__gap_tables__") or {})
+        cons = _gap_cons.get(key) if live else None
+        if cons is None:
+            return (_full(jnp.einsum("sqk,sqkv->sqv", tb["w"], u_flat[dofs])),)
+        # CONSISTENT: a re-paired table fixes WHICH main facet each point reads; where on that facet is the
+        # closest point to the deformed secondary point, as a function of the state. With the weights frozen
+        # instead, the converged state is the same (it is a fixed point of the search) but the gap's
+        # derivative missed the sliding term, `n . t_m d(xi)/du`, which is as large as the secondary normal
+        # is tilted against the main surface: Newton's tangent and every gradient through a contact march
+        # were wrong by it. Inactive slots (nothing in range) stay inactive.
+        nn = cons["X"].shape[0]
+        ud = u_flat[offs[fidx] : offs[fidx] + nn * vt].reshape(nn, vt)[:, :dim]
+        act = jnp.sum(tb["w"], axis=-1) > 0.0
+        um, d0, w = _cons_point(key, ud[cons["sd"]], u_flat[dofs], cons["Xq"], cons["Nq"], tb["ids"], act)
+        return (_full(um), _full(d0), _full(w))
+
+    def _cons_point(key, us, Um, Xq, Nq, ids, act):
+        """The consistent gap's ``(u_m . Phi, Phi(X) - X_q, Phi)`` at each secondary quadrature point, from
+        the secondary parent cell's nodal displacements ``us`` (``(..., n_loc, dim)``) and the paired main
+        facet's nodal values ``Um`` (``(..., n_q, k, vec)``). ONE function for the residual (batched over the
+        faces) and the assembled tangent (per face, differentiated in ``us`` and ``Um``), so the two
+        linearize the same gap."""
+        from .contact_search import closest_point_weights
+
+        cons = _gap_cons[key]
+        X = cons["X"]
+        xq = Xq + jnp.einsum("...qa,...ad->...qd", Nq, us)  # deformed secondary point
+        nv = 2 if dim == 2 else 3
+        w = closest_point_weights(xq, X[ids[..., :nv]] + Um[..., :nv, :dim], cons["k"]).astype(Um.dtype)
+        w = jnp.where(act[..., None], w, 0.0)  # an inactive slot (nothing in range) stays inactive
+        um = jnp.einsum("...qk,...qkv->...qv", w, Um)
+        d0 = jnp.einsum("...qk,...qkd->...qd", w, X[ids]) - Xq  # reference offset Phi(X) - X_q
+        return um, d0, w
+
+    def _cons_inputs(key, fids, u_flat, args):
+        """Per-face inputs of :func:`_cons_point` for the boundary faces ``fids``, for the assembled
+        tangent: ``(Um, Xq, Nq, ids, act)``, each with a leading face axis."""
+        tb = _gap_tb(key, args)
+        cons, fidx = _gap_cons[key], tb["field"]
+        vt = vecs[fidx]
+        full = lambda a: jnp.zeros((conn.n_bfaces,) + a.shape[1:], a.dtype).at[tb["faces"]].set(a)[fids]  # noqa: E731
+        ids = tb["ids_full"][fids]
+        Um = u_flat[offs[fidx] + ids[..., None] * vt + jnp.arange(vt)]
+        return Um, full(cons["Xq"]), full(cons["Nq"]), ids, jnp.sum(tb["w_full"][fids], axis=-1) > 0.0
 
     def _gaps_in(expr, region):
         """Gap keys whose SECONDARY face is ``region`` and which ``expr`` actually reads.
@@ -4129,15 +4213,18 @@ def assemble_fem_native(
                     "body is only defined for a traction tested against the contacting field."
                 )
             tau_f = tau.reshape(tau.shape[0], n_q, vt)
-            w_f, ids_f = tb["w_full"][fids], tb["ids_full"][fids]  # (n_face, n_q, k)
+            # the consistent gap's live weights when it has them: the reaction must use the gap's own Phi
+            w_f = gslice[k][3] if len(gslice[k]) > 2 else tb["w_full"][fids]  # (n_face, n_q, k)
+            ids_f = tb["ids_full"][fids]
             dofs = offs[fidx] + ids_f[..., None] * vt + jnp.arange(vt)  # (n_face, n_q, k, vec)
             R = R.at[dofs.reshape(-1)].add(-jnp.einsum("fqk,fqv->fqkv", w_f, tau_f).reshape(-1))
         return R
 
     def _gap_slices(region, fids, gap_um, args=None):
-        """``{key: (g0, u_m)}`` for every gap whose SECONDARY face is this region, aligned with ``fids``."""
+        """``{key: (g0, u_m)}`` for every gap whose SECONDARY face is this region, aligned with ``fids``;
+        ``(g0, u_m, d0, w)`` for a consistent (re-paired) one -- see :func:`_gap_gather`."""
         return {
-            k: (_gap_tb(k, args)["g0_full"][fids], gap_um[k][fids])
+            k: (_gap_tb(k, args)["g0_full"][fids],) + tuple(a[fids] for a in gap_um[k])
             for k in _gap_tables
             if _gap_tables[k]["secondary"] == region
         } or None
@@ -4155,7 +4242,7 @@ def assemble_fem_native(
         the traction term saw. If the two drifted apart the state would converge to the wrong traction,
         and nothing would report it.
         """
-        for _k, (_g0_f, _um_f) in (gaps or {}).items():
+        for _k, (_g0_f, _um_f, *_cons) in (gaps or {}).items():
             _gfi = _gap_tables[_k]["field"]
             _us = per_f[_gfi]["shape_vals"] @ per_f[_gfi]["cell_sol"]  # (n_q, vec)
             _jump = _us.reshape(_us.shape[0], -1) - _um_f.reshape(_um_f.shape[0], -1)
@@ -4166,13 +4253,21 @@ def assemble_fem_native(
                 raise ValueError(
                     f"u.gap: the field has {_jump.shape[1]} component(s) but the interface normal has "
                     f"{n_vec.shape[-1]}. A normal gap needs a vector field with one component per "
-                    "dimension -- use fem_symbols(value_shape=(dim,))."
+                    "dimension -- use d.unknown.vector(dim)."
                 )
             # `n_vec` is (dim,) on a straight facet and (n_q, dim) on a curved one; `atleast_2d`
             # makes both broadcast against `_jump` (n_q, vec) without a shape branch.
             _nrm2 = jnp.atleast_2d(n_vec)
             _jn = (_jump * _nrm2).sum(axis=1)  # n . D, the normal component of the relative displacement
-            loc["domain_context"][_k] = _g0_f - _jn
+            if _cons:
+                # consistent gap: g0 = n . (Phi(X) - X_q) at the CURRENT closest point, contracted with the
+                # normal this residual uses, so g = n . (Phi(x) - x_q) exactly; inactive slots keep OPEN_GAP
+                _g0_f = jnp.where(_g0_f < 0.5 * OPEN_GAP, (_cons[0] * _nrm2).sum(axis=-1), _g0_f)
+            # `(n_q, 1)`, a per-point SCALAR: the gap Variable is declared `dim=[0, 1]`, and the evaluator
+            # slices that off the LAST axis. Stored as `(n_q,)` the slice took the first quadrature point,
+            # so every face read its first point's gap at all of its points -- silently: a face half in
+            # contact was all open or all closed by where its first point sat (on main since the gap landed).
+            loc["domain_context"][_k] = (_g0_f - _jn)[:, None]
             # `u.slide` is the SAME relative displacement read tangentially -- one packed quantity, two
             # reads, so the normal and tangential parts cannot disagree about the geometry. Only for a
             # slide the form actually declared: see `_declared_slides` above for why not unconditionally.
@@ -4312,6 +4407,17 @@ def assemble_fem_native(
             sbuf = args.get("__surface_history__") if isinstance(args, dict) else None
             if sbuf:
                 loc["qp_history"] = {k: sbuf[k][fi] for k in surface_history_specs if k in sbuf}
+        # The test function as a seeded field, under the SAME rule as the volume path (`_vol_elem_res`):
+        # carried as extra basis axes, a test-derived scalar cannot meet a constant tensor --
+        # `tr(eps(phi)) * I` in a Nitsche term's `n . sigma(eps(phi)) . n` raised a broadcast error here
+        # while the same expression assembles in a volume term. Not when `test_vals` replaces the test
+        # table: the contact reaction reads a per-quadrature-point layout from it, not a nodal residual.
+        if test_vals is None and _seeding_pays(btfi):
+            seed = _seeded_piece(bcoeff)
+            if seed is not None:
+                out = _seeded_element_residual([seed], btfi, per_f, loc, face_w * jac_f)
+                if out is not None:
+                    return out
         return _integrate_term(domain, bcoeff, loc, face_w * jac_f)
 
     def _surf_readout_loc(fi, local_all, region, t=0.0, args=None, pts=None, normals=None, gaps=None):
@@ -4944,7 +5050,6 @@ def assemble_fem_native(
             fidx_m, vt = tb["field"], vecs[tb["field"]]
             fids_np = np.asarray(face_ids, dtype=np.int64)
             ids_f = np.asarray(tb["ids_full"])[fids_np]  # (n_face, n_q, K)
-            w_f = jnp.asarray(np.asarray(tb["w_full"])[fids_np])  # (n_face, n_q, K)
             n_face, n_q, K = ids_f.shape
             pc = np.asarray(parent_j)[fids_np]
             rows_test = np.asarray(cdofs[btfi])[pc]  # (n_face, n_test)
@@ -4970,7 +5075,6 @@ def assemble_fem_native(
                 "cols_ms": jnp.asarray(cols_ms, dtype=jnp.int32),
                 "rows_mm": jnp.asarray(rows_mm, dtype=jnp.int32),
                 "cols_mm": jnp.asarray(cols_mm, dtype=jnp.int32),
-                "w_f": w_f,
                 "n_q": n_q,
                 "K": K,
                 "vt": vt,
@@ -5370,10 +5474,26 @@ def assemble_fem_native(
                 lv = u_flat[cad_d[pcells]]  # (n_face, n_local_all)
                 fcols = cad_d[pcells]  # (n_face, n_local_all)
                 gslice = _gap_slices(region, fids, gap_um_j, args)  # {key: (g0, u_m)} or None
+                # A CONSISTENT gap (re-paired tables) moves its closest point with the state: its weights
+                # are re-derived here from the face's own local dofs and the paired main nodes' values, by
+                # the residual's own `_cons_point`, so every block below differentiates through them.
+                cin = {k: _cons_inputs(k, fids, u_flat, args) for k in (gslice or {}) if len(gslice[k]) > 2}
+
+                def _cons_gap(k, la, g0f, ci, Um=None):
+                    """``({k: (g0, u_m . Phi, d0)}, Phi)`` of a consistent gap on one face, from ``la``."""
+                    _fi = _gap_tables[k]["field"]
+                    us = la[loc_seg[_fi] : loc_seg[_fi + 1]].reshape(-1, vecs[_fi])[:, :dim]
+                    um, d0, w = _cons_point(k, us, ci[0] if Um is None else Um, *ci[1:])
+                    return {k: (g0f, um, d0)}, w
+
                 for bcoeff, btfi in btyped:
 
-                    def _kef(fi, la, gp=None, _e=bcoeff, _t=btfi, _r=region, _p=pts_dyn, _n=None):
+                    def _kef(fi, la, gp=None, ci=None, _e=bcoeff, _t=btfi, _r=region, _p=pts_dyn, _n=None):
                         _n = _nrm_for(_r) if _n is None else _n
+
+                        def _gp_at(v):
+                            return {**gp, **{k: _cons_gap(k, v, gp[k][0], ci[k])[0][k] for k in ci}} if ci else gp
+
                         # gaps PACKED: the local block then carries d(traction)/du_s THROUGH the gap,
                         # exactly as `jax.linearize` of the residual would.
                         return jax.jacfwd(
@@ -5387,7 +5507,7 @@ def assemble_fem_native(
                                 args,
                                 _p,
                                 _n,
-                                gp,
+                                _gp_at(v),
                                 cells=cl_d,
                                 cells_f=clf_d,
                                 parent=par_d,
@@ -5398,7 +5518,7 @@ def assemble_fem_native(
                     if gslice:
                         Kef = _elem_map(
                             _kef,
-                            (fids, lv, gslice),
+                            (fids, lv, gslice, cin),
                             _cell_chunk(int(fids.shape[0]), cd_d[btfi].shape[1], cad_d.shape[1]),
                         )
                     else:
@@ -5418,20 +5538,72 @@ def assemble_fem_native(
                         # ---- the gap's NONLOCAL blocks (same append order as the pattern hoist) ----
                         gs = _gap_static(region, face_ids, btfi, args)
                         n_q, vt, gk = gs["n_q"], gs["vt"], gs["key"]
-                        w_f = gs["w_f"]
-                        g0_sl, um_sl = gslice[gk]
+                        # The weights are VALUES of the pairing, not its pattern: read live from `args`, so a
+                        # step compiled once per pairing PATTERN (the per-time-step contact march) can take
+                        # them as traced arguments. Only the node ids must be concrete.
+                        g0_sl, um_sl, *_ = gslice[gk]
+                        if gk in cin:
+                            # Consistent: R_s(la, U) and the reaction R_m = -Phi(la, U) tau(la, U), with U the
+                            # paired main facets' nodal values, differentiated whole -- the sliding term
+                            # d(Phi)/du included. The blocks land on the same rows and columns as below.
+                            n_face = int(fids.shape[0])
+                            nk = int(cin[gk][3].shape[-1])
+
+                            def _ksm(fi, la, g0f, ci, _e=bcoeff, _t=btfi, _r=region, _p=pts_dyn, _k=gk):
+                                _n = _nrm_for(_r)
+                                return jax.jacfwd(
+                                    lambda U: _surf_elem_res(
+                                        fi, la, _e, _t, _r, t, args, _p, _n, _cons_gap(_k, la, g0f, ci, U)[0]
+                                    )
+                                )(ci[0])  # (n_test, n_q, k, vt)
+
+                            Ksm = _elem_map(
+                                _ksm,
+                                (fids, lv, g0_sl, cin[gk]),
+                                _cell_chunk(n_face, cd_d[btfi].shape[1], n_q * nk * vt),
+                            )
+                            _emit(Ksm.reshape(-1), lambda _g=gs: _g["rows_sm"], lambda _g=gs: _g["cols_sm"])
+                            if _gaps_in(bcoeff, region):
+
+                                def _rm(la, U, fi, g0f, ci, _e=bcoeff, _t=btfi, _r=region, _k=gk):
+                                    gp, w = _cons_gap(_k, la, g0f, ci, U)
+                                    tau = _surf_elem_res(
+                                        fi, la, _e, _t, _r, t, args, pts_dyn, normals_dyn, gp,
+                                        test_vals=jnp.eye(n_q, dtype=lv.dtype),
+                                    )  # fmt: skip
+                                    return -jnp.einsum("qk,qv->qkv", w, jnp.asarray(tau).reshape(n_q, vt))
+
+                                n_local_all = int(cad_d.shape[1])
+                                d_ms = _elem_map(
+                                    lambda fi, la, g0f, ci: jax.jacfwd(_rm, argnums=0)(la, ci[0], fi, g0f, ci),
+                                    (fids, lv, g0_sl, cin[gk]),
+                                    _cell_chunk(n_face, n_q * nk * vt, n_local_all),
+                                )
+                                _emit(d_ms.reshape(-1), lambda _g=gs: _g["rows_ms"], lambda _g=gs: _g["cols_ms"])
+                                d_mm = _elem_map(
+                                    lambda fi, la, g0f, ci: jax.jacfwd(_rm, argnums=1)(la, ci[0], fi, g0f, ci),
+                                    (fids, lv, g0_sl, cin[gk]),
+                                    _cell_chunk(n_face, n_q * nk * vt, n_q * nk * vt),
+                                )
+                                _emit(d_mm.reshape(-1), lambda _g=gs: _g["rows_mm"], lambda _g=gs: _g["cols_mm"])
+                            continue
+                        w_f = jnp.asarray(_gap_tb(gk, args)["w_full"])[np.asarray(face_ids, dtype=np.int64)]
+                        d0_sl = jnp.zeros(um_sl.shape[:2] + (0,), um_sl.dtype)
+
+                        def _gp(g0f, um, d0f):
+                            return (g0f, um, d0f) if d0f.shape[-1] else (g0f, um)
 
                         # (s,m): jacfwd of the SAME face residual w.r.t. the gathered main values,
                         # chained through the frozen mortar weights to global main columns.
-                        def _kem(fi, la, g0f, umf, _e=bcoeff, _t=btfi, _r=region, _p=pts_dyn, _n=None, _k=gk):
+                        def _kem(fi, la, g0f, umf, d0f, _e=bcoeff, _t=btfi, _r=region, _p=pts_dyn, _n=None, _k=gk):
                             _n = _nrm_for(_r) if _n is None else _n
                             return jax.jacfwd(
-                                lambda um: _surf_elem_res(fi, la, _e, _t, _r, t, args, _p, _n, {_k: (g0f, um)})
+                                lambda um: _surf_elem_res(fi, la, _e, _t, _r, t, args, _p, _n, {_k: _gp(g0f, um, d0f)})
                             )(umf)
 
                         Kem = _elem_map(  # (n_face, n_test, n_q, vt)
                             _kem,
-                            (fids, lv, g0_sl, um_sl),
+                            (fids, lv, g0_sl, um_sl, d0_sl),
                             _cell_chunk(int(fids.shape[0]), cd_d[btfi].shape[1], n_q * vt),
                         )
                         d_sm = jnp.einsum("frqv,fqk->frqkv", Kem.reshape(Kem.shape[0], Kem.shape[1], n_q, vt), w_f)
@@ -5442,7 +5614,7 @@ def assemble_fem_native(
                             # test-table substitution -- the residual's own trick) linearized w.r.t.
                             # the parent-local dofs (m,s) and the gathered main values (m,m), scattered
                             # through the same -w weights the residual's reaction uses.
-                            def _tau(fi, la, g0f, umf, _e=bcoeff, _t=btfi, _r=region, _k=gk):
+                            def _tau(fi, la, g0f, umf, d0f, _e=bcoeff, _t=btfi, _r=region, _k=gk):
                                 out = _surf_elem_res(
                                     fi,
                                     la,
@@ -5453,20 +5625,20 @@ def assemble_fem_native(
                                     args,
                                     pts_dyn,
                                     normals_dyn,
-                                    {_k: (g0f, umf)},
+                                    {_k: _gp(g0f, umf, d0f)},
                                     test_vals=jnp.eye(n_q, dtype=lv.dtype),
                                 )
                                 return jnp.asarray(out).reshape(n_q, vt)
 
                             n_local_all = int(cad_d.shape[1])
                             Dls = _elem_map(
-                                lambda fi, la, g0f, umf: jax.jacfwd(lambda v: _tau(fi, v, g0f, umf))(la),
-                                (fids, lv, g0_sl, um_sl),
+                                lambda fi, la, g0f, umf, d0f: jax.jacfwd(lambda v: _tau(fi, v, g0f, umf, d0f))(la),
+                                (fids, lv, g0_sl, um_sl, d0_sl),
                                 _cell_chunk(int(fids.shape[0]), n_q * vt, n_local_all),
                             )
                             Dum = _elem_map(
-                                lambda fi, la, g0f, umf: jax.jacfwd(lambda um: _tau(fi, la, g0f, um))(umf),
-                                (fids, lv, g0_sl, um_sl),
+                                lambda fi, la, g0f, umf, d0f: jax.jacfwd(lambda um: _tau(fi, la, g0f, um, d0f))(umf),
+                                (fids, lv, g0_sl, um_sl, d0_sl),
                                 _cell_chunk(int(fids.shape[0]), n_q * vt, n_q * vt),
                             )
                             n_face = int(fids.shape[0])
@@ -6521,7 +6693,12 @@ def assemble_fem_native(
 
         # A mass-only nonlinearity (state-dependent mass) also requires the nonlinear step path, even when
         # every spatial term is linear — the mass action lives in the residual there (``mass_residual``).
-        nonlinear = _nonlinear_mass or any(_is_obviously_nonlinear_in_unknown(domain, t) for t in spatial)
+        # The SURFACE terms count too: they are part of the spatial residual (`_make_residual(spatial,
+        # boundary_terms)`), and a contact law `max(0, -k g)` on a face lives there. Judged on the volume terms
+        # alone, such a form was assembled linear at u = 0, where the penalty is off, and never acted.
+        nonlinear = _nonlinear_mass or any(
+            _is_obviously_nonlinear_in_unknown(domain, t) for t in itertools.chain(spatial, *boundary_terms.values())
+        )
         _mf_linear = (
             _MATRIX_FREE[0]
             and not nonlinear
@@ -6675,7 +6852,7 @@ def assemble_fem_native(
             M_bc = M if _mdofs is None else bcoo_zero_rows_cols(M, _mdofs)
             if tv_dofs is not None:
                 M_bc = bcoo_zero_rows(M_bc, tv_dofs)  # rows only -- see `_zero_mass_rows`
-            return (
+            _blk = (
                 SemidiscreteTimeBlock(
                     # A state-dependent mass carries no fixed matrix; the mass action is in mass_residual.
                     mass=None
@@ -6698,6 +6875,14 @@ def assemble_fem_native(
                 "transient",
                 offs,
             )
+            if _gap_tables:
+                # the host-side search, for `fem.solve(contact=...)` on a time march: it re-pairs per step
+                # (`run_transient_contact_march`); the whole state is the displacement here
+                _blk[0].repair_contact = _repair_contact
+                _blk[0].contact_pairs = dict(_contact_pairs)
+                _blk[0].contact_consistent = frozenset(_gap_cons)
+                _blk[0].contact_state_slice = (0, int(_blk[0].state0.shape[0]) if _blk[0].state0 is not None else None)
+            return _blk
 
         # ---- linear parametric transient: the operator A(t, args) is re-evaluated each step.
         # Row-replacement Dirichlet (rows -> identity, columns kept) needs no args-dependent lift for a
@@ -7066,6 +7251,7 @@ def assemble_fem_native(
             _op.repair_contact = _repair_contact  # host-side contact search; see `fem.solve(contact=...)`
             _op.repair_contact_jax = _repair_contact_jax
             _op.contact_pairs = dict(_contact_pairs)
+            _op.contact_consistent = frozenset(_gap_cons)  # pairs whose re-paired gap follows sliding
             return (_op, "nonlinear", offs)
 
         def _assemble_at(args):
@@ -7177,6 +7363,7 @@ def assemble_fem_native(
         _op_np.repair_contact = _repair_contact  # host-side contact search; see `fem.solve(contact=...)`
         _op_np.repair_contact_jax = _repair_contact_jax
         _op_np.contact_pairs = dict(_contact_pairs)
+        _op_np.contact_consistent = frozenset(_gap_cons)
         return (_op_np, "nonlinear", offs)
 
     # linear (non-parametric)

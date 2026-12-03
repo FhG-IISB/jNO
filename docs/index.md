@@ -54,7 +54,7 @@ xi, yi, _ = d.variable("interior", split=True)
 xb, yb, _ = d.variable("boundary", split=True)
 
 # FEM — the WEAK form is the term list (with a test function v):
-u, v = d.fem_symbols()
+u = d.unknown(); v = u.test()
 ui, vi = u.bind(x=xi, y=yi), v.bind(x=xi, y=yi)
 u_fem = jno.fem([ui.x * vi.x + ui.y * vi.y - 1.0 * vi,   # ∫∇u·∇v − ∫f·v = 0
                  u(xb, yb) - 0.0]).solve()

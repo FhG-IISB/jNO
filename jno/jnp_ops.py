@@ -1592,7 +1592,7 @@ _small_matmul.__name__ = "matmul"
 _small_matmul.__doc__ = jnp.matmul.__doc__
 
 #: FunctionCall names whose result has the rank of their first operand.
-_RANK_PRESERVING = {"transpose", "sym", "antisym", "inv", "matmul", "dot"}
+_RANK_PRESERVING = {"transpose", "sym", "antisym", "symgrad", "inv", "expm", "logm", "sqrtm", "matmul", "dot"}
 
 
 def _value_rank(x):
@@ -1602,7 +1602,8 @@ def _value_rank(x):
     one 4x3 matrix. Known: a field's ``value_shape``, a ``grad`` over several coordinates (one more than its
     target), a typed view, a constant (its ``ndim``; ``identity`` is a matrix), elementwise arithmetic (the
     larger rank), ``transpose``/``sym``/``inv`` (unchanged), ``trace``/``det`` (two fewer) and ``dot``/``matmul``
-    of known ranks. Anything else -- an opaque ``function``, a single-coordinate derivative -- is ``None``."""
+    of known ranks, ``symgrad`` (the rank of its ``grad``), the matrix functions ``expm``/``logm``/``sqrtm``
+    (unchanged). Anything else -- an opaque ``function``, a single-coordinate derivative -- is ``None``."""
     from .trace import BinaryOp, Literal
     from .trace.views import MatrixView, ScalarView, VectorView
 
@@ -1785,12 +1786,11 @@ def inner(x, y, n_contract: int = 1, keepdims: bool = False) -> FunctionCall:
         # ``grad(u, [x])`` of a scalar FE symbol along ONE variable: ``(n_q,)`` for the trial, ``(n_q, n_dof)`` for the
         # test, with no direction axis (it is the same convention as ``u.x``), so there is nothing to contract.
         e = _u(e)
-        return (
-            isinstance(e, Jacobian)
-            and len(e.variables) == 1
-            and isinstance(e.target, (TrialFunction, TestFunction))
-            and not getattr(e.target, "value_shape", ())
-        )
+        if not (isinstance(e, Jacobian) and len(e.variables) == 1):
+            return False
+        # a first-order `d.unknown()` field stands for its trial symbol
+        target = getattr(getattr(e.target, "model", None), "__dict__", {}).get("_unknown_symbol") or e.target
+        return isinstance(target, (TrialFunction, TestFunction)) and not getattr(target, "value_shape", ())
 
     if n_contract == 1 and not keepdims and _scalar_fe_derivative(x) and _scalar_fe_derivative(y):
         # ``inner(grad(u, [x]), grad(v, [x]))`` is ``u.x * v.x``. Contracting the last axis summed the DOF axis of the

@@ -101,7 +101,7 @@ xb, yb, _ = dom.variable("boundary", split=True)
 fq = 2 * pi**2 * jnn.sin(pi * xi) * jnn.sin(pi * yi)
 
 # FEM — the weak form, with a test function v
-U, V = dom.fem_symbols()
+U = dom.unknown(); V = U.test()
 Ui, Vi = U.bind(x=xi, y=yi), V.bind(x=xi, y=yi)
 u_fem = jno.fem([Ui.x * Vi.x + Ui.y * Vi.y - fq * Vi,    # ∫∇u·∇v − ∫f·v = 0
                  U(xb, yb) - 0.0]).solve()

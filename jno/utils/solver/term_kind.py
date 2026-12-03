@@ -9,7 +9,7 @@ reaction/mass contribution (diagonal under lumping) rather than a neighbour-coup
 one. Operator-splitting / IMEX drivers use ``is_local`` to decide which terms to peel into a
 node ODE.
 
-Representation note: front-end terms from ``dom.fem_symbols()`` are ``ScalarView`` wrappers
+Representation note: front-end terms from ``dom.unknown()`` fields are ``ScalarView`` wrappers
 over the underlying ``Placeholder`` IR (reachable via ``term.expr``); classification runs on
 that IR. A spatial derivative and a time derivative are *both* ``Jacobian(target, [var])`` —
 the axis is decided by whether the ``Variable`` is temporal (``is_temporal_var``), so a mass

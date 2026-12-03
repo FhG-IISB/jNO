@@ -15,7 +15,7 @@ import jax.numpy as jnp
 import jno
 
 d = jno.domain(jno.shape.rect(0.0, 0.0, 1.0, 1.0, size=0.1))
-u, phi = d.fem_symbols()                                   # trial / test functions
+u = d.unknown(); phi = u.test()                                   # trial / test functions
 xi, yi, _ = d.variable("interior", split=True)            # volume quadrature coords
 xb, yb, _ = d.variable("boundary", split=True)            # boundary coords
 ui, vi = u.bind(x=xi, y=yi), phi.bind(x=xi, y=yi)         # views with .x / .y derivatives
@@ -57,10 +57,10 @@ u_h = fem.solve()          # matrix-free default; slots pick anything else (see 
   `complex=`, `name=` as keywords. The test function is derived from the unknown, so space, shape and
   order cannot be mismatched, and the same `d.unknown()` is what `jno.fdm` solves for. The older
   spelling below is equivalent (bit-identical assembly) and keeps working.
-* **Symbols** — `u, phi = d.fem_symbols(value_shape=(), names=("u", "phi"), order=1)`.
+* **Fields** — `u = d.unknown(order=1)` and its test function `phi = u.test()`.
   Use `value_shape=(2,)` for a vector unknown (elasticity, flow velocity), `order=k` for degree-`k`
   Lagrange (`order=2` quadratic P2, `order=3` cubic P3, … — any `k ≥ 1`), `space="RT"`/`"N1E"`/`"P0"`
-  for the non-nodal families (see below), and call `fem_symbols` once per field for coupled systems.
+  for the non-nodal families (see below), and call `d.unknown` once per field for coupled systems.
   On a **curved boundary**, `order ≥ 2` is capped by the straight-edge geometry — see *Known
   limitations* for the measured rates before paying for P3 there.
 * **Quadrature coordinates** — `d.variable("interior", split=True)` returns the volume
@@ -318,7 +318,7 @@ defaults to zero).
 
 ```python
 d = jno.domain(jno.shape.rect(0.0, 0.0, 1.0, 1.0, size=0.1), time=(0.0, 2.0, 200))
-u, phi = d.fem_symbols()
+u = d.unknown(); phi = u.test()
 xi, yi, ti = d.variable("interior", split=True)
 xb, yb, _ = d.variable("boundary", split=True)
 xi0, yi0, ti0 = d.variable("initial", split=True)          # initial slice: coords + time

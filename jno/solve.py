@@ -2098,7 +2098,7 @@ def enrich(
     switches **interpolation covers** on at the marked nodes, so the field gains coefficients where
     the solution needs them and stays P1 elsewhere. Requires a field declared ``space="cover"``::
 
-        u, phi = d.fem_symbols(space="cover")
+        u = d.unknown(space="cover"); phi = u.test()
         fem = jno.fem([...])
         fem.solve(adapt=jno.solve.enrich(criterion=jno.np.sqrt(ui.x**2 + ui.y**2)))
 
@@ -2131,7 +2131,7 @@ def enrich(
         d.tag("walls", lambda x, y: (x < 1e-9) | (x > 1 - 1e-9) | (y < 1e-9) | (y > 1 - 1e-9))
         co, cw = d.variable("interior", split=True), d.variable("walls", split=True)
 
-        u, phi = d.fem_symbols(space="cover")          # the enriched space p-adaptivity needs
+        u = d.unknown(space="cover"); phi = u.test()   # the enriched space p-adaptivity needs
         ui, vi = u.bind(x=co[0], y=co[1]), phi.bind(x=co[0], y=co[1])
         fem = jno.fem([ui.x * vi.x + ui.y * vi.y - f * vi, u(cw[0], cw[1]) - 0.0])
 
@@ -2210,6 +2210,9 @@ def theta(theta: float = 1.0):
     """θ-method **time scheme** for ``fem.solve(time=...)``: ``θ=1`` backward Euler (default),
     ``θ=1/2`` Crank–Nicolson / trapezoidal (2nd-order accurate), ``θ=0`` forward Euler. Overrides the
     scheme the assembly picks; composes with ``linear=``/``precond=`` (the per-step solve).
+
+    The pressure of a saddle problem (an index-2 unknown) comes out at ``t + θ·Δt`` of each step, the
+    combination ``θ p⁺ + (1−θ) pⁿ`` the momentum rows read: the midpoint for Crank–Nicolson.
 
     Marches the domain's fixed time grid. Call ``.adaptive(...)`` on the result to have the step size
     chosen from an error estimate instead — ``jno.solve.theta(0.5).adaptive(rtol=1e-5)`` — which is
@@ -2841,7 +2844,8 @@ def contact(*, capture: float | None = None, rounds: int = 12, tol: float = 1e-4
       which is why this stays on the ``nonlinear=`` slot that already owns the choice.
     * **The search is host-side and not differentiable in the mesh coordinates.** As with the frozen
       pairing, the gap is differentiable in the DOF *values*; ``d(pairing)/d(x)`` does not exist.
-      Each round is its own solve, so a gradient through the *loop* is not provided either.
+      A steady solve runs each round as its own solve, so a gradient through its *loop* is not
+      provided; a time march differentiates (below).
     * **A load path re-pairs per STEP, and is not differentiable.** On a form that marches (step
       history plus a ``domain(tau=...)`` grid) the march owns the loop and runs the search at every
       load step — because the pairing that is right at the end of the path is not the one that was
@@ -2849,6 +2853,19 @@ def contact(*, capture: float | None = None, rounds: int = 12, tol: float = 1e-4
       the load path's reverse-mode differentiability; the scanned march keeps it, at a frozen pairing.
       ``tau=jno.solve.adaptive(...)`` and ``tau=jno.solve.arclength(...)`` are refused by name: both
       replay or root-find under a scan, where a host-side search cannot run.
+    * **A time march** (``u.t`` or ``u.tt``) **re-pairs inside every implicit solve**, by the same two
+      tests, and stays TRACED: the rounds are a ``lax.while_loop`` with the search as a host callback on
+      fixed-shape tables, so the march runs under ``jit`` and is reverse-mode differentiable in the form's
+      parameters. Each solve ends with one more Newton solve from the differentiable start at the
+      converged pairing, and its implicit gradient is the step's. The gap re-derives the closest point on
+      each paired facet from the state, so the gradient is exact while each point keeps its facet; a point
+      crossing to another facet is a kink, where it is one-sided. That needs the matrix-free Newton (the
+      default, and what ``newton()`` with ``direct=None`` becomes here); ``newton(direct=True)``,
+      ``reuse=True`` or ``ptc`` assemble the tangent from the pairing's node ids and march EAGERLY, theta
+      only, evaluated at once and refused with trainable parameters. ``linear=``, ``precond=``, ``x0=``
+      and ``span=`` compose; ``time=`` takes ``theta``, ``sdirk``, ``bdf2`` and ``adaptive(...)`` over
+      them (each stage or attempt re-pairs), and refuses ``bdf``, ``rosenbrock``, ``exponential`` and
+      ``erk`` by name. A point the search finds nothing for is open (a body still in flight).
     * The pairing is closest-point; there is no smoothing (no NTS-to-mortar blending, no C1 surface),
       so a secondary point crossing a main facet edge moves discontinuously. That is what ``rounds``
       iterates on and what the raise reports when it oscillates.

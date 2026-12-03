@@ -2,7 +2,7 @@
 
 Written as two term lists that refer to each other, and solved by solving either::
 
-    T, s = d.fem_symbols()
+    T = d.unknown(); s = T.test()
     d.attach(sigma=sigma20 / (1 + alpha * (T - 293.15)), k=400.0)   # the network reads the FEM field
     em = jno.peec([v(P) - v(N) - 1.0], freq=1e6)
     heat = jno.fem([d.k * inner(grad(T), grad(s)) - em.loss * s, T(N) - 300.0])   # the FEM reads the network

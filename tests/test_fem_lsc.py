@@ -426,9 +426,16 @@ def test_pcd_beats_the_pressure_mass_on_an_inflow_outflow_problem():
     n_pcd = _gmres_iterations(
         fem, jno.precond.triangular((u, ex), (p, jno.precond.pcd(viscosity=nu, inflow=(xin, yin)))), J, sol
     )
-    n_neu = _gmres_iterations(fem, jno.precond.triangular((u, ex), (p, jno.precond.pcd(viscosity=nu))), J, sol)
     assert n_pcd < n_mass / 2.0, f"PCD should beat the mass here: pcd {n_pcd}, mass {n_mass}"
-    assert n_neu > 2 * n_pcd, f"without the inflow condition PCD should fail: neumann {n_neu}, pcd {n_pcd}"
+    # The Neumann A_p is singular (the constant pressure). Factored exactly it either leaves a round-off pivot and
+    # a useless preconditioner (measured 381 of 400 iterations), or meets an exact zero pivot and is refused as
+    # singular by name (the CI runner): both are the failure the docstring states, and which one is round-off.
+    try:
+        n_neu = _gmres_iterations(fem, jno.precond.triangular((u, ex), (p, jno.precond.pcd(viscosity=nu))), J, sol)
+    except jax.errors.JaxRuntimeError as err:
+        assert "singular" in str(err), err
+    else:
+        assert n_neu > 2 * n_pcd, f"without the inflow condition PCD should fail: neumann {n_neu}, pcd {n_pcd}"
 
 
 def test_a_region_name_as_inflow_is_refused_by_name():

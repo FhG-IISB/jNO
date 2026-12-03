@@ -72,6 +72,13 @@ satisfy them only on average over the step (a boundary started off its value wou
 and never settle), and would leave forward Euler with a singular step. On a Navier–Stokes saddle system,
 where the pressure has no time derivative at all, that ringing is exactly what you do not want.
 
+The pressure of a saddle problem is the one unknown such a row does not fix (an index-2 variable): the
+momentum rows read it only as `θ p⁺ + (1−θ) pⁿ`, so that combination is what a θ-step solves for, and it is
+what the march stores. A θ-scheme's pressure is therefore the step's value at `t + θΔt`: for Crank–Nicolson
+the midpoint, second order there, and half a step behind the saved time (first order at it). Kept as `p⁺`
+instead, an inconsistent start pressure (every march starts from zero) alternated in sign for ever. For a
+pressure second order at the saved times use `bdf2` or `sdirk`.
+
 The first BDF2 step is plain backward Euler — a multistep method has no second level to start from. A
 state-dependent mass `c(u)·u_t` is marched in BDF2's non-conservative form `c(uⁿ⁺¹)(3uⁿ⁺¹ − 4uⁿ +
 uⁿ⁻¹)/(2Δt)`, second order in time (measured on a manufactured `c(u) = 1 + u²`); it is not the

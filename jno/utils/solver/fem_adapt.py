@@ -1531,7 +1531,7 @@ def _criterion_weak_terms(fem: Any, criterion: Any, field: int = 0):
     :meth:`FEM.eval` assembles weak terms and refuses anything without a test function, so one is
     supplied here.
 
-    It has to be the FEM's **own** test symbol: a fresh ``domain.fem_symbols()`` creates a DIFFERENT
+    It has to be the FEM's **own** test symbol: a fresh ``domain.unknown()`` creates a DIFFERENT
     field, and the assembler then rejects the term for carrying a test field it does not know
     ("each volume weak-form term must contain exactly one test field"). So the symbol is recovered by
     walking this FEM's own terms, and ``field`` selects it on a multifield problem (the same index
@@ -3521,7 +3521,7 @@ def run_adaptive_enrich(fem: Any, spec: AdaptSpec, *, solve_fn: Any = None, **kw
         raise ValueError(
             "jno.solve.enrich(...) needs a field declared with space='cover': p-adaptivity switches "
             "that field's interpolation covers on and off per node, and a plain Lagrange field has "
-            "none to switch. Declare it as d.fem_symbols(space='cover')."
+            "none to switch. Declare it as d.unknown(space='cover')."
         )
 
     # `tol` and `eps` both read the global estimate, and with the DEFAULT estimator that number cannot

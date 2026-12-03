@@ -559,7 +559,8 @@ def _model_calls(node):
         return []
     from jno._fem import _walk
 
-    return [n for n in _walk(node) if type(n).__name__ == "ModelCall"]
+    # a `d.unknown()` field (the temperature of sigma(T)) is the coupled UNKNOWN, read through `_field_symbols`
+    return [n for n in _walk(node) if type(n).__name__ == "ModelCall" and "_unknown_symbol" not in n.model.__dict__]
 
 
 def _parameters_in(values):
@@ -632,13 +633,14 @@ def _at_nodes(expr, params):
 
 def _field_symbols(node):
     """The FEM trial-function symbols inside an attached value -- a conductivity written in terms of a
-    field another solver computes (``sigma(T)`` with ``T`` from ``d.fem_symbols()``)."""
+    field another solver computes (``sigma(T)`` with ``T`` from ``d.unknown()``)."""
     from jno.trace import Placeholder, TrialFunction
 
     if not isinstance(node, Placeholder):
         return []
-    from jno._fem import _walk
+    from jno._fem import _lower_unknowns, _walk
 
+    node = _lower_unknowns(node)  # a `d.unknown()` field stands for its trial symbol
     out, seen = [], set()
     for n in _walk(node):
         if isinstance(n, TrialFunction) and id(n) not in seen:
@@ -657,11 +659,12 @@ def _eval_field_material(expr, field_values, params=None, xyz=None):
     """
     import equinox as eqx
 
+    from jno._fem import _lower_unknowns
     from jno.trace import TensorTag, substitute
     from jno.trace_evaluator import TraceEvaluator
 
     tags = {f: TensorTag(f"__peec_field_{i}") for i, f in enumerate(field_values)}
-    sub = substitute(expr, tags)
+    sub = substitute(_lower_unknowns(expr), tags)  # keyed by trial symbols, as `_field_symbols` returns them
     table = {}
     for mc in _model_calls(sub):
         mod = mc.model.module

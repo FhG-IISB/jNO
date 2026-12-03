@@ -464,7 +464,7 @@ two problems are written as two term lists that refer to each other -- the netwo
 the FEM field, the FEM's source is the network's loss -- and those references are the coupling:
 
 ```python
-T, s = d.fem_symbols()
+T = d.unknown(); s = T.test()
 d.attach(sigma=SIG20 / (1 + ALPHA * (T - 293.15)), k=400.0)   # sigma depends on the FEM field T
 
 i, v = d.peec_symbols()

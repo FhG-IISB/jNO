@@ -160,3 +160,23 @@ def test_a_region_asked_for_again_reads_back_the_same(region):
     b = np.asarray(fem.eval(xn * at(v, xn, yn), st))
     np.testing.assert_allclose(b, a, rtol=1e-12, atol=1e-14)
     assert np.abs(a).sum() > 0
+
+
+@pytest.mark.parametrize("which", ["trial", "test"])
+def test_a_time_derivative_in_a_readout_is_refused_not_read_as_x(which):
+    """`fem.eval` reads a term at ONE state vector, which carries no rate, so `u.t` has no value there (#403).
+    Name the break: the element kernel took the time Variable's slice start (0) as the gradient direction, so
+    `u.t * v` came back equal to `u.x * v` for every state that varies in x. It must refuse and name the mass."""
+    d = jno.shape.rect(0, 0, 1, 1, size=0.2).domain(time=(0.0, 0.5, 11))
+    u = d.unknown()
+    v = u.test()
+    xi, yi, ti = d.variable("interior", split=True)
+    cb, ci = d.variable("boundary", split=True), d.variable("initial", split=True)
+    ui, vi = u.bind(x=xi, y=yi, t=ti), v.bind(x=xi, y=yi, t=ti)
+    fem = jno.fem([ui.t * vi + ui.x * vi.x + ui.y * vi.y, u(*cb) - 0.0 * cb[0], u(*ci) - 0.0 * ci[0]])
+    w = np.asarray(d.mesh.points)[:, 0] ** 2  # varies in x: the old answer was eval(u.x * v, w) != 0
+    term = ui.t * vi if which == "trial" else ui * vi.t
+    with pytest.raises(ValueError, match=r"fem\.M"):
+        fem.eval(term, w)
+    # The spatial part of the same form still reads back.
+    assert np.abs(np.asarray(fem.eval(ui.x * vi.x + ui.y * vi.y, w))).sum() > 0

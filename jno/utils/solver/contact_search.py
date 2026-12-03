@@ -49,6 +49,55 @@ from .newton_krylov import exact_steps
 OPEN_GAP = 1.0e30
 
 
+def closest_point_weights(x, V, k: int):
+    """The shape values ``(..., k)`` of the closest point on each facet to each ``x``, in JAX.
+
+    The same projection :func:`project_points` makes on the host -- onto the facet's straight chord, a
+    segment in 2-D and a triangle (clamped to its edges) in 3-D, then the facet's own Lagrange shape values
+    there -- written so it differentiates in ``x`` and the vertices ``V`` (``(..., nv, dim)``). This is what
+    lets a re-paired gap follow a point SLIDING along its facet: the search fixes WHICH facet, this fixes
+    where on it, as a function of the state."""
+    import jax.numpy as jnp
+
+    if V.shape[-1] == 2:
+        a, b = V[..., 0, :], V[..., 1, :]
+        ab = b - a
+        dd = jnp.sum(ab * ab, axis=-1)
+        t = jnp.clip(jnp.sum((x - a) * ab, axis=-1) / jnp.where(dd < 1e-300, 1.0, dd), 0.0, 1.0)
+        if k == 2:
+            return jnp.stack([1.0 - t, t], axis=-1)
+        return jnp.stack([2.0 * (t - 0.5) * (t - 1.0), 2.0 * t * (t - 0.5), -4.0 * t * (t - 1.0)], axis=-1)
+    a, b, c = V[..., 0, :], V[..., 1, :], V[..., 2, :]
+    ab, ac, ap = b - a, c - a, x - a
+    nrm = jnp.cross(ab, ac)
+    n2 = jnp.sum(nrm * nrm, axis=-1)
+    n2 = jnp.where(n2 < 1e-300, 1.0, n2)
+    l2 = jnp.sum(jnp.cross(ab, ap) * nrm, axis=-1) / n2
+    l1 = jnp.sum(jnp.cross(ap, ac) * nrm, axis=-1) / n2
+    bary = jnp.stack([1.0 - l1 - l2, l1, l2], axis=-1)
+    inside = jnp.all(bary >= -1e-12, axis=-1)
+    best_d, best_b = None, None
+    for i, j in ((0, 1), (1, 2), (2, 0)):
+        p0, p1 = V[..., i, :], V[..., j, :]
+        e = p1 - p0
+        ee = jnp.sum(e * e, axis=-1)
+        t = jnp.clip(jnp.sum((x - p0) * e, axis=-1) / jnp.where(ee < 1e-300, 1.0, ee), 0.0, 1.0)
+        d = jnp.linalg.norm(p0 + t[..., None] * e - x, axis=-1)
+        bb = jnp.zeros(bary.shape, bary.dtype).at[..., i].set(1.0 - t).at[..., j].set(t)
+        if best_d is None:
+            best_d, best_b = d, bb
+        else:
+            take = d < best_d
+            best_d, best_b = jnp.where(take, d, best_d), jnp.where(take[..., None], bb, best_b)
+    bary = jnp.where(inside[..., None], bary, best_b)
+    l0, l1, l2 = bary[..., 0], bary[..., 1], bary[..., 2]
+    if k == 3:
+        return bary
+    return jnp.stack(
+        [l0 * (2 * l0 - 1), l1 * (2 * l1 - 1), l2 * (2 * l2 - 1), 4 * l0 * l1, 4 * l1 * l2, 4 * l2 * l0], axis=-1
+    )
+
+
 def project_points(
     query: np.ndarray,
     m_facets: np.ndarray,
@@ -397,7 +446,8 @@ class ContactSpec:
       which is why this stays on the ``nonlinear=`` slot that already owns the choice.
     * **The search is host-side and not differentiable in the mesh coordinates.** As with the frozen
       pairing, the gap is differentiable in the DOF *values*; ``d(pairing)/d(x)`` does not exist.
-      Each round is its own solve, so a gradient through the *loop* is not provided either.
+      A steady solve runs each round as its own solve, so a gradient through its *loop* is not
+      provided; a time march differentiates (below).
     * **A load path re-pairs per STEP, and is not differentiable.** On a form that marches (step
       history plus a ``domain(tau=...)`` grid) the march owns the loop and runs the search at every
       load step — because the pairing that is right at the end of the path is not the one that was
@@ -405,6 +455,19 @@ class ContactSpec:
       the load path's reverse-mode differentiability; the scanned march keeps it, at a frozen pairing.
       ``tau=jno.solve.adaptive(...)`` and ``tau=jno.solve.arclength(...)`` are refused by name: both
       replay or root-find under a scan, where a host-side search cannot run.
+    * **A time march** (``u.t`` or ``u.tt``) **re-pairs inside every implicit solve**, by the same two
+      tests, and stays TRACED: the rounds are a ``lax.while_loop`` with the search as a host callback on
+      fixed-shape tables, so the march runs under ``jit`` and is reverse-mode differentiable in the form's
+      parameters. Each solve ends with one more Newton solve from the differentiable start at the
+      converged pairing, and its implicit gradient is the step's. The gap re-derives the closest point on
+      each paired facet from the state, so the gradient is exact while each point keeps its facet; a point
+      crossing to another facet is a kink, where it is one-sided. That needs the matrix-free Newton (the
+      default, and what ``newton()`` with ``direct=None`` becomes here); ``newton(direct=True)``,
+      ``reuse=True`` or ``ptc`` assemble the tangent from the pairing's node ids and march EAGERLY, theta
+      only, evaluated at once and refused with trainable parameters. ``linear=``, ``precond=``, ``x0=``
+      and ``span=`` compose; ``time=`` takes ``theta``, ``sdirk``, ``bdf2`` and ``adaptive(...)`` over
+      them (each stage or attempt re-pairs), and refuses ``bdf``, ``rosenbrock``, ``exponential`` and
+      ``erk`` by name. A point the search finds nothing for is open (a body still in flight).
     * The pairing is closest-point; there is no smoothing (no NTS-to-mortar blending, no C1 surface),
       so a secondary point crossing a main facet edge moves discontinuously. That is what ``rounds``
       iterates on and what the raise reports when it oscillates.
@@ -637,3 +700,387 @@ def run_contact_solve(fem, spec, *, solve_fn=None, **kwargs):
         f"{du:.3e}. Either the search is still converging or it is oscillating between two pairings. "
         f"Raise `rounds=`, or widen `capture=` if points are flickering in and out of the search radius."
     )
+
+
+@exact_steps()  # the rounds compare successive solves of the same step: see `newton_krylov.exact_steps`
+def run_transient_contact_march(fem, spec, *, nonlinear_solve=None, theta=None, block=None, args=None):
+    """The EAGER contact time march: the search re-run at every time step, as a host loop.
+
+    The fallback of :func:`transient_contact_stepper` for a per-step solve that needs the pairing's node
+    ids concrete (an assembled tangent, whose sparsity pattern is built from them) or a gap whose closest
+    point is not re-derived in JAX. It computes the same trajectory, but not under ``jit`` or ``grad``.
+
+    Each step is solved with the current pairing threaded on ``args``, then the search runs at ``x + u``
+    of the solved state; the step is re-solved from the same start until the pairing and the state stop
+    moving, exactly the test :func:`run_contact_solve` applies to a steady solve and the load-path
+    contact march applies per load step. The pairing carries over to the next step, so a step whose
+    contact configuration does not change settles in the minimum two rounds.
+
+    Why per step, and not around the march: one pairing applied to the whole march is the pairing of one
+    configuration, and a body that slides or arrives during the march meets the facets it faced at the
+    start. Why eager: the search is a host-side closest-point projection and cannot run inside the
+    ``lax.scan`` of the default march, so this march is NOT reverse-mode differentiable, where the
+    default one is. A step whose search finds nothing in range is open there (a body still in flight);
+    the steady solve raises on that instead.
+    """
+    import jax
+    import jax.numpy as jnp
+
+    from .backend_blocks import _block_time_grid
+    from .history_march import _TRANSIENT_ADVICE, _check_march_converged
+
+    block = getattr(fem, "_op", None) if block is None else block
+    args = dict(args or {})
+    if any(isinstance(v, jax.core.Tracer) for v in jax.tree_util.tree_leaves(args)):
+        raise NotImplementedError(
+            "fem.solve(contact=...) on a time march under jit/grad/vmap with this per-step solve: it needs the "
+            "pairing's node ids concrete (an assembled tangent), so it runs as a host loop, which a transform "
+            "cannot trace. Use the default matrix-free Newton (drop `nonlinear=`), which marches traced and "
+            "differentiates."
+        )
+    repair = getattr(block, "repair_contact", None)
+    if repair is None or not getattr(block, "contact_pairs", None):
+        raise ValueError(
+            "fem.solve(contact=...) on a time march, but this form has no contact search to re-run: either it "
+            "declares no `u.gap(secondary, main)`, or its time block is linear, where a gap cannot act (the "
+            "contact law -- a penalty or Nitsche's [.]_- -- makes the form nonlinear). Add the gap to the "
+            "term list, or drop `contact=`."
+        )
+    if getattr(fem, "_periodic", None) is not None:
+        raise NotImplementedError(
+            "fem.solve(contact=...) on a time march with a periodic tie is not wired: the march state is the "
+            "periodic-REDUCED vector and the search needs the full displacement. Drop the tie or `contact=`."
+        )
+    rounds = int(spec.rounds)
+    if rounds < 1:
+        raise ValueError(f"fem.solve(contact=...): rounds must be at least 1, got {rounds}.")
+    relax = float(getattr(spec, "relax", 1.0))
+    if not (0.0 < relax <= 1.0):
+        raise ValueError(f"fem.solve(contact=...): relax must lie in (0, 1], got {relax}.")
+    lo, hi = block.contact_state_slice
+    _s0f = getattr(block, "state0_fn", None)
+    s0 = jnp.asarray(_s0f(args) if _s0f is not None else block.state0).reshape(-1)
+    hi = s0.shape[0] if hi is None else hi
+    grid = np.asarray(_block_time_grid(block), dtype=float)
+    dt = float(block.dt)
+    th = theta if theta is not None else float((block.metadata or {}).get("theta", 1.0))
+
+    def disp(y):
+        return np.asarray(y).reshape(-1)[lo:hi]
+
+    def _eager(w, t, tables):
+        return block.step(
+            w, t, dt, args={**args, "__gap_tables__": tables}, theta=th, nonlinear_solve=nonlinear_solve, report=True
+        )
+
+    # ONE compiled step per pairing PATTERN. The assembled tangent's sparsity is built from the pairing's
+    # node ids, so those must be concrete: they are closed over, and the step is compiled again only when a
+    # quadrature point moves to another main facet. The weights and offsets are values and ride in as traced
+    # arguments, so the rounds and steps that keep the pattern reuse one program. Measured on a block
+    # landing on a disk: an eager step retraced its Newton loop on every call, about 400x slower, with a
+    # bit-identical result. At most `_KEEP` programs are held; each pins its own constants.
+    _wants_jac = bool(getattr(nonlinear_solve, "wants_jacobian", nonlinear_solve is None))
+    # a matrix-free Newton builds no pattern, so the whole pairing rides in traced: one program for the march
+    _static = ("ids", "ids_full", "faces") if _wants_jac else ("faces",)
+    _keep, compiled = 8, {}
+    _eager_only = [False]
+
+    def step(w, t, tables):
+        if _eager_only[0]:
+            return _eager(w, t, tables)
+        st = {k: {f: v for f, v in d.items() if f in _static} for k, d in tables.items()}
+        dy = {k: {f: v for f, v in d.items() if f not in _static} for k, d in tables.items()}
+        key = b"".join(np.asarray(v).tobytes() for k in sorted(st) for _f, v in sorted(st[k].items()))
+        fn = compiled.pop(key, None)
+        if fn is None:
+            fn = jax.jit(
+                lambda w_, t_, dy_, a_, _st=st: block.step(
+                    w_, t_, dt, args={**a_, "__gap_tables__": {k: {**_st[k], **dy_[k]} for k in _st}}, theta=th,
+                    nonlinear_solve=nonlinear_solve, report=True,
+                )
+            )  # fmt: skip
+        compiled[key] = fn  # most recently used last
+        while len(compiled) > _keep:
+            compiled.pop(next(iter(compiled)))
+        try:
+            return fn(w, jnp.asarray(t, dtype=jnp.asarray(w).dtype), dy, args)
+        except (jax.errors.TracerArrayConversionError, jax.errors.ConcretizationTypeError) as err:
+            # a `nonlinear=` slot that reads concrete values inside its solve: correct eagerly, only slower
+            _eager_only[0] = True
+            compiled.clear()
+            _log.info(
+                "fem.solve(contact=...) time march: the step does not compile with the pairing as an argument "
+                f"({type(err).__name__}); every step runs eagerly instead, which retraces it each call."
+            )
+            return _eager(w, t, tables)
+
+    tables = repair(disp(s0), capture=spec.capture, allow_open=True)
+    y, traj, n_steps = s0, [s0], grid.size - 1
+    for k in range(n_steps):
+        t = float(grid[k])
+        y_prev, settled, moved, rel, quiet, hist = None, False, None, float("inf"), 0, []
+        for rnd in range(rounds):
+            yn, r_end, r_start = step(y, t, tables)
+            _check_march_converged(
+                jnp.asarray(r_end)[None],
+                jnp.asarray(r_start)[None],
+                grid[k + 1 : k + 2],
+                nonlinear_solve,
+                what="transient contact march",
+                coord="t",
+                advice=_TRANSIENT_ADVICE,
+            )
+            yn_raw = np.asarray(yn)
+            yn_np = yn_raw if y_prev is None or relax == 1.0 else (1.0 - relax) * y_prev + relax * yn_raw
+            new = repair(disp(yn_np), capture=spec.capture, allow_open=True)
+            moved = _pairing_moved(tables, new)
+            du = np.inf if y_prev is None else float(np.abs(yn_np - y_prev).max())
+            # the state carries velocities too, and a body at rest at t0 has |u| = 0: scale by the march so far
+            scale = max(float(np.abs(yn_np).max()), float(np.abs(np.asarray(y)).max()), 1e-30)
+            tables, y_prev, rel = new, yn_np, du / scale
+            if np.isfinite(du):
+                hist.append(du / scale)
+            _log.info(
+                f"contact march step {k + 1}/{n_steps} (t={grid[k + 1]:.4g}) round {rnd + 1}/{rounds}: "
+                f"{moved} slot(s) re-paired, |dy|/|y| = {du / scale:.3e}"
+            )
+            quiet = quiet + 1 if du <= spec.tol * scale else 0
+            if quiet >= 2 or (moved == 0 and du <= spec.tol * scale):
+                settled = True
+                break
+        if not settled and _stalled(hist, spec.tol):
+            raise RuntimeError(
+                f"fem.solve(contact=...): time step {k + 1}/{n_steps} (t = {grid[k + 1]:.4g}) is OSCILLATING, "
+                f"not converging -- over {rounds} rounds |dy|/|y| cycled between {min(hist):.2e} and "
+                f"{max(hist[len(hist) // 2 :]):.2e} with no downward trend. Damp the search with "
+                "`jno.solve.contact(relax=0.5)`, take a smaller time step, or refine the contacting surface."
+            )
+        if not settled:
+            raise RuntimeError(
+                f"fem.solve(contact=...): time step {k + 1}/{n_steps} (t = {grid[k + 1]:.4g}) did not settle in "
+                f"{rounds} round(s) -- "
+                + (
+                    f"{moved} quadrature slot(s) still change which main facet they read"
+                    if moved
+                    else f"the pairing is settled but the state still moves by {rel:.2e} relative against a "
+                    f"tolerance of {spec.tol:.0e}"
+                )
+                + ". Raise `rounds=`, loosen `tol=`, or take a smaller time step."
+            )
+        y = jnp.asarray(y_prev if relax != 1.0 else yn).reshape(-1)
+        traj.append(y)
+    return jnp.stack(traj)
+
+
+def _contact_march_checks(fem, spec, block):
+    """The structural refusals shared by the traced and the eager contact march; ``(repair, rounds, relax)``."""
+    repair = getattr(block, "repair_contact", None)
+    if repair is None or not getattr(block, "contact_pairs", None):
+        raise ValueError(
+            "fem.solve(contact=...) on a time march, but this form has no contact search to re-run: either it "
+            "declares no `u.gap(secondary, main)`, or its time block is linear, where a gap cannot act (the "
+            "contact law -- a penalty or Nitsche's [.]_- -- makes the form nonlinear). Add the gap to the "
+            "term list, or drop `contact=`."
+        )
+    if getattr(fem, "_periodic", None) is not None:
+        raise NotImplementedError(
+            "fem.solve(contact=...) on a time march with a periodic tie is not wired: the march state is the "
+            "periodic-REDUCED vector and the search needs the full displacement. Drop the tie or `contact=`."
+        )
+    rounds = int(spec.rounds)
+    if rounds < 1:
+        raise ValueError(f"fem.solve(contact=...): rounds must be at least 1, got {rounds}.")
+    relax = float(getattr(spec, "relax", 1.0))
+    if not (0.0 < relax <= 1.0):
+        raise ValueError(f"fem.solve(contact=...): relax must lie in (0, 1], got {relax}.")
+    return repair, rounds, relax
+
+
+def _raise_unsettled_step(t_k, rounds, spec, settled, moved, rel, hist):
+    """The eager march's per-step verdicts, for a traced step's round record (run on the host)."""
+    if settled:
+        return
+    h = [float(v) for v in hist if np.isfinite(v)]
+    if _stalled(h, spec.tol):
+        raise RuntimeError(
+            f"fem.solve(contact=...): the time step to t = {t_k:.4g} is OSCILLATING, not converging -- over "
+            f"{rounds} rounds |dy|/|y| cycled between {min(h):.2e} and {max(h[len(h) // 2 :]):.2e} with no "
+            "downward trend. Damp the search with `jno.solve.contact(relax=0.5)`, take a smaller time step, or "
+            "refine the contacting surface."
+        )
+    raise RuntimeError(
+        f"fem.solve(contact=...): the time step to t = {t_k:.4g} did not settle in {rounds} round(s) -- "
+        + (
+            f"{int(moved)} quadrature slot(s) still change which main facet they read"
+            if moved
+            else f"the pairing is settled but the state still moves by {rel:.2e} relative against a "
+            f"tolerance of {spec.tol:.0e}"
+        )
+        + ". Raise `rounds=`, loosen `tol=`, or take a smaller time step."
+    )
+
+
+def _contact_block(block, step):
+    """``block`` whose :meth:`step` is ``step``: a dynamic subclass, so the copies a march makes of its block
+    (``dataclasses.replace`` when hoisting time-invariant pieces, ``copy`` for a window) keep it."""
+    import copy
+
+    cls = type(f"Contact{type(block).__name__}", (type(block),), {"step": step})
+    out = copy.copy(block)
+    out.__class__ = cls
+    return out
+
+
+def transient_contact_stepper(fem, spec, *, nonlinear_solve=None, linear_solve=None, theta=None, time=None):
+    """``stepper(block, args, save_ts)``: a time march (``u.t`` / ``u.tt``) with the contact search run
+    again at EVERY implicit solve, TRACED -- under ``jit``, and reverse-mode differentiable.
+
+    The march is the scheme's own (the default theta march, or ``time=`` -- ``theta``, ``sdirk``, ``bdf2``,
+    ``adaptive`` over them), on a block whose ``step`` is contact-aware: every implicit solve the scheme
+    asks for runs the rounds of the eager march (solve with the current pairing, search at ``x + u``,
+    repeat until the pairing and the state stop moving) as a ``lax.while_loop`` on stop-gradient inputs,
+    the search a host ``pure_callback`` (the tables keep fixed shapes however the bodies move). The solve's
+    answer is then one more solve, from the DIFFERENTIABLE start, at the converged pairing and warm-started
+    at the converged state: it lands where the rounds did, and its implicit gradient (``custom_root``) is
+    the gradient of the step. That gradient is exact with the pairing's discrete part -- which main facet
+    each point reads -- held fixed, because the gap re-derives the closest point on that facet from the
+    state (see ``_gap_gather``); a point crossing to another facet is a kink, where it is one-sided.
+
+    A step that does not settle raises from a host callback, under ``jit`` too.
+
+    Needs the per-step solve to take the pairing's node ids as traced values, which the matrix-free
+    Newton does (the default). An assembled tangent builds its pattern from them, and a gap on facets
+    whose closest point is not re-derived in JAX would differentiate wrongly; both march eagerly
+    (:func:`run_transient_contact_march`, the theta march only), not under a transform.
+    """
+    import jax
+    import jax.numpy as jnp
+
+    from .backend_blocks import (
+        SemidiscreteTimeBlock,
+        _block_time_grid,
+        _default_transient_integrate,
+        _resample_trajectory,
+        _theta_degree,
+    )
+
+    block0 = fem._op
+    repair, rounds, relax = _contact_march_checks(fem, spec, block0)
+    wants_jac = bool(getattr(nonlinear_solve, "wants_jacobian", nonlinear_solve is None))
+    consistent = set(getattr(block0, "contact_consistent", ()) or ()) >= set(block0.contact_pairs)
+
+    if wants_jac or not consistent:
+        why = (
+            "the per-step solve assembles its tangent from the pairing's node ids"
+            if wants_jac
+            else "a contact pair's facets (quadrilaterals, or an enriched field) have no JAX closest point"
+        )
+        if time is not None and not hasattr(time, "theta"):
+            raise NotImplementedError(
+                f"fem.solve(contact=..., time={time!r}) marches traced, and this one cannot: {why}. Use the "
+                "default matrix-free Newton, or the default theta scheme."
+            )
+
+        def eager_stepper(block, args, save_ts):
+            _log.info(f"fem.solve(contact=...) time march runs eagerly: {why}.")
+            traj = run_transient_contact_march(
+                fem, spec, nonlinear_solve=nonlinear_solve, theta=theta, block=block, args=args
+            )
+            grid = jnp.asarray(_block_time_grid(block), traj.dtype)
+            th = theta if theta is not None else float((block.metadata or {}).get("theta", 1.0))
+            return _resample_trajectory(traj, grid, save_ts, traj.dtype, _theta_degree(th))
+
+        eager_stepper.eager = why  # `fem.solve` evaluates it at once: it cannot sit inside a compiled node
+        return eager_stepper
+
+    lo, hi = block0.contact_state_slice
+    n_state = int(np.asarray(block0.state0).reshape(-1).shape[0])
+    hi = n_state if hi is None else hi
+    _F = ("ids", "w", "ids_full", "w_full", "g0_full", "g0")
+    ref = repair(np.zeros(hi - lo), capture=spec.capture, allow_open=True)
+    keys = sorted(ref)
+    layout = [(k, f, np.asarray(ref[k][f]).shape, np.asarray(ref[k][f]).dtype) for k in keys for f in _F]
+    faces = {k: ref[k]["faces"] for k in keys}
+    shapes = tuple(jax.ShapeDtypeStruct(sh, dt) for *_, sh, dt in layout)
+    tol = float(spec.tol)
+    sg = jax.lax.stop_gradient
+
+    def _host_search(d):
+        tb = repair(np.asarray(d), capture=spec.capture, allow_open=True)
+        return tuple(np.asarray(tb[k][f], dtype=dt).reshape(sh) for k, f, sh, dt in layout)
+
+    def search(d):
+        flat = jax.pure_callback(_host_search, shapes, d)
+        out = {k: {"faces": faces[k]} for k in keys}
+        for (k, f, _sh, _dt), a in zip(layout, flat):
+            out[k][f] = a
+        return out
+
+    def n_moved(a, b):
+        # a slot moved when it reads other nodes, or flipped between active and inactive (`_pairing_moved`)
+        tot = jnp.zeros((), jnp.int32)
+        for k in keys:
+            m = jnp.any(a[k]["ids_full"] != b[k]["ids_full"], axis=-1)
+            m = m | ((jnp.sum(a[k]["w_full"], -1) > 0) != (jnp.sum(b[k]["w_full"], -1) > 0))
+            tot = tot + jnp.sum(m).astype(jnp.int32)
+        return tot
+
+    def _verdict(t_next, settled, mv, rel, hist):
+        _raise_unsettled_step(float(t_next), rounds, spec, bool(settled), int(mv), float(rel), np.asarray(hist))
+
+    def contact_step(self, u, t, dt, args=None, theta=None, *, linear_solve=None, nonlinear_solve=None,
+                     report=False, tangent=None, guess=None):  # fmt: skip
+        base = SemidiscreteTimeBlock.step
+        args = dict(args or {})
+        u = jnp.asarray(u).reshape(-1)
+        dtype = u.dtype
+
+        def solve(y_start, a, tables, y_guess, rep):
+            return base(
+                self, y_start, t, dt, args={**a, "__gap_tables__": tables}, theta=theta, linear_solve=linear_solve,
+                nonlinear_solve=nonlinear_solve, report=rep, guess=y_guess,
+            )  # fmt: skip
+
+        # The ROUNDS find the pairing; nothing flows back through them (a while_loop has no reverse mode, and
+        # the search is a host callback), so they see stop-gradient copies of everything.
+        ys, a_s = sg(u), jax.tree_util.tree_map(sg, args)
+        g0 = ys if guess is None else sg(jnp.asarray(guess, dtype).reshape(-1))
+        tabs = search(ys[lo:hi])
+
+        def cond(st):
+            return (st[0] < rounds) & ~st[5]
+
+        def body(st):
+            r, y_last, cur, _used, quiet, _settled, _mv, _rel, hist = st
+            yn = solve(ys, a_s, cur, y_last, False)
+            yr = jnp.where(r == 0, yn, (1.0 - relax) * y_last + relax * yn) if relax != 1.0 else yn
+            new = search(yr[lo:hi])
+            mv = n_moved(cur, new)
+            du = jnp.where(r == 0, jnp.inf, jnp.max(jnp.abs(yr - y_last)))
+            # the state carries velocities too, and a body at rest at t0 has |u| = 0: scale by the march so far
+            scale = jnp.maximum(jnp.maximum(jnp.max(jnp.abs(yr)), jnp.max(jnp.abs(ys))), 1e-30)
+            small = du <= tol * scale
+            quiet = jnp.where(small, quiet + 1, 0)
+            settled = (quiet >= 2) | ((mv == 0) & small)
+            hist = hist.at[r].set(jnp.where(r == 0, jnp.nan, du / scale))
+            return (r + 1, yr, new, cur, quiet, settled, mv, du / scale, hist)
+
+        st0 = (
+            jnp.zeros((), jnp.int32), g0, tabs, tabs, jnp.zeros((), jnp.int32), jnp.asarray(False),
+            jnp.zeros((), jnp.int32), jnp.asarray(jnp.inf, dtype), jnp.full((rounds,), jnp.nan, dtype),
+        )  # fmt: skip
+        _r, y_conv, _nxt, used, _q, settled, mv, rel, hist = jax.lax.while_loop(cond, body, st0)
+        jax.debug.callback(_verdict, t + dt, settled, mv, rel, hist)
+        # The answer, differentiable: the same equations at the converged pairing, from the real start.
+        out = solve(u, args, jax.tree_util.tree_map(sg, used), sg(y_conv), report)
+        return out if tangent is None else (out, tangent)
+
+    def stepper(block, args, save_ts):
+        cblk = _contact_block(block, contact_step)
+        if time is None:
+            return _default_transient_integrate(
+                cblk, args, save_ts, linear_solve=linear_solve, nonlinear_solve=nonlinear_solve, theta=theta
+            )
+        return time.integrate(cblk, args, save_ts, linear_solve=linear_solve, nonlinear_solve=nonlinear_solve)
+
+    return stepper

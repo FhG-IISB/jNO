@@ -22,7 +22,7 @@ import jno.jnp_ops as jnn
 d = jno.domain(box(0.0, 0.0, 1.0, 1.0), mesh_size=0.06)
 x, y, _  = d.variable("interior", split=True)
 xb, yb, _ = d.variable("boundary", split=True)
-u  = d.unknown()               # a valued P1 nodal field — the strong-form counterpart of fem_symbols()
+u  = d.unknown()               # a valued P1 nodal field; jno.fem solves for the same object
 ui = u.bind(x=x, y=y)          # bound view: ui.x, ui.xx, ui.xy, … (finite differences by default)
 
 f = 2.0 * np.pi**2 * jnn.sin(np.pi * x) * jnn.sin(np.pi * y)

@@ -174,7 +174,7 @@ For a vector field the two are distinct spellings and each means one thing:
 | `u[i]`, `u[..., i]`, `u.vector[i]`, `u(region)[i]` | the **i-th component** |
 | `u.d(x)`, `u.x` on a bound view, `u.t` | the **derivative** |
 
-`u[i]` is the component *everywhere* — on a raw `fem_symbols` field exactly as on a typed view — and
+`u[i]` is the component *everywhere* — on a raw `d.unknown()` field exactly as on a typed view — and
 all four component spellings assemble the identical term. Indexing a **scalar** field raises: it has no
 components, and the message points at `u.d(x)`.
 
@@ -411,7 +411,7 @@ what lets one interface be **tied** while another is in **contact** on the same 
 is the ordinary two-body setup:
 
 ```python
-u, phi = d.fem_symbols(value_shape=(3,))
+u = d.unknown.vector(3); phi = u.test()
 fem = jno.fem([mech,
                u(*d.variable(seam1_a, split=True)) - u(*d.variable(seam1_b, split=True)),   # bonded
                maximum(0.0, -c * u.gap(seam2_a, seam2_b, domain=d)) * inner(n, phi_s, 1)])  # contact
@@ -689,11 +689,26 @@ u = fem.solve(contact=jno.solve.contact())     # the march is triggered by the f
     then follow the normal.
 
 !!! warning "Scope — `contact=`"
-    A contact march is a **host loop, not a `lax.scan`**, so it gives up the load path's reverse-mode
-    differentiability — the scanned march keeps that, at a frozen pairing. `tau=jno.solve.adaptive(...)`
-    and `tau=jno.solve.arclength(...)` are refused by name: both replay or root-find under a scan, where
-    a host-side search cannot run. Each round is its own solve, so there is no gradient through the
-    round loop either, and the search itself is host-side and not differentiable in the mesh coordinates.
+    A contact **load path** is a **host loop, not a `lax.scan`**, so it gives up the load path's
+    reverse-mode differentiability — the scanned march keeps that, at a frozen pairing.
+    `tau=jno.solve.adaptive(...)` and `tau=jno.solve.arclength(...)` are refused by name: both replay or
+    root-find under a scan, where a host-side search cannot run. A steady solve runs each round as its own
+    solve, so there is no gradient through its round loop, and the search itself is host-side and not
+    differentiable in the mesh coordinates.
+
+    A **time march** (`u.t` or `u.tt`) re-pairs inside every implicit solve and stays **traced**: the
+    rounds are a `lax.while_loop` with the search as a host callback, so the march runs under `jit` and
+    differentiates in the form's parameters (`jax.grad` of a loss on the trajectory matches a central
+    difference of the full re-pairing march). The gradient is exact while each point keeps its main facet,
+    because the gap re-derives the closest point on that facet from the state; a point crossing to another
+    facet is a kink. The traced march needs the matrix-free Newton, the default (`jno.solve.newton()` runs
+    matrix-free here); `newton(direct=True)`, `reuse=True` or `ptc` assemble the tangent from the pairing's
+    node ids and march eagerly, theta only, refused with trainable parameters. `linear=`, `precond=`, `x0=`
+    and `span=` compose, and `time=` takes `theta`, `sdirk`, `bdf2` and `adaptive(...)` over them;
+    `bdf`, `rosenbrock`, `exponential` and `erk` are refused by name. The frozen pairing can miss a landing entirely: a
+    block sliding onto a disk's flank (`tests/test_fem_contact_time_march.py`) falls through it
+    unpaired, and re-paired it decelerates at the first step after the mesh-exact landing time, at every
+    step size tried; a first-order (`u.t`) block driven onto the disk lands at the same step.
 
 !!! warning "Scope — the frozen pairing (without `contact=`)"
     Small sliding — the pairing is frozen at build time, so a configuration that slides must be
@@ -708,5 +723,103 @@ u = fem.solve(contact=jno.solve.contact())     # the march is triggered by the f
     branches, so `newton(direct=True)` + `lu`/cuDSS works here (inactive contact contributes zeros in
     the data, which keeps the sparsity-keyed factorization caches valid). Under `contact=` the same
     blocks are rebuilt per round, and the equivalence is asserted against a **re-paired** table set.
+
+### Contact without a penalty constant — Nitsche, written in the form
+
+A penalty term `max(0, -c g)` makes `c` a physical parameter in disguise: the load at a given
+indentation and the penetration both move with it. **Nitsche's method** is consistent instead — the
+exact solution satisfies the discrete equations for any `γ0` above a stability threshold (Chouly &
+Hild, SIAM J. Numer. Anal. 51, 2013, eq. (2.6); Chouly, Hild & Renard, ESAIM M2AN 49, 2015, §2). It needs
+nothing new: it is a surface term built from the normal stress of the trial and the test function and a
+`min(·, 0)`. Against a **rigid flat** the gap is closed-form, so there is no `u.gap`, no pairing and no
+search:
+
+```python
+I = jno.np.identity(2)
+ε = lambda w, X: symgrad(w, X)
+σ = lambda e: lam * tr(e) * I + 2 * mu * e
+n, n_p = d.variable("arc", normals=True), jno.np.vector(0 * xs, -1 + 0 * xs)   # body, flat (y = 0)
+σn = lambda w: jno.np.einsum("...i,...ij,...j->...", n_p, σ(ε(w, [xs, ys])), n)
+γ = γ0 * E / h
+g, δg = ys + us[1], vs[1]                                                     # gap and its variation
+
+contact = -(θN / γ) * σn(us) * σn(vs) + (1 / γ) * jno.np.minimum(σn(us) + γ * g, 0) * (θN * σn(vs) + γ * δg)
+fem = jno.fem([inner(σ(ε(u, X)), ε(v, X), 2), contact, u(xt, yt) - (0.0, -δ)])
+```
+
+`θN = 1` is the symmetric (energy) form and needs the larger `γ0`, `θN = -1` the skew one, stable for any
+`γ0 > 0`, `θN = 0` the incomplete one. On an elastic cylinder pressed onto the flat (plane strain, patch
+spacing 0.02, about seven surface nodes across the patch), against Hertz (Johnson, *Contact Mechanics*
+§4.2), `γ0 = 100`:
+
+| | half-width | peak pressure | penetration |
+|---|---|---|---|
+| `θN = -1` | +2.4% | −0.5% | 1.2e-6 |
+| `θN = 0` | +1.0% | −0.8% | 1.2e-6 |
+| `θN = +1` | +2.2% | −1.0% | 1.3e-6 |
+| penalty, `c = 100 E/h` | +1.1% | −0.8% | 6.9e-6 |
+| penalty, `c = E/h` | +14% | −10% | 6.1e-4 |
+
+With `θN = 0` the load at a fixed indentation moves by 0.02% between `γ0 = 10` and `100`; the penalty
+reaches the same answer only as `c` grows, and `c` is then the knob that sets it. Small `γ0` is not
+free for the skew form: at `γ0 = 1` its load is 17% low on a finer patch (0.01), worse than the penalty
+at the same constant. The same term works in a `u.tt` form (a block dropped on the flat bounces off), with
+the trapezoidal rule. Pinned in `tests/test_fem_nitsche_contact.py`.
+
+!!! warning "Scope — Nitsche contact"
+    Frictionless, small strain, rigid flat (or any obstacle whose signed distance can be written as a
+    formula of `x + u`). A deformable pair needs `u.gap` with the normal stress of **both** bodies, which
+    is not wired yet.
+
+### Impact: no inertia on the contact face — `inertia.redistribute(tag)`
+
+With mass on the contact nodes the semi-discrete impact problem is ill-posed: a node stopped by the
+obstacle would lose its kinetic energy for good, so an energy-conserving march makes it bounce instead
+(Khenous, Laborde & Renard, Eur. J. Mech. A/Solids 27, 2008, §3). Nitsche contact is well-posed in
+space, but the trapezoidal rule of a `u.tt` form still chatters in the contact stress and moves the
+energy at each impact (Chouly, Hild & Renard, ESAIM M2AN 49, 2015, part 2, §4.1.2). The cure is a mass
+with no inertia in the normal direction on the contact face, asked for **on the inertia term**:
+
+```python
+inertia = rho * inner(u.bind(x=x, y=y, t=t).tt, v)
+fem = jno.fem([inertia.redistribute("bot"), stiffness, contact, ...])
+```
+
+The term's mass `M` becomes `M_r = Tᵀ M T` in the equation of motion, where `T` replaces each contact
+node's normal velocity by an extrapolation from nearby non-contact nodes, exact for affine fields (a
+velocity discretised differently from the displacement, the frame of Renard's singular dynamic method,
+J. Comput. Appl. Math. 234, 2010). So the contact-normal DOFs carry no inertia, `M_r` is positive
+semidefinite, and every affine velocity field keeps its kinetic energy: total mass, centre of gravity and
+inertia tensor are exact, per component. The tangential direction keeps its mass, and the kinematic row
+`u' = v` keeps the full one. KLR's own construction, the Frobenius-closest matrix with M's pattern, is not
+positive semidefinite in general (two negative eigenvalues on a P1 disk), which is why it is not used.
+The change is local and vanishes with h: on a 1 x 0.5 block the five lowest free frequencies move by at
+most 1.2% (P1) and 0.03% (P2) at h = 0.1, and 0.2% / 0.009% at h = 0.05.
+
+An elastic bar (roller sides, uniaxial strain) dropped on a rigid flat with Nitsche contact; exact: the
+bottom leaves after `2L/c = 1.724` and energy is conserved (h = 0.05, γ0 = 10, dt = 0.01):
+
+| | first lift-off | energy during the run | penetration |
+|---|---|---|---|
+| plain mass, `θN = -1 / 0 / +1` | 0.16 / 0.27 / 0.15 | −1.9 … +3.2% | 1.2e-3 |
+| redistributed, `θN = -1` | 1.740 | −0.17 … 0.00% | 7.8e-5 |
+| redistributed, `θN = 0` | 1.740 | −0.12 … +0.03% | 8.2e-5 |
+| redistributed, `θN = +1` | 1.740 | −0.04 … +0.13% | 8.8e-5 |
+
+Without the redistribution the bottom chatters off the flat long before the wave returns. With it, the
+lift-off time is off by about one step and converges with dt (1.732 at dt = 0.0025). `θN = -1` is slightly
+dissipative, as the energy identity of Chouly, Hild & Renard (part 1, Thm 2.10) predicts for `Θ ≠ 1`;
+`θN = +1` has the smallest energy error. Pinned in `tests/test_fem_mass_redistribution.py`.
+
+!!! warning "Scope — `inertia.redistribute`"
+    `T` is built once on the host from the reference mesh, so the mass is not differentiable in the
+    coordinates (a `u.tt` form refuses coordinate parameters anyway). `M_r` is linear in the assembled mass,
+    so a runtime or trainable density is redistributed again at every step and differentiates; on a coupled
+    form the marked field's block is redistributed and the others are kept. A linear
+    `jno.fem(matrix_free=True)` form is refused by name (a form with a contact law is assembled). The
+    contact-normal rows of the equation of motion are algebraic without inertia, and the trapezoidal rule
+    enforces them only as a step average: a start out of equilibrium there (a body load acting on the
+    contact nodes at t0) would flip its error's sign every step, so it is refused. A contact face that
+    covers the whole body has nothing to extrapolate from and is refused too.
 
 ---

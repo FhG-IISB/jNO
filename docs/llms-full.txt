@@ -398,15 +398,14 @@ call — `jno.fem` classifies each term by the region its symbols are bound to.
 function. By shape: `d.unknown.scalar()`, `d.unknown.vector(2, order=2)`, `d.unknown.matrix(2, 2,
 symmetric=True)` (n(n+1)/2 stored values per node, a full matrix in expressions); keywords `order=`,
 `space=`, `complex=`, `name=`. `constant=True` is ONE value over the domain: `u(xr, yr) - U` ties a field
-to it exactly, `U - g` pins it, a weak term carrying `U.test()` is an integral row. Equivalent older form:
+to it exactly, `U - g` pins it, a weak term carrying `U.test()` is an integral row. `d.fem_symbols(...)` is a
+deprecated spelling of the same field.
 
-`d.fem_symbols(value_shape=(), order=1, space=None, names=("u", "phi"))`
-
-- `value_shape=(2,)` → vector unknown (elasticity, velocity)
+- `d.unknown.vector(2)` → vector unknown (elasticity, velocity)
 - `order=k` → degree-`k` Lagrange (any `k ≥ 1`)
 - `space="RT"` (H(div)), `"N1curl"` (H(curl) — Maxwell, eddy currents), `"Argyris"`/`"Morley"`
   (C¹, plates/biharmonic), `"Hermite"` (1-D beam), `"P0"`
-- call `fem_symbols` **once per field** for coupled systems
+- call `d.unknown` **once per field** for coupled systems
 
 ### Boundary conditions are terms
 
@@ -584,7 +583,7 @@ is collocated at the mesh nodes with finite-difference stencils. No test functio
 no quadrature — and the solve is differentiable through `custom_root`, so it composes into inverse
 problems exactly like `fem.solve()`.
 
-`d.unknown()` is the strong-form counterpart of `fem_symbols()`: a valued P1 nodal field. Autodiff
+`d.unknown()` is a valued P1 nodal field, and `jno.fem` solves for the same object. Autodiff
 against a coordinate is meaningless on a discrete field, so the bound view's derivatives are
 **finite differences by default** — no `scheme=` needed.
 
@@ -1083,7 +1082,7 @@ import jax.numpy as jnp, numpy as np, jno
 run = jno.setup(__file__)
 
 d = jno.shape.rect(0, 0, 1, 1, size=0.18).domain()
-u, phi = d.fem_symbols()                                  # trial / test
+u = d.unknown(); phi = u.test()                                  # trial / test
 xi, yi, _ = d.variable("interior", split=True)
 xb, yb, _ = d.variable("boundary", split=True)
 ui, vi = u.bind(x=xi, y=yi), phi.bind(x=xi, y=yi)
@@ -1116,7 +1115,7 @@ pi, sigma, a_r, a_t = np.pi, 4.0, 2.0, 3.0
 sin = jno.np.sin
 
 d = jno.shape.rect(0, 0, 1, 1, size=0.22).domain()
-u, phi = d.fem_symbols()
+u = d.unknown(); phi = u.test()
 xi, yi, _ = d.variable("interior", split=True)
 xl, yl, _ = d.variable("left", split=True)
 xbo, ybo, _ = d.variable("bottom", split=True)
@@ -1153,7 +1152,7 @@ lam, mu = E * nu / (1.0 - nu**2), E / (2.0 * (1.0 + nu))       # plane stress
 inner, symgrad, trace = jno.np.inner, jno.np.symgrad, jno.np.trace
 
 d = jno.shape.rect(0, 0, L, H, size=0.5).domain()
-u, phi = d.fem_symbols(value_shape=(2,), order=2)              # P2 vector displacement
+u = d.unknown.vector(2, order=2); phi = u.test()              # P2 vector displacement
 xi, yi, _ = d.variable("interior", split=True)
 xl, yl, _ = d.variable("left", split=True)                     # clamped root
 xr, yr, _ = d.variable("right", split=True)                    # loaded tip
@@ -1182,7 +1181,7 @@ nu = 1.0
 dense = lambda A: jnp.asarray(A.todense()) if hasattr(A, "todense") else jnp.asarray(A)  # noqa: E731
 
 d = jno.shape.rect(0, 0, 1, 1, size=0.08).domain(time=(0.0, 0.05, 26))
-u, phi = d.fem_symbols()
+u = d.unknown(); phi = u.test()
 xi, yi, ti = d.variable("interior", split=True)
 xb, yb, _ = d.variable("boundary", split=True)
 xi0, yi0, _ = d.variable("initial", split=True)             # the t = t0 slice
@@ -1221,7 +1220,7 @@ eps = 0.15
 exact = lambda x: np.tanh((x - 0.5) / (np.sqrt(2.0) * eps))  # noqa: E731
 
 d = jno.shape.rect(0, 0, 1, 1, size=0.06).domain()
-u, phi = d.fem_symbols()
+u = d.unknown(); phi = u.test()
 xi, yi, _ = d.variable("interior", split=True)
 xl, yl, _ = d.variable("left", split=True)
 xr, yr, _ = d.variable("right", split=True)
@@ -1251,7 +1250,7 @@ import numpy as np, jno
 run = jno.setup(__file__)
 
 d = jno.shape.rect(0, 0, 1, 1, size=0.06).domain()
-u, phi = d.fem_symbols()
+u = d.unknown(); phi = u.test()
 xi, yi, _ = d.variable("interior", split=True)
 xb, yb, _ = d.variable("boundary", split=True)
 ui, vi = u.bind(x=xi, y=yi), phi.bind(x=xi, y=yi)
@@ -1279,7 +1278,7 @@ import jax, jax.numpy as jnp, numpy as np, optax, jno
 run = jno.setup(__file__)
 
 d = jno.shape.rect(0, 0, 1, 1, size=0.1).domain()
-u, phi = d.fem_symbols()
+u = d.unknown(); phi = u.test()
 xi, yi, _ = d.variable("interior", split=True)
 xb, yb, _ = d.variable("boundary", split=True)
 ui, vi = u.bind(x=xi, y=yi), phi.bind(x=xi, y=yi)
@@ -1312,7 +1311,7 @@ assert rel < 0.1
 ```python
 """FDM Poisson: the strong form, collocated at the mesh nodes.
 
-domain.unknown() is the strong-form counterpart of fem_symbols(). Autodiff is meaningless on
+domain.unknown() is a valued P1 nodal field. Autodiff is meaningless on
 a discrete nodal field, so the bound view's derivatives are finite differences by default —
 no scheme= needed. The Dirichlet condition is the same u(region) - g term jno.fem uses.
 """

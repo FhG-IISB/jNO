@@ -487,16 +487,25 @@ class TestArithmeticPreservation:
 
 class TestConflictingBindings:
     def test_conflicting_x_raises(self, cpu_only):
-        """Two views on one domain with the same name bound to different Variables of it raise ``ValueError`` on
-        arithmetic: which binding a derivative of the result reads would be ambiguous."""
+        """Two views on the same region with the same coord name bound to different Variables raise ``ValueError``
+        on arithmetic: which binding a derivative of the result reads would be ambiguous."""
+        H = 4
+        f = np.zeros((H, H), dtype=np.float32)
+        domain, a, x, y, _ = _make_spatial_setup(f)
+        u1 = a.field.bind(x=x, y=y)
+        u2 = a.field.bind(x=y, y=x)  # different Variable on the same region
+        with pytest.raises(ValueError, match="coord binding conflict"):
+            _ = u1 + u2
+
+    def test_cross_region_bindings_on_one_domain_keep_both(self, cpu_only):
+        """Two views on different regions of one domain combine and keep both in ``_coord_sets`` so ``jno.fem``
+        can detect and refuse mixed-region weak terms by name."""
         H = 4
         f = np.zeros((H, H), dtype=np.float32)
         domain, a, x, y, _ = _make_spatial_setup(f)
         xb, yb, _ = domain.variable("boundary")
-        u1 = a.field.bind(x=x, y=y)
-        u2 = a.field.bind(x=xb, y=yb)  # xb is a different Variable of the same domain
-        with pytest.raises(ValueError, match="coord binding conflict"):
-            _ = u1 + u2
+        u = a.field.bind(x=x, y=y) + a.field.bind(x=xb, y=yb)
+        assert [cv["x"] for cv in u._coord_sets] == [x, xb]
 
     def test_bindings_on_two_meshes_combine_and_keep_both(self, cpu_only):
         """Views on two different domains combine, each binding kept (``_coord_sets``): an interface condition

@@ -402,6 +402,7 @@ def derived(fn: Callable, *, inputs, on, every: str = "residual", params=None):
 
     def _field(obj, what):
         node = getattr(obj, "_expr", obj)
+        node = _unknown_symbol_of(node) or node  # a `d.unknown()` field stands for its trial symbol
         if getattr(node, "field_key", None) is None:
             raise TypeError(
                 f"jno.derived: {what} must be a trial function of this form (or a bound view of one, "
@@ -464,7 +465,7 @@ def _lower_unknowns(obj: Any, only: Any = None) -> Any:
 
     One object serves FEM and FDM: ``jno.fdm`` consumes the unknown's values, ``jno.fem`` its symbol.
     The substitution happens once, at the door, so every classification site downstream sees an ordinary
-    ``TrialFunction`` -- exactly what ``fem_symbols`` would have produced. A view's bound coordinates (the
+    ``TrialFunction`` -- the symbol the field was built from. A view's bound coordinates (the
     region of ``u(xb, yb) - g``) are carried over to the rewritten term.
 
     ``only(symbol) -> bool`` restricts the lowering to some unknowns: a coupling condition lowers the fields of
@@ -513,7 +514,7 @@ def _lower_unknowns(obj: Any, only: Any = None) -> Any:
     for n in nodes:
         # A nodal field's `.t` is the strong-form TemporalDerivative (a cross-step difference for jno.fdm);
         # the weak-form time derivative of a trial is a Jacobian in the time coordinate, which is what the
-        # fem_symbols view builds and what the transient classifier looks for. Checked before the early
+        # d.unknown() view builds and what the transient classifier looks for. Checked before the early
         # return below: a term whose only unknown sits under `.t` / `.tt` has nothing else to lower.
         if isinstance(n, TemporalDerivative) and has_unknown(n.target):
             mapping[n] = Jacobian(_lower_unknowns(n.target, only), [n.time_var])
@@ -524,6 +525,9 @@ def _lower_unknowns(obj: Any, only: Any = None) -> Any:
         cv = getattr(obj, "_coord_vars", None)
         if cv and "_coord_vars" not in getattr(out, "__dict__", {}):
             out._coord_vars = dict(cv)
+        sets = getattr(obj, "_coord_sets", None)  # every region the view's arithmetic combined (a mixed term)
+        if sets and "_coord_sets" not in getattr(out, "__dict__", {}):
+            out._coord_sets = list(sets)
         tie = getattr(obj, "_periodic_tie", None)  # `u(A) - u(B)`: the view is where the two regions survive
         if tie is not None:
             out._periodic_tie = tie
@@ -854,7 +858,10 @@ def _contains_network_call(constraint: Any) -> bool:
     system whose kernel re-evaluates the network at the quadrature points)."""
     from .utils.solver.parametric_helpers import _is_runtime_scalar_parameter
 
-    return any(isinstance(n, ModelCall) and not _is_runtime_scalar_parameter(n) for n in _walk(_bare(constraint)))
+    return any(
+        isinstance(n, ModelCall) and not _is_runtime_scalar_parameter(n) and _unknown_symbol_of(n) is None
+        for n in _walk(_bare(constraint))
+    )
 
 
 def _discover_domain(constraints: List[Any]):
@@ -893,9 +900,7 @@ def _lower_gauge_pin(pin: GaugePin, ties: Any = ()) -> Any:
     field = pin.field
     domain = getattr(field, "_domain", None)
     if domain is None:
-        raise ValueError(
-            "jno.fem: p.pin() needs a field from domain.fem_symbols(...); the pinned symbol carries no domain."
-        )
+        raise ValueError("jno.fem: p.pin() needs a field from domain.unknown(...); the pinned symbol carries no domain.")
     dim = int(domain.dimension)
     pts = _np.asarray(domain.mesh.points)[:, :dim]
     corner = pts.min(axis=0)  # deterministic gauge node: the mesh min-corner vertex...
@@ -1035,7 +1040,7 @@ def _build_mean_gauge_ops(fem_obj: "FEM", fields: List[Any]) -> tuple:
         start, stop = offsets[blk], offsets[blk + 1]
         order = int(getattr(field, "order", 1) or 1)
         key = getattr(field, "field_key", blk)
-        a, b = domain.fem_symbols(order=order, names=(f"_gauge{key}_a", f"_gauge{key}_b"))
+        a, b = domain.variational_symbols(order=order, names=(f"_gauge{key}_a", f"_gauge{key}_b"))
         co = domain.variable("interior", split=True)
         bind = {ax: co[i] for i, ax in enumerate(axes)}
         ai, bi = a.bind(**bind), b.bind(**bind)
@@ -1170,7 +1175,7 @@ def _order_of_element(element_type: str) -> int:
 def _field_keys(constraints: List[Any]) -> List[Any]:
     """Ordered distinct trial ``field_key``s across constraints (first appearance).
 
-    Each ``fem_symbols()`` call is one coupled field (its trial + test share a key).
+    Each ``d.unknown()`` call is one coupled field (its trial + test share a key).
     More than one key ⇒ a coupled / mixed multi-field problem."""
     keys: List[Any] = []
     seen: set = set()
@@ -1304,7 +1309,7 @@ Solution.__hash__ = None
 def _field_names(constraints: List[Any]) -> Dict[Any, str]:
     """``{field_key: symbol name}`` — so a diagnostic can say ``'v'`` rather than a block index."""
     out: Dict[Any, str] = {}
-    for c in constraints:
+    for c in _lower_unknowns(list(constraints)):  # a `d.unknown()` field is named as its trial symbol
         for n in _walk(_bare(c)):
             if isinstance(n, TrialFunction):
                 out.setdefault(getattr(n, "field_key", n.op_id), str(getattr(n, "name", "?")))
@@ -1315,7 +1320,7 @@ def _term_row_reach(classified: List[Any]) -> List[Tuple[Any, str, Any]]:
     """``[(field_key, support, region)]`` — whose ROWS each weak term populates, and over what.
 
     A term's row block is set by its **test** function, not its trial: ``-p * div(phi)`` populates the
-    displacement rows and the pressure *columns*. A ``(trial, test)`` pair from one ``fem_symbols()``
+    displacement rows and the pressure *columns*. A ``(trial, test)`` pair from one ``d.unknown()``
     call shares a ``field_key`` (``domain_class.py``), so these index the same blocks as
     :attr:`FEM.offsets`.
 
@@ -1852,7 +1857,18 @@ def _route_line(fem_obj, *, linear=None, precond=None, nonlinear=None, time=None
     _assembled = getattr(_op_, "jacobian", None) is not None and not getattr(_op_, "matrix_free", False)
     _newton = "newton (assembled tangent)" if _assembled else "newton-krylov (JFNK)"
     if mode == "transient":
-        step = _nm(time, "theta(1) backward-Euler")
+        # The default is whatever theta the block was assembled with: a `u.tt` block carries 1/2 (it must not
+        # be damped), a first-order one 1.
+        _md = getattr(_op_, "metadata", None) or {}
+        _th = float(_md.get("theta", 1.0)) if isinstance(_md, dict) else 1.0
+        step = _nm(
+            time,
+            "theta(1/2) trapezoidal"
+            if _th == 0.5
+            else f"theta({_th:g}) backward-Euler"
+            if _th == 1.0
+            else f"theta({_th:g})",
+        )
         inner = _nm(nonlinear, _newton) if not fem_obj.is_linear else _lin()
         return f"solve: transient · {step} · per step {inner}"
     if mode == "nonlinear":
@@ -3045,7 +3061,7 @@ class FEM:
         if keys is None or fk is None:
             raise TypeError(
                 "FEM.block_index: cannot resolve this object to a field block — pass the trial "
-                "symbol from d.fem_symbols() (or the integer block index)."
+                "field from d.unknown() (or the integer block index)."
             )
         if fk not in keys:
             raise KeyError(f"FEM.block_index: trial field {getattr(field, 'name', fk)!r} is not part of this system.")
@@ -4040,6 +4056,95 @@ class FEM:
                     "mechanism exists to remove. Pass `contact=`, or name a single main surface."
                 )
         _marches = bool(getattr(self._op, "history_specs", None) or getattr(self._op, "surface_history_specs", None))
+        if contact is not None and self._mode in ("transient", "complex_transient"):
+            # A time march re-pairs at EVERY time step (`run_transient_contact_march`): wrapping the whole
+            # march in the steady driver below would apply one configuration's pairing to every step.
+            if self._mode == "complex_transient":
+                raise NotImplementedError(
+                    "fem.solve(contact=...) on a complex time-dependent form is not implemented: the search "
+                    "projects a real displacement."
+                )
+
+            if solve_fn is not None:
+                raise NotImplementedError(
+                    "fem.solve(contact=..., solve_fn=...): a bring-your-own integrator owns the whole march, and the "
+                    "contact search has to run between its steps. Configure the per-step solve with `nonlinear=` / "
+                    "`linear=` / `precond=` instead."
+                )
+            from .utils.solver import timeschemes as _ts
+
+            # The contact march re-pairs inside every implicit solve the scheme asks the block for
+            # (`transient_contact_stepper`), so it takes any scheme that advances through `block.step`.
+            _base = getattr(time, "base", time)
+            _off = {
+                _ts._BDFScheme: "the variable-order BDF solves its steps with its own Newton, not the block's step",
+                _ts._RosenbrockScheme: "a Rosenbrock step linearises the residual itself, with no solve to re-pair in",
+                _ts._ExponentialScheme: "an exponential integrator is for a LINEAR block, and contact is nonlinear",
+                _ts._ERKScheme: "an explicit Runge-Kutta step evaluates the residual, with no implicit solve to re-pair in",
+            }
+            for _cls, _why in _off.items():
+                if isinstance(_base, _cls):
+                    raise NotImplementedError(
+                        f"fem.solve(contact=..., time={time!r}): {_why}. The contact march takes the schemes that "
+                        "step through the block: jno.solve.theta, sdirk, bdf2 and adaptive(...) over them."
+                    )
+            _unknown = sorted(set(kwargs) - {"save_ts", "values"})
+            if _unknown:
+                raise TypeError(f"fem.solve(contact=...) on a time march: unexpected argument(s) {_unknown}.")
+            if not (getattr(self._op, "is_nonlinear", None) and self._op.is_nonlinear()):
+                raise NotImplementedError(
+                    "fem.solve(contact=...) on this time march: its block was assembled as LINEAR, so the "
+                    "search has no residual to re-pair -- the contact law must depend on `u.gap(...)` inside "
+                    "the form (e.g. `max(0, -k * g) * inner(n, v)` on the secondary surface)."
+                )
+            from .solve import newton as _newton
+            from .utils.logger import get_logger
+            from .utils.solver.backend_blocks import _block_time_grid, window_block
+            from .utils.solver.contact_search import transient_contact_stepper
+            from .utils.solver.solver_api import compose_transient_step_solvers
+
+            # Default: the MATRIX-FREE Newton. It needs no tangent pattern, so the pairing rides in as traced
+            # values and the march is one traced program, under jit and grad (`transient_contact_stepper`); an
+            # assembled tangent builds its pattern from the pairing's node ids and marches eagerly instead.
+            # `linear=` / `precond=` configure that Newton's inner solve, as on any nonlinear march.
+            _spec = nonlinear if nonlinear is not None else _newton(direct=False)
+            _cfg = dict(getattr(_spec, "config", {}) or {})
+            if (
+                getattr(_spec, "name", None) == "newton"
+                and _cfg.get("direct", False) is None
+                and not (_cfg.get("reuse") or _cfg.get("ptc"))
+            ):
+                # `newton()`'s default assembles the tangent, whose pattern is built from the pairing's node ids:
+                # that would march eagerly, outside jit and grad. Same root, matrix-free: traced and differentiable.
+                get_logger().info(
+                    "fem.solve(contact=...) time march: jno.solve.newton() runs matrix-free (direct=False), so the "
+                    "march stays traced; pass direct=True for the assembled sparse-direct Newton (eager)."
+                )
+                _spec = _newton(**{**_cfg, "direct": False})
+            _lin, _nl = compose_transient_step_solvers(_spec, linear, precond, self, self._op, time)
+            _march = transient_contact_stepper(
+                self, contact, nonlinear_solve=_nl, linear_solve=_lin, theta=getattr(time, "theta", None), time=time
+            )
+            if x0 is not None or span is not None:  # march a window from a given state (checked here, once)
+                _window_grid = _block_time_grid(window_block(self._op, span, x0, who="fem.solve"))
+                if kwargs.get("save_ts") is None:
+                    kwargs = {**kwargs, "save_ts": _window_grid}
+
+            def _contact_stepper(block, args, save_ts):
+                return _march(window_block(block, span, x0, who="fem.solve"), args, save_ts)
+
+            _eager = getattr(_march, "eager", None)
+            if _eager is None:
+                return self._op.solve(_contact_stepper, **kwargs)
+            if self._op.runtime_parameter_exprs and not kwargs.get("values"):
+                raise NotImplementedError(
+                    f"fem.solve(contact=...) on this time march runs as a host loop ({_eager}), so it cannot be a "
+                    "deferred node that jno.core evaluates with trainable parameters. Use the default matrix-free "
+                    "Newton (drop `nonlinear=`, or `jno.solve.newton(direct=False)`), which marches traced and "
+                    "differentiates; or pass the parameter values to fem.solve(...)."
+                )
+            out = self._op.solve(_contact_stepper, **kwargs)
+            return out if kwargs.get("values") else out.fn()  # evaluated now, eagerly
         if contact is not None and not _marches:
             # The contact search owns the sequence of solves the way continuation does: each round is an
             # ordinary solve with the current pairing threaded on ``args``, and the loop re-runs the
@@ -4998,7 +5103,7 @@ class FEM:
 
         Modal analysis, buckling, EM cavity/waveguide resonances, photonic band structure::
 
-            u, v = d.fem_symbols(); ui, vi = u.bind(x=xi, y=yi), v.bind(x=xi, y=yi)
+            u = d.unknown(); v = u.test(); ui, vi = u.bind(x=xi, y=yi), v.bind(x=xi, y=yi)
             K = jno.fem([ui.x * vi.x + ui.y * vi.y])      # stiffness (no source term)
             lam, X = K.eigs(mass=[ui * vi], k=6)          # K x = λ M x  → λ = ω² (Neumann box)
 
@@ -5437,7 +5542,8 @@ class FEM:
         ``term`` is any weak term built from this domain's symbols; it does **not** have to be one of the
         terms this FEM was built from, so a diagnostic form — a sub-term, a different stress measure — can
         be assembled against an existing solution. On a transient problem a weak term is assembled at
-        ``t = 0``.
+        ``t = 0``; a state vector carries no rate, so a term with ``u.t`` is refused -- read the transient
+        part as ``fem.M @ du_dt``.
 
         **The integrand: a domain integral.** Drop the test function and the same call returns a scalar::
 
@@ -8442,6 +8548,9 @@ def fem(
 
             # `d.unknown()` fields became their trial symbols above: every lowering below sees TrialFunctions
             _terms = lowered
+            from .utils.solver.mass_redistribution import check_markers
+
+            check_markers(_terms)  # a `.redistribute(tag)` off an inertia term would be silently ignored
             _terms, _initial_used = lower_initial_values(lower_complex_terms(_terms))
             _terms = lower_integral_equations(_terms)
             out = _fem_impl(
@@ -9321,8 +9430,8 @@ def _fem_impl(
         # the identical form (tests/test_vpinn_integration.py::TestVpinnCoupledAsVector).
         raise NotImplementedError(
             "jno.fem: a VPINN (network trial) is single-field -- the lowering wraps one primary "
-            "unknown. Write the coupled system as ONE VECTOR field instead: `d.fem_symbols("
-            "value_shape=(n,))` with an n-output network, inter-field coupling as component terms "
+            "unknown. Write the coupled system as ONE VECTOR field instead: `d.unknown.vector(n)` "
+            "with an n-output network, inter-field coupling as component terms "
             "(`u[1] * v[0]`) and per-component sources (`f0 * v[0] + f1 * v[1]`). That is the same "
             "system and it trains. Fields needing DIFFERENT test spaces (a Taylor-Hood pair, say) "
             "have no route yet."
@@ -9358,13 +9467,6 @@ def _fem_impl(
         if multifield and periodic_ties:
             raise NotImplementedError(
                 "jno.fem: periodic ties on a coupled second-order-in-time form are not supported yet."
-            )
-        if any(isinstance(n, RegionMask) for b in volume_terms for n in _walk(b)):
-            raise NotImplementedError(
-                "jno.fem: per-region (RegionMask) integration on a second-order-in-time problem is not "
-                "wired yet — the region-grouping distributes the mask over the whole form, including the "
-                "u_tt mass term. Use a jno.fn indicator coefficient instead, e.g. (1 + k*ind)*(u.x*v.x + "
-                "u.y*v.y), which gives the same piecewise-material dynamics."
             )
         if couplings:
             # This route returns its augmented block without passing through `_finalize`, where a
@@ -10150,7 +10252,7 @@ def _fem_impl(
             "The lowering test-projects onto a spatial FE basis, so the time grid never enters the "
             "residual and an initial condition is discarded: it would train, on a problem that is not "
             "the one you wrote. Use an FE trial for a transient weak form (`u.t` with "
-            "`d.fem_symbols()`), or drive a time-dependent network as a collocation PINN through "
+            "`d.unknown()`), or drive a time-dependent network as a collocation PINN through "
             "`jno.core`, where the residual and the initial condition are both explicit losses."
         )
 
@@ -10161,7 +10263,7 @@ def _fem_impl(
         raise NotImplementedError(
             f"jno.fem: a VPINN (network trial) is supported on 1-D, 2-D and 3-D meshes; this domain "
             f"reports dimension {getattr(domain, 'dimension', None)!r}. Use an FEM trial "
-            "(`d.fem_symbols()` written against the same weak form), or a collocation PINN."
+            "(`d.unknown()` written against the same weak form), or a collocation PINN."
         )
     if is_vpinn and int(getattr(domain, "_batch_count", 1) or 1) > 1:
         # Built without complaint, it then died at evaluation on `Expected shape_vals_flat.ndim == 2`: the
@@ -10937,6 +11039,26 @@ def _assemble_second_order_time(
     if not mass2_raw:
         raise ValueError("jno.fem: second-order route found no `u_tt * phi` mass term.")
 
+    # `inertia.redistribute(tag)`: the marked inertia terms' mass is replaced in the EQUATION OF MOTION
+    # (the velocity block) by one with no inertia on the contact-normal DOFs. The kinematic row
+    # `M2 (u' - v) = 0` keeps the full mass: with the redistributed one its contact-normal rows would vanish
+    # and leave those velocities undetermined.
+    from .utils.solver.mass_redistribution import redistribution_tags as _rtags
+
+    for _t in damp_raw + stiff_raw:
+        if _rtags(_t):
+            raise ValueError(
+                f".redistribute({_rtags(_t)[0]!r}) is on a term that is not an inertia term; put it on "
+                "`rho * inner(u.tt, v)` alone, not on a sum that also holds damping or stiffness."
+            )
+    _red_terms: dict = {}
+    for _t in mass2_raw:
+        _tags = sorted(set(_rtags(_t)))
+        if len(_tags) > 1:
+            raise ValueError(f"an inertia term carries several `.redistribute` tags {_tags}; use one per term.")
+        if _tags:
+            _red_terms.setdefault(_tags[0], []).append(_t)
+
     # Raw (no-Dirichlet) physics blocks assembled natively; Dirichlet is applied explicitly to the 2N
     # augmented system below (row replacement, columns kept). Each group is returned as a pair of
     # callables ``op(args)`` / ``rhs(args)``: a parameter-free group's callable just returns its
@@ -10952,6 +11074,14 @@ def _assemble_second_order_time(
     # unstored operators and the augmented block below is applied, never stored. A nonlinear or parametric form
     # assembles as before (``jno.fem`` restores the flag when it returns).
     _mf = bool(_MATRIX_FREE[0]) and not is_nonlinear and not has_param
+    if _red_terms and _mf:
+        # `matrix_free=True` covers LINEAR u.tt forms only, and the contact law that redistribution exists for makes a
+        # form nonlinear (such a form is assembled, and redistributed, whatever the flag says).
+        raise NotImplementedError(
+            "inertia.redistribute(...) on a linear `jno.fem(matrix_free=True)` u.tt form is not wired: the "
+            "redistributed mass is built from the assembled one. Leave matrix_free out; a form with a contact law "
+            "is nonlinear and is assembled either way."
+        )
     _MATRIX_FREE[0] = _mf
 
     def _native_group(terms, bterms):
@@ -11002,6 +11132,37 @@ def _assemble_second_order_time(
     gm = _native_group(mass2_raw, {})  # u_tt -> M2 (mass; block-diagonal + couplings for multifield)
     n = int(gm["A0"].shape[0])
     dtype = gm["A0"].dtype
+
+    def _group_at(grp, args):  # a group's matrix at the runtime args (its static one when parameter-free)
+        return grp["op"](args) if grp["is_param"] else grp["A0"]
+
+    # `inertia.redistribute(tag)`: the equation-of-motion mass M2 - M_t + T^T M_t T, one fixed sparse map of
+    # the assembled values (`RedistributionPlan`), so a parametric density is mapped again each step.
+    _red_groups, _red_plan, _N_red = {}, None, None
+    if _red_terms:
+        from .utils.solver.mass_redistribution import redistribution_plan
+
+        _fkeys = list(getattr(domain, "_fem_native_field_keys", []) or [])
+        _field_of = {}
+        for _t, _ts in _red_terms.items():
+            _ks = {_field_key_of(_x) for _x in _ts}
+            if len(_ks) != 1 or (multifield and next(iter(_ks)) not in _fkeys):
+                raise ValueError(
+                    f".redistribute({_t!r}) marks inertia terms of {len(_ks)} fields; a contact surface takes the "
+                    "inertia off ONE displacement field: mark that field's inertia term alone."
+                )
+            _fi = _fkeys.index(next(iter(_ks))) if multifield else 0
+            _field_of[_t] = (_fi, int(gm["offs"][_fi]), int(gm["offs"][_fi + 1]))
+            _red_groups[_t] = _native_group(_ts, {})
+        _red_plan = redistribution_plan(domain, gm["A0"], {t: g["A0"] for t, g in _red_groups.items()}, _field_of)
+        _N_red = _red_plan.N
+
+    def _M_dyn_at(args):  # the mass of the equation of motion at the runtime args
+        M2 = _group_at(gm, args)
+        return M2 if _red_plan is None else _red_plan(M2, {t: _group_at(g, args) for t, g in _red_groups.items()})
+
+    M2_dyn = _M_dyn_at(None) if _red_plan is not None else gm["A0"]
+    _mass_param = gm.get("is_param", False) or any(g["is_param"] for g in _red_groups.values())
     Z = None if _mf else _bcoo_empty(n, n, dtype)  # the zero block / zero damping — sparse, so the 2N block never densifies
     gc = _native_group(damp_raw, {}) if damp_raw else None  # u_t -> C (damping)
     # A nonlinear spatial operator is assembled as a residual/jacobian below, not a linear K matrix.
@@ -11141,6 +11302,15 @@ def _assemble_second_order_time(
                 "supported; use a constant Dirichlet value."
             )
         M2, C = gm["A0"], (gc["A0"] if gc else Z)
+        # A runtime / trainable density or damping is re-formed from the args (it froze at the placeholder).
+        _C_param = gc is not None and gc["is_param"]
+
+        def _M2_at(args, _M2=M2):
+            return _group_at(gm, args) if gm["is_param"] else _M2
+
+        def _C_at(args, _C=C):
+            return _group_at(gc, args) if _C_param else _C
+
         sop, _sm, _soffs = assemble_fem_native(
             domain, stiff_raw, boundary_terms, [], [], vec=_vec_asm, quad_degree=quad_degree
         )
@@ -11154,13 +11324,26 @@ def _assemble_second_order_time(
                 f"nonlinear spatial assembly produced offsets {list(_soffs)} against the mass layout "
                 f"{gm['offs']} — a mixed-order coupling is not supported."
             )
-        M_aug = _dirichlet_M(_bcoo_block([(M2, 0, 0, 1.0), (M2, n, n, 1.0)], (2 * n, 2 * n), dtype))
-        rpe = dict(getattr(sop, "runtime_parameter_exprs", {}) or {})
+        M_aug = _dirichlet_M(_bcoo_block([(M2, 0, 0, 1.0), (M2_dyn, n, n, 1.0)], (2 * n, 2 * n), dtype))
+
+        def _M_aug_at(args):
+            return _dirichlet_M(
+                _bcoo_block([(_M2_at(args), 0, 0, 1.0), (_M_dyn_at(args), n, n, 1.0)], (2 * n, 2 * n), dtype)
+            )
+
+        rpe = {
+            **gm["rpe"],
+            **(gc["rpe"] if gc else {}),
+            **{k: v for g in _red_groups.values() for k, v in g["rpe"].items()},
+            **dict(getattr(sop, "runtime_parameter_exprs", {}) or {}),
+        }
 
         def _residual_aug(y, t=0.0, args=None):
             y = jnp.asarray(y).reshape(-1)
             u_, v_ = y[:n], y[n:]
-            r = jnp.concatenate([-(M2 @ v_), jnp.asarray(sop.residual(u_, args)).reshape(-1) + (C @ v_)])
+            r = jnp.concatenate(
+                [-(_M2_at(args) @ v_), jnp.asarray(sop.residual(u_, args)).reshape(-1) + (_C_at(args) @ v_)]
+            )
             if int(rows.shape[0]):  # u[d]=g on displacement rows, v[d]=0 on velocity rows (constant g)
                 r = r.at[rows].set(u_[rows] - g).at[rows + n].set(v_[rows])
             return r
@@ -11168,29 +11351,50 @@ def _assemble_second_order_time(
         def _jacobian_aug(y, t=0.0, args=None):
             y = jnp.asarray(y).reshape(-1)
             jn = _to_bcoo(sop.jacobian(y[:n], args))  # ∂N/∂u (BCOO — composed into the augmented block sparsely)
-            return _dirichlet_A(_bcoo_block([(M2, 0, n, -1.0), (jn, n, 0, 1.0), (C, n, n, 1.0)], (2 * n, 2 * n), dtype))
+            blocks = [(_M2_at(args), 0, n, -1.0), (jn, n, 0, 1.0), (_C_at(args), n, n, 1.0)]
+            return _dirichlet_A(_bcoo_block(blocks, (2 * n, 2 * n), dtype))
 
         meta = {"theta": 0.5, "second_order": True}
         if rpe:
             meta.update(runtime_parameter_names=list(rpe), nonaffine_operator=True)
+        _sop_contact = getattr(sop, "repair_contact", None) is not None and bool(getattr(sop, "contact_pairs", None))
+        if _sop_contact:
+            # the tangent's pattern follows the pairing: no host-side merge plan may be built on it
+            meta["pattern_moves"] = True
+        if _red_terms:
+            from .utils.solver.mass_redistribution import check_consistent_start
+
+            _r0 = np.asarray(_residual_aug(state0, t0))[n:]
+            check_consistent_start(_N_red, _r0, float(np.abs(np.asarray(sop.residual(jnp.zeros_like(u0)))).max()) or 1.0)
         block = SemidiscreteTimeBlock(
-            mass=lambda t, args=None, _M=M_aug: _M,
+            mass=(lambda t, args=None: _M_aug_at(args)) if _mass_param else (lambda t, args=None, _M=M_aug: _M),
             residual=_residual_aug,
             jacobian=_jacobian_aug,
             runtime_parameter_exprs=rpe,
             metadata=meta,
             **common,
         )
+        if _sop_contact:
+            # the spatial operator's host-side search, for `fem.solve(contact=...)`: it re-pairs per time step
+            # from the DISPLACEMENT, the first half of y = [u; v] (`run_transient_contact_march`)
+            block.repair_contact, block.contact_pairs = sop.repair_contact, dict(sop.contact_pairs)
+            block.contact_consistent = getattr(sop, "contact_consistent", frozenset())
+            block.contact_state_slice = (0, n)
     elif _mf:
         block = _matrix_free_second_order_block(gm["A0"], gc["A0"] if gc else None, gk["A0"], gk["b0"], rows, g, common)
     elif not has_param and not has_tv:
         # parameter-free, constant Dirichlet: assemble the augmented block once (the fast, common path)
         M2, C, K, F = gm["A0"], (gc["A0"] if gc else Z), gk["A0"], gk["b0"]
-        M_aug = _dirichlet_M(_bcoo_block([(M2, 0, 0, 1.0), (M2, n, n, 1.0)], (2 * n, 2 * n), dtype))
+        M_aug = _dirichlet_M(_bcoo_block([(M2, 0, 0, 1.0), (M2_dyn, n, n, 1.0)], (2 * n, 2 * n), dtype))
         A_aug = _dirichlet_A(_bcoo_block([(M2, 0, n, -1.0), (K, n, 0, 1.0), (C, n, n, 1.0)], (2 * n, 2 * n), dtype))
         c_aug = jnp.concatenate([jnp.zeros((n,), dtype), F])
         if nrows:
             c_aug = c_aug.at[rows].set(g).at[rows + n].set(0.0)
+        if _red_terms:
+            from .utils.solver.mass_redistribution import check_consistent_start
+
+            _r0 = np.asarray(A_aug @ state0 - c_aug)[n:]
+            check_consistent_start(_N_red, _r0, max(float(np.abs(np.asarray(F)).max()), float(np.abs(_r0).max()), 1e-300))
         block = SemidiscreteTimeBlock(
             M=M_aug, A=A_aug, affine_bias=c_aug, metadata={"theta": 0.5, "second_order": True}, **common
         )
@@ -11207,7 +11411,7 @@ def _assemble_second_order_time(
 
         def _M_of(args):
             M2 = gm["op"](args)
-            return _dirichlet_M(_bcoo_block([(M2, 0, 0, 1.0), (M2, n, n, 1.0)], (2 * n, 2 * n), dtype))
+            return _dirichlet_M(_bcoo_block([(M2, 0, 0, 1.0), (_M_dyn_at(args), n, n, 1.0)], (2 * n, 2 * n), dtype))
 
         def _forcing(t, args):
             f = jnp.concatenate([jnp.zeros((n,), dtype), gk["rhs"](args)])
@@ -11216,16 +11420,22 @@ def _assemble_second_order_time(
             return f + _tv_forcing(t) if has_tv else f  # driven-boundary g(t)/ġ(t) on the tv rows
 
         M2s, Cs, Ks = gm["A0"], (gc["A0"] if gc else Z), gk["A0"]
-        M_aug0 = _dirichlet_M(_bcoo_block([(M2s, 0, 0, 1.0), (M2s, n, n, 1.0)], (2 * n, 2 * n), dtype))
+        M_aug0 = _dirichlet_M(_bcoo_block([(M2s, 0, 0, 1.0), (M2_dyn, n, n, 1.0)], (2 * n, 2 * n), dtype))
         A_aug0 = _dirichlet_A(_bcoo_block([(M2s, 0, n, -1.0), (Ks, n, 0, 1.0), (Cs, n, n, 1.0)], (2 * n, 2 * n), dtype))
         c_dir = jnp.zeros((2 * n,), dtype).at[rows].set(g) if int(rows.shape[0]) else jnp.zeros((2 * n,), dtype)
+        if _red_terms:
+            from .utils.solver.mass_redistribution import check_consistent_start
+
+            _f0 = np.asarray(_forcing(t0, None))
+            _r0 = np.asarray(A_aug0 @ state0 - c_dir - _f0)[n:]
+            check_consistent_start(_N_red, _r0, max(float(np.abs(_f0).max()), float(np.abs(_r0).max()), 1e-300))
         rpe = {**gm["rpe"], **(gc["rpe"] if gc else {}), **gk["rpe"]}
         block = SemidiscreteTimeBlock(
             M=M_aug0,
             A=A_aug0,
             affine_bias=c_dir,
             operator_fn=(lambda t, args=None: _A_of(args)) if has_param else None,
-            mass_fn=((lambda t, args=None: _M_of(args)) if (has_param and gm["is_param"]) else None),
+            mass_fn=((lambda t, args=None: _M_of(args)) if (has_param and _mass_param) else None),
             forcing_vector_fn=lambda t, args=None: _forcing(t, args),
             runtime_parameter_exprs=rpe,
             metadata={"theta": 0.5, "second_order": True, "runtime_parameter_names": list(rpe), "nonaffine_operator": True},
@@ -11312,7 +11522,7 @@ def _matrix_free_second_order_block(M2, C, K, F, rows, g, common):
 # ---------------------------------------------------------------------------
 def _fe_symbols_bound(domain: Any):
     """``(ui, vi, axes)`` -- P1 trial/test bound to the domain's interior coordinates."""
-    u_sym, v_sym = domain.fem_symbols()
+    u_sym, v_sym = domain.variational_symbols()
     coords = domain.variable("interior", split=True)
     axes = ("x", "y", "z")[: int(domain.dimension)]
     ui = u_sym.bind(**{ax: coords[i] for i, ax in enumerate(axes)})

@@ -352,3 +352,32 @@ def test_theta_scheme_with_linear_slots_uses_its_own_step_matrix():
     a = np.asarray(fem.solve(time=jno.solve.theta(0.5)).fn())
     b = np.asarray(fem.solve(time=jno.solve.theta(0.5), linear=jno.solve.cg(), precond=jno.precond.jacobi()).fn())
     assert np.abs(a - b).max() < 1e-7 * np.abs(a).max()
+
+
+def test_a_nonlinear_surface_term_makes_a_first_order_march_nonlinear():
+    """Radiation ``c u^4`` on the boundary of a fast-conducting square, u(0) = 1.
+
+    The first-order route judged linearity on the VOLUME terms only, so this form was assembled linear at
+    u = 0, where ``u^4`` has no value and no slope: the march stayed at u = 1 whatever ``c`` was. Oracle:
+    for k -> oo the field is uniform and ``|Ω| u' = -|∂Ω| c u^4``, here ``u' = -4 c u^4``, stepped with the
+    same backward Euler; the march's distance to it is O(1/k) (1.3e-3, 1.3e-4, 1.3e-5 at k = 1e2, 1e3, 1e4)."""
+    from scipy.optimize import brentq
+
+    t_end, nt, c, k = 0.2, 21, 2.0, 1.0e4
+    d = jno.shape.rect(0, 0, 1, 1).sized(0.25).domain(time=(0.0, t_end, nt))
+    u, v = d.fem_symbols()
+    x, y, t = d.variable("interior", split=True)
+    xb, yb, tb = d.variable("boundary", split=True)
+    x0, y0, _ = d.variable("initial", split=True)
+    U, V = u.bind(x=x, y=y, t=t), v.bind(x=x, y=y, t=t)
+    grad = lambda w: jno.np.grad(w, [x, y])  # noqa: E731
+    radiation = c * u.bind(x=xb, y=yb, t=tb) ** 4 * v.bind(x=xb, y=yb, t=tb)
+    fem = jno.fem([U.t * V + k * jno.np.inner(grad(U), grad(V)), radiation, u(x0, y0) - 1.0])
+    assert not fem.is_linear
+
+    traj = fem.solve()
+    traj = np.asarray(traj.eval() if hasattr(traj, "eval") else traj)
+    dt, w = t_end / (nt - 1), [1.0]
+    for _ in range(nt - 1):
+        w.append(brentq(lambda z, _w=w[-1]: z + dt * 4 * c * z**4 - _w, 0.0, 1.0))
+    np.testing.assert_allclose(traj.mean(axis=1), w, rtol=1e-4)

@@ -38,6 +38,11 @@ jNO gains a finite-volume method. `jno.fvm` solves the same constraint list as `
 - A window copy of a transient block shares the block's compiled marches (the march cache keys scalars by value and leaves out the start state).
 - `jno.fem`: a phase-field (history) march written with `domain.unknown()` builds and solves like one written with `fem_symbols()`: `.bounds()` on an unknown, a state update or history read `H.i(-1)` of an unknown, and a history seeded from a coordinate formula `H0(x)` all failed. A repeated march of the same problem reuses its compiled scan and adaptive pilot step, and a staggered sweep is keyed by its fields' order and names, so `[u, d]` and `[d, u]` are different solvers.
 
+- `jno.fem`: a face operator (`jno.np.sqrtm(...)` on a bound trace) refused a first-order `d.unknown()` field ("found 0" unknowns); it takes a field of any order (#464).
+- `jno.fem`: `fem.eval(u.t * v, w)` returned `fem.eval(u.x * v, w)`, a silent wrong answer: the element kernel read the time variable as the first spatial direction. A state vector carries no rate, so a time derivative in a readout now raises and names `fem.M @ du_dt` (#403).
+- `jno.solve.theta(0.5)` (Crank–Nicolson) returned a Stokes pressure that alternated in sign for ever (relative error 1.5 on the grid, 5e2 adaptive; the velocity was right). A θ-step now stores the pressure it solves for, `θ p⁺ + (1−θ) pⁿ`: the pressure at `t + θΔt`, the midpoint for Crank–Nicolson (#291).
+- Docs: `g + shape.sdf(x, y) * net`, recommended for hard boundary conditions, makes a strong-form PINN of a second-order PDE converge to a wrong field (the exact distance is creased inside the domain). The guide and `Shape.sdf` say so and give a smooth R-function factor (#200).
+
 ### Changed
 - `jno.fdm` and `jno.fvm` share their constraint classification, DOF layout and parameter machinery in `jno._strong_form.StrongFormProblem`. `jno.fdm` behaves as before.
 - An automatic-differentiation derivative of a network or data expression that depends on no coordinate (`grad(net(rho), x)` with `rho` per-sample data) raises and names `.field.bind`, instead of returning exactly 0.

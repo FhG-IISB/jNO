@@ -58,20 +58,45 @@ def _stacked_bars(size=0.4, c=1.0e3):
 # The invariant the whole thing rests on
 # ----------------------------------------------------------------------------------------------
 def test_repairing_at_zero_displacement_reproduces_the_frozen_pairing(bitwise_backend):
-    """Bit-identical, not merely close. The search runs the same projection the build-time tables did,
-    so at ``u = 0`` it must land on the same facets with the same weights and the same ``g0``; asserted
-    through the residual, at two states, because that is what every consumer of the tables sees."""
+    """The search runs the same projection the build-time tables did, so at ``u = 0`` it must land on
+    the same facets with the same weights and the same ``g0``; asserted through the residual. To
+    round-off, not bit-identical: the re-paired gap re-derives its closest point in JAX (the consistent
+    gap), the frozen one reads the host's weights."""
     _, fem = _stacked_bars()
     op = fem._op
     n = int(op.size)
     tb = op.repair_contact(np.zeros(n))
+    frozen = np.asarray(op.residual(np.zeros(n), None)).reshape(-1)
+    repaired = np.asarray(op.residual(np.zeros(n), {"__gap_tables__": tb})).reshape(-1)
+    assert np.abs(frozen - repaired).max() <= 1e-13 * float(np.abs(frozen).max()), (
+        f"re-pairing at u=0 moved the residual by {np.abs(frozen - repaired).max():.3e}"
+    )
+
+
+def test_the_consistent_gap_reads_only_which_facet_from_the_tables():
+    """A re-paired gap takes the closest point on each paired facet from the STATE; the tables' weights
+    and ``g0`` are where the search found it. So tables searched at two states that pair the same
+    facets give the same residual at either state. With the weights frozen they did not: the residual
+    at a sliding state then depended on where the search had last looked."""
+    _, fem = _stacked_bars()
+    op = fem._op
+    n = int(op.size)
+    a = op.repair_contact(np.zeros(n))
+    state = np.zeros((n // 3, 3))
     rng = np.random.default_rng(0)
-    for state in (np.zeros(n), 0.02 * rng.standard_normal(n)):
-        frozen = np.asarray(op.residual(state, None)).reshape(-1)
-        repaired = np.asarray(op.residual(state, {"__gap_tables__": tb})).reshape(-1)
-        assert np.array_equal(frozen, repaired), (
-            f"re-pairing at u=0 moved the residual by {np.abs(frozen - repaired).max():.3e}"
-        )
+    for k in a:  # the main facets' nodes slide along the interface and dimple it; the secondary ones stay
+        ids = np.unique(np.asarray(a[k]["ids_full"]))
+        state[ids, :2] = (0.01, 0.006)
+        state[ids, 2] = 0.005 * rng.standard_normal(ids.size)  # so the gap reads WHERE on the facet
+    state = state.reshape(-1)
+    b = op.repair_contact(state)
+    for k in a:
+        assert np.array_equal(np.asarray(a[k]["ids_full"]), np.asarray(b[k]["ids_full"])), "re-paired: smaller state"
+        moved = np.abs(np.asarray(a[k]["w_full"]) - np.asarray(b[k]["w_full"])).max()
+        assert moved > 1e-4, f"the two searches found the same closest points ({moved:.1e}): nothing tested"
+    ra = np.asarray(op.residual(state, {"__gap_tables__": a})).reshape(-1)
+    rb = np.asarray(op.residual(state, {"__gap_tables__": b})).reshape(-1)
+    assert np.abs(ra - rb).max() <= 1e-12 * float(np.abs(rb).max()), f"moved by {np.abs(ra - rb).max():.3e}"
 
 
 def test_the_repaired_gap_does_not_double_count_the_displacement():
@@ -193,11 +218,12 @@ LAM_AL = E_AL * NU_AL / ((1 + NU_AL) * (1 - 2 * NU_AL))
 MU_AL = E_AL / (2 * (1 + NU_AL))
 
 
-def _al_contact_march(nsteps=4, c=1.0e3):
+def _al_contact_march(nsteps=4, c=1.0e3, shift=0.0):
     """Augmented-Lagrangian contact on a load path: a cap pressed onto a base, the Uzawa multiplier
     carried as a scalar SURFACE state through the tau march. This is the canonical form that marches
     (``lam.i(-1)`` step history plus a ``domain(tau=...)`` grid), so it is what ``contact=`` has to
-    compose with. The bonded oracle is ``-0.01`` -- half the platen's ``-0.02``, by symmetry."""
+    compose with. The bonded oracle is ``-0.01`` -- half the platen's ``-0.02``, by symmetry. ``shift``
+    moves the platen sideways too, so the cap slides across the base's facets and re-pairs."""
     inner, sym, trace = jno.np.inner, jno.np.symgrad, jno.np.trace
     d = jno.shape.regions(
         base=jno.shape.rect(0, 0, 1, 1, size=0.30), cap=jno.shape.rect(0, 1, 1, 2, size=0.16), conforming=False
@@ -222,7 +248,7 @@ def _al_contact_march(nsteps=4, c=1.0e3):
             lam.evolves(p),
             u(xb, yb)[0] - 0.0,
             u(xb, yb)[1] - 0.0,
-            u(xt, yt)[0] - 0.0,
+            u(xt, yt)[0] - shift,
             u(xt, yt)[1] - (-0.02),
         ]
     )

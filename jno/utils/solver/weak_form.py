@@ -767,6 +767,7 @@ def _is_obviously_nonlinear_in_unknown(domain, expr):
             "einsum",
             "real",
             "imag",
+            "redistribute",  # `inertia.redistribute(tag)`: the identity on the value, a mass modification
         }
 
         # A contraction/product wrapper (inner, einsum) of TWO unknown-dependent factors is a

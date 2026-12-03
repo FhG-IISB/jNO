@@ -250,7 +250,7 @@ def _field_symbol(expr):
     """The trial symbol behind a ``d.unknown()`` field, or ``expr`` itself.
 
     An unknown is a valued field in a view; what ``freeze`` / ``freeze_path`` pin is the trial symbol behind it,
-    the field ``fem_symbols()`` would have handed out (as ``u.test()`` and ``u.pin()`` reach it)."""
+    the field's own symbol (as ``u.test()`` and ``u.pin()`` reach it)."""
     symbol = getattr(getattr(expr, "model", None), "__dict__", {}).get("_unknown_symbol")
     return expr if symbol is None else symbol
 
@@ -669,7 +669,7 @@ class ScalarView(_DelegatesToPlaceholder):
         This drives a load path with a **precomputed field history** — one nodal field per step, from a
         prior solve or prescribed data — so the field history *is* the load (a one-way coupling)::
 
-            u, phi = d.fem_symbols(value_shape=(3,))
+            u = d.unknown.vector(3); phi = u.test()
             xi, yi, zi = d.variable("interior", split=True)[:3]
             g = f.bind(x=xi, y=yi, z=zi).freeze_path(field_frames)  # (n_load_steps, n_nodes)
             eigenstrain = beta * g * I3                             # a prescribed per-step eigenstrain
@@ -1865,7 +1865,7 @@ class ComplexPair:
 
     Unlike :class:`ComplexView` (which packs ``[re, im]`` into one Placeholder's
     last axis), each part here is an independent expression — the FEM-friendly
-    representation of a complex field built from real ``fem_symbols``::
+    representation of a complex field built from two real ``d.unknown()`` fields::
 
         E = Er.bind(x=x, y=y) + 1j * Ei.bind(x=x, y=y)      # -> ComplexPair
 
@@ -1903,7 +1903,7 @@ class ComplexPair:
     def initialize(self, value) -> "ComplexPair":
         """The complex field's starting value or initial state (see ``TrialFunction.initialize``): a complex
         number, a complex nodal array, or a formula (a complex constant in it is split into its real and
-        imaginary parts). Sets both real fields of a ``fem_symbols(complex=True)`` field."""
+        imaginary parts). Sets both real fields of a ``d.unknown(complex=True)`` field."""
         if isinstance(value, (Placeholder, ScalarView, VectorView, ComplexPair)):
             p = _as_pair(value)
             re, im = p._re, p._im
@@ -1914,7 +1914,7 @@ class ComplexPair:
             field = part._expr if isinstance(part, (ScalarView, VectorView)) else part
             if not hasattr(field, "initialize"):
                 raise TypeError(
-                    "initialize: only a field from fem_symbols(complex=True) has a starting value; this complex "
+                    "initialize: only a field from d.unknown(complex=True) has a starting value; this complex "
                     f"quantity's part is a {type(field).__name__}."
                 )
             field.initialize(0.0 if val is None else val)
@@ -3144,6 +3144,11 @@ class FieldViewWithPartials(ScalarView):
                     tie_tags, extra = prior, _tag_of_coord_vars(other_cv)
                 else:
                     tie_tags = (_tag_of_coord_vars(cv), _tag_of_coord_vars(other_cv))
+            elif conflict and _tag_of_coord_vars(cv) != _tag_of_coord_vars(other_cv):
+                # Two regions in one expression (`ui.x * vi.x - g * v.bind(x=xr, y=yr)`): no single binding
+                # describes it. Keep this side's binding and BOTH regions in `_coord_sets`, as the view of a FEM
+                # trial symbol does, so jno.fem sees the term as mixed and refuses it by name.
+                pass
             else:
                 merged = dict(cv)
                 for name, var in other_cv.items():

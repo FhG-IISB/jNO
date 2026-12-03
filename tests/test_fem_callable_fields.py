@@ -69,6 +69,9 @@ def test_positional_call_authoring_matches_d_form():
 
 def test_call_without_coords_raises():
     d = jno.domain(box(0.0, 0.0, 1.0, 1.0))
+    with pytest.raises(RuntimeError, match="no mesh yet"):
+        d.unknown()  # a field's values live on mesh nodes
+    d.build_mesh(0.5)
     u, phi = d.fem_symbols()
     with pytest.raises(TypeError):
         u()
