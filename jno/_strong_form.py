@@ -36,6 +36,24 @@ def _rtol(dtype=None) -> float:
     return float(np.sqrt(np.finfo(jnp.result_type(float) if dtype is None else dtype).eps))
 
 
+def _is_wrapper(x):
+    """A paramax wrapper (what ``Model.constrain`` stores in place of a parameter's array)."""
+    import paramax
+
+    return isinstance(x, paramax.AbstractUnwrappable)
+
+
+def _unwrapped(module):
+    """``module`` with its paramax wrappers resolved, so the physics reads a ``.constrain(fn)``ed parameter as
+    ``fn(raw)``, the value ``jno.core``'s forward pass gives it. Read raw, the wrapper reached the arithmetic
+    (an eager solve: "multiply requires ndarray") or a dtype lookup (a solve inside ``jno.core``)."""
+    import paramax
+
+    if module is None or not any(_is_wrapper(x) for x in jax.tree_util.tree_leaves(module, is_leaf=_is_wrapper)):
+        return module
+    return paramax.unwrap(module)
+
+
 def _unwrap(node):
     return getattr(node, "_expr", node)  # view -> underlying Placeholder
 
@@ -418,6 +436,9 @@ class StrongFormProblem:
         ``f.initialize(constant(1.0))`` solved with f = 0 and no error. Resolve the initializer the way
         ``jno.fem`` does; a value set by hand (not all zero) is kept."""
         value = getattr(module, "value", None)
+        wrapped = _is_wrapper(value) and bool(getattr(value, "args", ()))
+        if wrapped:  # `.constrain(fn)`: the initial value belongs to the raw array the transform reads
+            value = value.args[0]
         if (
             value is None
             or not getattr(model, "_is_parameter", False)
@@ -435,13 +456,15 @@ class StrongFormProblem:
             return module
         import equinox as eqx
 
-        return eqx.tree_at(lambda m: m.value, module, jnp.reshape(jnp.asarray(init, value.dtype), jnp.shape(value)))
+        where = (lambda m: m.value.args[0]) if wrapped else (lambda m: m.value)
+        return eqx.tree_at(where, module, jnp.reshape(jnp.asarray(init, value.dtype), jnp.shape(value)))
 
     def _nodal_module(self, module):
         """``module``, with a value of one entry per node (``(N,)``) shaped ``(N, 1)``: a per-node scalar field,
         laid out like every other one in the strong form. As ``(N,)`` it broadcast against an ``(N, 1)``
         derivative to ``(N, N)``. Applied to every module an evaluation reads, stored or injected, so a value
-        evaluates the same whichever route it takes."""
+        evaluates the same whichever route it takes; a ``.constrain``ed one reads its constrained value."""
+        module = _unwrapped(module)
         value = getattr(module, "value", None)
         if value is None or np.ndim(value) != 1 or np.shape(value)[0] != self._N:
             return module
@@ -468,7 +491,7 @@ class StrongFormProblem:
 
     def _current_params(self):
         """``{layer_id: module}`` of every trainable parameter at its current value."""
-        return {lid: n.model.module for lid, n in self._trainable_params().items()}
+        return {lid: _unwrapped(n.model.module) for lid, n in self._trainable_params().items()}
 
     def _live_params(self):
         """Parameter values an evaluator applies when it is CALLED, over the ones it was built with: the
@@ -497,6 +520,7 @@ class StrongFormProblem:
             if not getattr(n.model, "_is_parameter", False):  # a network: every floating-point weight
                 probe[lid] = jax.tree_util.tree_map(lambda x: moved(x) if eqx.is_inexact_array(x) else x, m)
                 continue
+            m = _unwrapped(m)  # a `.constrain`ed parameter: probe near its constrained value
             probe[lid] = eqx.tree_at(lambda mm: mm.value, m, moved(m.value))
         saved = getattr(self, "_perturbation", None)
         self._perturbation = probe
@@ -704,7 +728,7 @@ class StrongFormProblem:
             return value
         import equinox as eqx
 
-        module = node.model.module
+        module = _unwrapped(node.model.module)  # `value` is the constrained value: it replaces the wrapper whole
         return eqx.tree_at(lambda m: m.value, module, jnp.asarray(value).astype(module.value.dtype))
 
     def _require_real(self, value, what):
