@@ -139,6 +139,7 @@ def assemble_fem_nonnodal(
     from .fem_utils import (
         _infer_fields,
         _lower_statefield_to_trial,
+        _scatter_add_flat_jit,
         _test_field_index,
         bcoo_eliminate_dirichlet,
         bcoo_zero_rows_cols,
@@ -1246,12 +1247,13 @@ def assemble_fem_nonnodal(
                         local["neural_coefficients"] = _nt
                     return _integrate_term(domain, e, local, qw * meas)  # (ndof of the test field,)
 
-                elem = _elem_map(  # (n_cells, ndof_tfi)
-                    _cell,
-                    (jnp.arange(n_cells),),
-                    _cell_chunk_of(n_cells, int(cdofs[tfi].shape[1]), int(cdofs[tfi].shape[1]), _chunk_setting),
-                )
-                R = R.at[cdofs[tfi].reshape(-1)].add(elem.reshape(-1).astype(R.dtype))
+                _cells_all = jnp.asarray(np.arange(n_cells, dtype=np.int32))
+                _chunk_r = _cell_chunk_of(n_cells, int(cdofs[tfi].shape[1]), int(cdofs[tfi].shape[1]), _chunk_setting)
+                if n_cells > 0:
+                    R = _elem_map(_cell, (_cells_all,), _chunk_r, scatter=(R, cdofs[tfi]))
+                else:
+                    elem = _elem_map(_cell, (_cells_all,), _chunk_r)
+                    R = _scatter_add_flat_jit(R, cdofs[tfi], elem)
             for g in _GS["groups"] if with_gsurf else ():  # general boundary integrands
                 la, lbs = _facet_inputs(g, u_flat)
 
@@ -2057,7 +2059,7 @@ def assemble_fem_nonnodal(
                     return jax.jacfwd(_res_sum)(la[_s])
 
                 _lc = _lcells[tfi]  # None: every cell
-                _cells_g = jnp.arange(n_cells) if _lc is None else jnp.asarray(_lc)
+                _cells_g = jnp.asarray(np.arange(n_cells, dtype=np.int32)) if _lc is None else jnp.asarray(_lc)
                 Ke = _elem_map(  # (n_cells, n_test_tfi, n_group_cols)
                     _ke,
                     (_cells_g, _local_u if _lc is None else _local_u[_lc]),
@@ -2066,7 +2068,7 @@ def assemble_fem_nonnodal(
                     ),
                 )
                 if _acc is not None:
-                    _acc = _acc.at[_vinv[gi]].add(Ke.reshape(-1).astype(_acc.dtype))
+                    _acc = _scatter_add_flat_jit(_acc, _vinv[gi], Ke)
                 else:
                     data_l.append(Ke.reshape(-1))
                 if elements:
@@ -2110,7 +2112,7 @@ def assemble_fem_nonnodal(
                     ),
                 )
                 if _acc is not None:
-                    _acc = _acc.at[_vinv[len(_groups) + sgi]].add(Kf.reshape(-1).astype(_acc.dtype))
+                    _acc = _scatter_add_flat_jit(_acc, _vinv[len(_groups) + sgi], Kf)
                 else:
                     data_l.append(Kf.reshape(-1))
                 if elements:

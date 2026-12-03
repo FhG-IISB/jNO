@@ -78,6 +78,7 @@ from .fem_utils import (
     _collect_region_mask_names,
     _collect_tag_mask_names,
     _eval_integrand,
+    _gather_rows_jit,
     _gather_temporal_tags,
     _infer_fields,
     _lower_statefield_to_trial,
@@ -1862,11 +1863,17 @@ def assemble_fem_native(
         return (_point_shape or PointShape(_cell_type, pts_p1, cells_p1, cells_f_all[0], dim)), cdofs[0]
 
     # Per-field cell DOF index arrays: (n_cells, n_local_i * vec_i)
-    cdofs = []
-    for i in range(len(fields)):
-        comp = jnp.arange(vecs[i])
-        cd = offs[i] + cells_f_j[i][:, :, None] * vecs[i] + comp[None, None, :]
-        cdofs.append(cd.reshape(n_cells, -1))
+    cdofs = [
+        jnp.asarray(
+            (
+                offs[i]
+                + np.asarray(cf, dtype=np.int32)[:, :, None] * vecs[i]
+                + np.arange(vecs[i], dtype=np.int32)[None, None, :]
+            ).reshape(n_cells, -1)
+        )
+        for i, cf in enumerate(cells_f_all)
+    ]
+    _all_cells_np = np.arange(n_cells, dtype=np.int32)
 
     # ---- dynamic topology -----------------------------------------------------------------------
     # Connectivity is baked into the traced program by default. A march that RECONNECTS (PFEM alpha
@@ -4826,7 +4833,7 @@ def assemble_fem_native(
             # Connectivity and geometry resolve the same way, out of the same `args`: both are values this
             # evaluation may be HANDED, rather than ones the compiled program was built around.
             cl_d, clf_d, cd_d, cad_d, par_d, lf_d = _apply_topology(args)
-            local_all = u_flat[cad_d]  # (n_cell, n_local_all)
+            local_all = _gather_rows_jit(u_flat, cad_d)  # (n_cell, n_local_all)
             pts_dyn = _apply_coord_params(pts_j, args)  # trainable coords -> differentiable geometry
 
             _emesh = _element_mesh()  # an eager multi-device solve splits the cells (sharding.py)
@@ -4836,7 +4843,7 @@ def assemble_fem_native(
                     c, la, _e, _t, _r, t, args, pts_dyn, cl_d, clf_d
                 )
                 lc = _live_cells(tfi)  # None: every cell
-                cells_t = jnp.arange(n_cells) if lc is None else jnp.asarray(lc)
+                cells_t = jnp.asarray(_all_cells_np) if lc is None else jnp.asarray(lc)
                 rows_t = cd_d[tfi] if lc is None else cd_d[tfi][lc]
                 if _emesh is None:
                     R = _elem_map(
@@ -5311,7 +5318,7 @@ def assemble_fem_native(
             # Same resolution as the residual: the tangent must linearize the SAME function the
             # residual evaluates, so it must read the SAME connectivity.
             cl_d, clf_d, cd_d, cad_d, par_d, lf_d = _apply_topology(args)
-            local_all = u_flat[cad_d]  # (n_cell, n_local_all)
+            local_all = _gather_rows_jit(u_flat, cad_d)  # (n_cell, n_local_all)
             pts_dyn = _apply_coord_params(pts_j, args)  # trainable coords -> differentiable geometry
 
             def _emit(flat, rows_fn, cols_fn, cells_fn=None):
@@ -5353,11 +5360,10 @@ def assemble_fem_native(
                     return Ke if _o is None else _symmetrise_own_block(Ke, _o[0], _o[1])
 
                 _lc = _live_cells(tfi)  # None: every cell (see `_dead_dofs`)
-                _cells_t = jnp.arange(n_cells) if _lc is None else jnp.asarray(_lc)
+                _cells_t = jnp.asarray(_all_cells_np) if _lc is None else jnp.asarray(_lc)
                 _n_t = int(_cells_t.shape[0])
                 _la_t = local_all if _lc is None else local_all[_lc]
                 _cd_t = cd_d[tfi] if _lc is None else cd_d[tfi][_lc]
-                _cad_t = cad_d[:, sel] if _lc is None else cad_d[_lc][:, sel]
                 _chunk_v = _cell_chunk(_n_t, cd_d[tfi].shape[1], int(sel.shape[0]))
                 if diag:
                     # per cell: the block's entries at (row a, the column holding the same global DOF)
@@ -5448,6 +5454,7 @@ def assemble_fem_native(
                     (_cells_t, _la_t),
                     _chunk_v,
                 )
+                _cad_t = cad_d[:, sel] if _lc is None else cad_d[_lc][:, sel]
                 _emit(
                     Ke.reshape(-1),
                     lambda _K=Ke, _r=_cd_t: jnp.broadcast_to(_r[:, :, None], _K.shape).reshape(-1),
@@ -5659,14 +5666,29 @@ def assemble_fem_native(
                 return cat(rows_l, jnp.int32), cat(cols_l, jnp.int32), jnp.concatenate(data_l), cat(cell_l, jnp.int32)
             if _plan is not None:
                 if _acc[0] is None:  # no terms -> empty operator
-                    return jsparse.BCOO((jnp.zeros((0,), u_flat.dtype), jnp.zeros((0, 2), jnp.int32)), shape=(total, total))
+                    return jsparse.BCOO(
+                        (jnp.zeros((0,), u_flat.dtype), jnp.zeros((0, 2), jnp.int32)),
+                        shape=(total, total),
+                        indices_sorted=True,
+                        unique_indices=True,
+                    )
                 # ~12x fewer stored triplets, INSIDE the trace -- so it reaches the nonlinear Jacobian
                 # and the per-step/parametric re-assemblies, not just eager assembly. The host-decided
                 # plan makes this an O(nnz) scatter-add rather than an O(nnz log nnz) sort, which
                 # matters because it runs once per Newton step / timestep / parameter value.
-                return jsparse.BCOO((_acc[0], _plan[0]), shape=(total, total))
+                return jsparse.BCOO(
+                    (_acc[0], _plan[0]),
+                    shape=(total, total),
+                    indices_sorted=True,
+                    unique_indices=True,
+                )
             if not data_l:  # no terms -> empty operator
-                return jsparse.BCOO((jnp.zeros((0,), u_flat.dtype), jnp.zeros((0, 2), jnp.int32)), shape=(total, total))
+                return jsparse.BCOO(
+                    (jnp.zeros((0,), u_flat.dtype), jnp.zeros((0, 2), jnp.int32)),
+                    shape=(total, total),
+                    indices_sorted=True,
+                    unique_indices=True,
+                )
             data = jnp.concatenate(data_l)
             if _idx_static is not None:
                 idx = _idx_static
@@ -6044,10 +6066,19 @@ def assemble_fem_native(
         # held at 0. First in the list, so a condition the problem states on such a node wins (last wins).
         pairs.extend(_region_field_pins())
 
+        _bnodes_cache: Dict[Tuple[int, str], List[int]] = {}
+
+        def _cached_bnodes(fidx: int, region: str) -> List[int]:
+            key = (fidx, region)
+            hit = _bnodes_cache.get(key)
+            if hit is None:
+                hit = _bnodes_cache[key] = _boundary_node_ids(fidx, region)
+            return hit
+
         def _row_dofs(fidx, region, comp):
             vt = vecs[fidx]
             comps = range(vt) if comp is None else [int(comp)]
-            return [int(offs[fidx] + nid * vt + c) for nid in _boundary_node_ids(fidx, region) for c in comps]
+            return [int(offs[fidx] + nid * vt + c) for nid in _cached_bnodes(fidx, region) for c in comps]
 
         for _row_i, (field_key, region, comp, value, value_node) in enumerate(dirichlet_raw):
             fidx = field_index.get(field_key)
@@ -6062,7 +6093,7 @@ def assemble_fem_native(
             if value_node is not None and _is_temporal_value_node(value_node):
                 vt = vecs[fidx]
                 pts_all = np.asarray(pts_f_all[fidx])
-                nids = list(_boundary_node_ids(fidx, region))
+                nids = list(_cached_bnodes(fidx, region))
                 coords = jnp.asarray(pts_all[np.asarray(nids, dtype=int)]) if nids else jnp.zeros((0, dim))
                 per = _time_value_components(value_node, coords, vt, comp, region)
                 if per == vt and vt > 1:
@@ -6093,7 +6124,7 @@ def assemble_fem_native(
                 continue  # a net-valued Dirichlet is (re-)built per args in _dirichlet_pairs_at
             vt = vecs[fidx]
             pts_all = pts_f_all[fidx]
-            nids = list(_boundary_node_ids(fidx, region))
+            nids = list(_cached_bnodes(fidx, region))
             # Evaluate g on ALL of the region's boundary nodes at once. Doing it per node meant one
             # traced evaluation and one device->host sync per node -- 14.6k of each on a 75k-node
             # mesh, and the largest single cost in assembly. ``_eval_value_node_at`` already takes a
@@ -7020,9 +7051,10 @@ def assemble_fem_native(
         # per step for the whole march. Compressing here is the single highest-leverage site.
         M, A = compress_eager(M), compress_eager(A)
         if temporal_tags:
-            free_mask = jnp.ones((total,), dtype=zeros.dtype)
+            _fm = np.ones((total,), dtype=np.asarray(zeros).dtype)
             if d_dofs is not None:
-                free_mask = free_mask.at[d_dofs].set(0.0)
+                _fm[np.asarray(d_dofs, dtype=np.intp)] = 0.0
+            free_mask = jnp.asarray(_fm)
 
             def forcing_vector_fn(t, args=None, _c0=c0, _mask=free_mask):
                 return _mask * (-spatial_res(zeros, t) - _c0)

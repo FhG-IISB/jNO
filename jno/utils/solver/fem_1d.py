@@ -53,7 +53,7 @@ derivative, since a 0D facet has no element to differentiate over.
 
 from __future__ import annotations
 
-from functools import lru_cache
+from functools import lru_cache, partial
 from typing import Any, Dict, List, NamedTuple, Tuple
 
 import jax
@@ -65,9 +65,9 @@ from jax.flatten_util import ravel_pytree
 from ..sets import unique_values
 from .fem_utils import (
     _eval_integrand,
+    _is_cpu_array,
     bcoo_eliminate_dirichlet,
     bcoo_set_dirichlet_rows,
-    bcoo_set_unit_diag,
     bcoo_zero_rows,
     bcoo_zero_rows_cols,
     compress_eager,
@@ -731,6 +731,51 @@ def _make_residual(
     return residual
 
 
+@partial(jax.jit, static_argnames=("shape", "in_place"))
+def _dirichlet_bcoo_core(data, indices, b, dofs, vals, *, shape: Tuple[int, int], in_place: bool):
+    """Fused symmetric Dirichlet elimination on BCOO arrays.
+
+    Computes ``b - A @ e``, local diagonal scales ``s``, zeroes constrained rows/cols, and — when
+    ``in_place`` (the incoming ``A`` already has ``unique_indices=True``) — updates existing
+    constrained diagonal entries in place so sortedness/uniqueness are preserved without appending
+    duplicates."""
+    n = shape[0]
+    A_in = jsp.BCOO((data, indices), shape=shape)
+    e = jnp.zeros(n, b.dtype).at[dofs].set(vals)
+    b_out = b - A_in @ e
+    ii, jj = indices[:, 0], indices[:, 1]
+    is_diag = ii == jj
+    abs_data = jnp.abs(data)
+    diag0 = jnp.zeros(n, abs_data.dtype).at[ii].add(jnp.where(is_diag, abs_data, 0.0))
+    fallback = jnp.mean(abs_data) if data.shape[0] else jnp.asarray(1.0, abs_data.dtype)
+    s_dofs = jnp.where(diag0[dofs] > 0.0, diag0[dofs], fallback)
+    isd = jnp.zeros(n, dtype=bool).at[dofs].set(True)
+    keep = (~isd[ii]) & (~isd[jj])
+    zeroed = jnp.where(keep, data, jnp.zeros_like(data))
+    b_out = b_out.at[dofs].set(vals * s_dofs.astype(b.dtype))
+    if not in_place:
+        return zeroed, b_out, s_dofs, None
+    s_all = jnp.ones(n, diag0.dtype).at[dofs].set(s_dofs)
+    out_data = jnp.where(is_diag & isd[ii], s_all[ii].astype(data.dtype), zeroed)
+    has_diag = jnp.zeros(n, dtype=bool).at[ii].max(is_diag)
+    return out_data, b_out, s_dofs, ~has_diag[dofs]
+
+
+@jax.jit
+def _append_diag_bcoo(data, indices, dofs, diag_vals):
+    """Append ``(dofs, dofs, diag_vals)`` entries to BCOO buffers in one compiled kernel."""
+    eye_idx = jnp.stack([dofs, dofs], axis=1).astype(indices.dtype)
+    return jnp.concatenate([data, diag_vals.astype(data.dtype)]), jnp.concatenate([indices, eye_idx])
+
+
+@jax.jit
+def _append_indexed_diag_bcoo(data, indices, dofs, s_dofs, miss_idx):
+    """Select missing ``(dofs[miss_idx], s_dofs[miss_idx])`` and append in one compiled kernel."""
+    md = dofs[miss_idx]
+    eye_idx = jnp.stack([md, md], axis=1).astype(indices.dtype)
+    return jnp.concatenate([data, s_dofs[miss_idx].astype(data.dtype)]), jnp.concatenate([indices, eye_idx])
+
+
 def _apply_dirichlet_symmetric(A, b, dirichlet_pairs: List[Tuple[int, float]]):
     """Symmetric Dirichlet elimination on a linear system ``A u = b``.
 
@@ -760,30 +805,67 @@ def _apply_dirichlet_symmetric(A, b, dirichlet_pairs: List[Tuple[int, float]]):
     direct solve, where scaling buys nothing."""
     if not dirichlet_pairs:
         return A, b
-    dofs = jnp.asarray([p[0] for p in dirichlet_pairs], dtype=jnp.int32)
-    vals = jnp.asarray([p[1] for p in dirichlet_pairs], dtype=b.dtype)
+    dedup = {int(p[0]): p[1] for p in dirichlet_pairs}
+    dofs_np = np.fromiter(dedup.keys(), dtype=np.int32, count=len(dedup))
+    b_arr = jnp.asarray(b)
     if hasattr(A, "indices"):  # BCOO (native 2D/3D assembler) — keep it sparse, never densify
-        e = jnp.zeros(A.shape[0], b.dtype).at[dofs].set(vals)  # the known-column lift
-        b = b - A @ e  # carry the known columns to the load (a BCOO matvec, no dense column slice)
-        ii, jj = A.indices[:, 0], A.indices[:, 1]
-        diag0 = jnp.zeros(A.shape[0], jnp.abs(A.data).dtype).at[ii].add(jnp.where(ii == jj, jnp.abs(A.data), 0.0))
-        fallback = jnp.mean(jnp.abs(A.data))
-        s_all = jnp.ones(A.shape[0], diag0.dtype)
-        s_all = s_all.at[dofs].set(jnp.where(diag0[dofs] > 0.0, diag0[dofs], fallback))
-        A = bcoo_set_unit_diag(bcoo_zero_rows_cols(A, dofs), dofs)
-        A = jsp.BCOO(
-            (
-                jnp.where(A.indices[:, 0] == A.indices[:, 1], A.data * s_all[A.indices[:, 0]].astype(A.data.dtype), A.data),
-                A.indices,
-            ),
-            shape=A.shape,
+        dofs = jnp.asarray(dofs_np, dtype=jnp.int32)
+        vals = jnp.asarray(list(dedup.values()), dtype=b_arr.dtype)
+        in_place = bool(getattr(A, "unique_indices", False))
+        out_data, b_out, s_dofs, missing = _dirichlet_bcoo_core(
+            A.data,
+            A.indices,
+            b_arr,
+            dofs,
+            vals,
+            shape=tuple(int(s) for s in A.shape),
+            in_place=in_place,
         )
-        b = b.at[dofs].set(vals * s_all[dofs].astype(b.dtype))
-        return A, b
-    b = b - A[:, dofs] @ vals  # carry the known columns to the load
+        if in_place:
+            if not isinstance(missing, jax.core.Tracer):
+                miss_np = np.asarray(missing)
+                if not bool(miss_np.any()):
+                    return (
+                        jsp.BCOO(
+                            (out_data, A.indices),
+                            shape=A.shape,
+                            indices_sorted=bool(getattr(A, "indices_sorted", False)),
+                            unique_indices=True,
+                        ),
+                        b_out,
+                    )
+                if bool(getattr(A, "indices_sorted", False)) and _is_cpu_array(out_data) and _is_cpu_array(A.indices):
+                    miss_d = dofs_np[miss_np]
+                    miss_s_np = np.asarray(s_dofs, dtype=out_data.dtype)[miss_np]
+                    order = np.argsort(miss_d)
+                    miss_d = miss_d[order]
+                    miss_s_np = miss_s_np[order]
+                    idx_np = np.asarray(A.indices)
+                    stride = int(A.shape[1])
+                    keys = idx_np[:, 0].astype(np.int64) * stride + idx_np[:, 1]
+                    mkeys = miss_d.astype(np.int64) * stride + miss_d
+                    pos = np.searchsorted(keys, mkeys)
+                    new_dat = jnp.asarray(np.insert(np.asarray(out_data), pos, miss_s_np))
+                    new_idx = jnp.asarray(np.insert(idx_np, pos, np.stack([miss_d, miss_d], axis=1), axis=0))
+                    return jsp.BCOO((new_dat, new_idx), shape=A.shape, indices_sorted=True, unique_indices=True), b_out
+                miss_idx = jnp.asarray(np.flatnonzero(miss_np), dtype=jnp.int32)
+                new_data, new_idx = _append_indexed_diag_bcoo(out_data, A.indices, dofs, s_dofs, miss_idx)
+                return jsp.BCOO((new_data, new_idx), shape=A.shape), b_out
+            new_data, new_idx = _append_diag_bcoo(
+                out_data,
+                A.indices,
+                dofs,
+                jnp.where(missing, s_dofs.astype(out_data.dtype), jnp.zeros_like(s_dofs, dtype=out_data.dtype)),
+            )
+            return jsp.BCOO((new_data, new_idx), shape=A.shape), b_out
+        new_data, new_idx = _append_diag_bcoo(out_data, A.indices, dofs, s_dofs)
+        return jsp.BCOO((new_data, new_idx), shape=A.shape), b_out
+    dofs = jnp.asarray(dofs_np, dtype=jnp.int32)
+    vals = jnp.asarray(list(dedup.values()), dtype=b_arr.dtype)
+    b_arr = b_arr - A[:, dofs] @ vals  # carry the known columns to the load
     A = A.at[dofs, :].set(0.0).at[:, dofs].set(0.0).at[dofs, dofs].set(1.0)
-    b = b.at[dofs].set(vals)
-    return A, b
+    b_arr = b_arr.at[dofs].set(vals)
+    return A, b_arr
 
 
 def dirichlet_projection(dirichlet_pairs: List[Tuple[int, float]]):
