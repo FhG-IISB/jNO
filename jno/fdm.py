@@ -2080,6 +2080,7 @@ class _TraceFDM(StrongFormProblem):
         it; a nonlinear one runs the composed Newton, whose direct variant gets the assembled tangent."""
         import jax
 
+        from .utils.solver.auto import auto_solver_enabled, select_for_operator
         from .utils.solver.solver_api import compose_linear_solve_fn, compose_nonlinear_solve_fn
 
         self._check_precond_shape(precond, self._Ntot)
@@ -2116,6 +2117,16 @@ class _TraceFDM(StrongFormProblem):
                 rhs = lift_rhs(-residual(zeros))
                 if eager:
                     cache[key] = (linear, precond, A, rhs)
+            if linear is None and auto_solver_enabled():
+                with jax.ensure_compile_time_eval():
+                    A_probe = A if eager else self._dirichlet_lift("steady", self._sparse_operator("steady", make_probe(), zeros))[0]
+                linear, precond = select_for_operator(
+                    A_probe,
+                    linear=linear,
+                    precond=precond,
+                    dim=getattr(self.domain, "dimension", None),
+                    mode="linear",
+                )
             return compose_linear_solve_fn(linear, precond, x0, fem=self)(A, rhs)
         tangent = lambda w: self._sparse_operator("steady", residual, w)  # noqa: E731
         if nonlinear is None:
@@ -2123,8 +2134,20 @@ class _TraceFDM(StrongFormProblem):
             # what lets jacobi / amg / gmg precondition a nonlinear strong-form solve at all (the
             # matrix-free JVP has no diagonal or matrix to give them).
             nonlinear = _solve.newton(direct=True)
-        precond = self._frozen_precond(precond, lambda: tangent(u0 if not isinstance(u0, jax.core.Tracer) else zeros))
-        linear = self._newton_linear(linear, "steady", make_probe, u0 if not isinstance(u0, jax.core.Tracer) else zeros)
+        u_probe = u0 if not isinstance(u0, jax.core.Tracer) else zeros
+        if linear is None and auto_solver_enabled():
+            with jax.ensure_compile_time_eval():
+                J_probe = self._sparse_operator("steady", make_probe(), u_probe)
+            linear, precond = select_for_operator(
+                J_probe,
+                linear=linear,
+                precond=precond,
+                dim=getattr(self.domain, "dimension", None),
+                mode="nonlinear",
+                allow_direct=getattr(nonlinear, "direct", None) is not False,
+            )
+        precond = self._frozen_precond(precond, lambda: tangent(u_probe))
+        linear = self._newton_linear(linear, "steady", make_probe, u_probe)
         driver = compose_nonlinear_solve_fn(nonlinear, linear, precond, fem=self)
         return driver(residual, u0, jacobian=tangent)
 

@@ -3691,8 +3691,29 @@ class FEM:
         # (nonlinear and transient both bypass `_compose_slots`), so logging inside them left two of
         # the three modes silent about which solver actually ran.
         from .utils.logger import get_logger
+        from .utils.solver.auto import auto_solver_enabled, select_for_fem
         from .utils.solver.solver_api import at_solve_spec
 
+        if (
+            linear is None
+            and solve_fn is None
+            and adapt is None
+            and basis is None
+            and contact is None
+            and getattr(tau, "name", None) != "arclength"
+            and not getattr(self, "_geometry", None)
+            and auto_solver_enabled()
+        ):
+            linear, precond = select_for_fem(
+                self,
+                linear=linear,
+                precond=precond,
+                nonlinear=nonlinear,
+                time=time,
+                x0=x0,
+                shard=shard,
+                has_values=bool(kwargs.get("values")),
+            )
         if linear is None and all(
             a_ is None
             for a_ in (solve_fn, adapt, checkpoint, contact, continuation, x0, nonlinear, precond, time, tau, basis, shard)
