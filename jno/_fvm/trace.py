@@ -121,6 +121,9 @@ def _factors(node):
     if isinstance(n, BinaryOp) and n.op == "*":
         return _factors(n.left) + _factors(n.right)
     if isinstance(n, BinaryOp) and n.op == "/":
+        if _concrete_literal(n.right) and np.ndim(_unwrap(n.right).value) == 0:
+            # a quotient by a number is that number's reciprocal, a literal: `lap/k` reads exactly as `(1/k)*lap`
+            return _factors(n.left) + [Literal(1.0 / float(np.asarray(_unwrap(n.right).value)))]
         return _factors(n.left) + [BinaryOp("/", Literal(1.0), n.right)]
     return [n]
 
@@ -1832,15 +1835,29 @@ class _Evaluator:
 
             lam = _spectral_radius(_flux_jacobian(Fn, o.face_value(self.q[j])))
         kappa = jnp.zeros_like(lam)
-        central = [g["central"] for g in eq["groups"] if g["central"] and g["coef"] is None]
+        # every group's diffusion counts, a group under a volume coefficient (`nu_field*(U.xx + U.yy)`, `lap/k`)
+        # scaled by that coefficient at the face (the mean of its two cells): leaving those out gave a viscosity
+        # written that way no weight at all, and a Stokes problem a singular pressure coupling
+        central = [(g["central"], g["coef"]) for g in eq["groups"] if g["central"]]
         if central:
             q0 = self.q[j]
+            scales = []
+            for _, coef in central:
+                if coef is None:
+                    scales.append(None)
+                    continue
+                cv = self.rows(self.values(coef, "cells"), 1, "cells")  # (n, 1); free of unknowns by construction
+                scales.append(0.5 * (cv[o.owner] + cv[o.neigh]))
 
             def flux_of(qj):
                 saved, self.q[j] = self.q[j], qj
                 self._grad_cache = {}
                 try:
-                    return sum(self.central_flux(by, c)[0] for by in central)  # (n_if, c)
+                    out = 0.0
+                    for (by, _), sc in zip(central, scales):
+                        f = self.central_flux(by, c)[0]  # (n_if, c)
+                        out = out + (f if sc is None else f * sc)
+                    return out
                 finally:
                     self.q[j] = saved
                     self._grad_cache = {}

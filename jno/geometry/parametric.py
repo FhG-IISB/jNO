@@ -16,6 +16,7 @@ from __future__ import annotations
 import jax
 import jax.numpy as jnp
 import numpy as np
+import paramax
 
 
 def is_expr(v) -> bool:
@@ -64,7 +65,10 @@ def model_initial_value(m):
     fn = getattr(m, "_initializer_fn", None)
     if fn is None:
         return None
-    v = jnp.asarray(m.module.value)
+    v = m.module.value
+    if isinstance(v, paramax.AbstractUnwrappable) and getattr(v, "args", ()):  # `.constrain`: the raw array
+        v = v.args[0]
+    v = jnp.asarray(v)
     key = getattr(m, "_initializer_key", None)
     if key is None:
         key = jax.random.PRNGKey(0)
