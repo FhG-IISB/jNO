@@ -2119,7 +2119,11 @@ class _TraceFDM(StrongFormProblem):
                     cache[key] = (linear, precond, A, rhs)
             if linear is None and auto_solver_enabled():
                 with jax.ensure_compile_time_eval():
-                    A_probe = A if eager else self._dirichlet_lift("steady", self._sparse_operator("steady", make_probe(), zeros))[0]
+                    A_probe = (
+                        A
+                        if eager
+                        else self._dirichlet_lift("steady", self._sparse_operator("steady", make_probe(), zeros))[0]
+                    )
                 linear, precond = select_for_operator(
                     A_probe,
                     linear=linear,

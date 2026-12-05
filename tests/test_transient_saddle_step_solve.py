@@ -49,8 +49,10 @@ def test_saddle_default_step_solve_is_direct_and_right():
 def test_krylov_step_solve_failure_raises_by_name(monkeypatch):
     """With the saddle default switched off, the Krylov step solve breaks down; that must raise, naming the
     solve, rather than return a NaN trajectory."""
+    from jno.utils.solver import auto as auto_mod
     from jno.utils.solver import solver_api
 
+    monkeypatch.setattr(auto_mod, "_AUTO_SOLVER", False)
     monkeypatch.setattr(solver_api, "_is_saddle_block", lambda *a, **k: False)
     with pytest.raises(Exception, match="default time-step solve"):
         np.asarray(_small_dt_stokes().solve().fn())

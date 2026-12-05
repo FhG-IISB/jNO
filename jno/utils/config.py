@@ -519,7 +519,9 @@ def setup(
     # --- Automatic linear solver & preconditioner selection (explicit kwarg wins over TOML; default True) ---
     from .solver.auto import set_auto_solver
 
-    set_auto_solver(bool(get_config().get("jno", {}).get("auto_solver", True)) if auto_solver is None else bool(auto_solver))
+    set_auto_solver(
+        bool(get_config().get("jno", {}).get("auto_solver", True)) if auto_solver is None else bool(auto_solver)
+    )
 
     # --- Optional Weights & Biases ---
     _init_wandb(wandb, stem, str(dire))

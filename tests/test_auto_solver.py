@@ -81,10 +81,12 @@ def test_probe_classifies_real_fem_operators():
     assert p_helm.lam_min_est is not None and p_helm.lam_min_est < 0
 
     # Nonsymmetric convection-diffusion
-    f_cd = jno.fem([
-        0.05 * inner(grad(u, X), grad(v, X), 1) + 50.0 * u.d(X[0]) * v - 1.0 * v,
-        u(*cb) - 0.0,
-    ])
+    f_cd = jno.fem(
+        [
+            0.05 * inner(grad(u, X), grad(v, X), 1) + 50.0 * u.d(X[0]) * v - 1.0 * v,
+            u(*cb) - 0.0,
+        ]
+    )
     p_cd = probe_matrix(_get_A(f_cd), dim=2)
     assert p_cd is not None
     assert not p_cd.is_symmetric and not p_cd.is_spd
@@ -141,24 +143,24 @@ def test_select_solver_rules():
     gpu_all = dict(platform="gpu", x64=True, cudss=True, pardiso=True, amg=True, vram_bytes=8 << 30)
     cpu_only = dict(platform="cpu", x64=True, cudss=False, pardiso=False, amg=True, vram_bytes=None)
 
-    # Tiny -> dense()
+    # Small 2-D SPD -> deferred lu() (resolves via _preferred_direct_backend)
     lin, pre, _ = select_solver(_prof(n=120, nnz=800), backends=gpu_all)
-    assert lin.name == "dense" and pre is None
+    assert lin.name == "lu" and pre is None
 
     # Strictly diag-dominant transient -> cg + jacobi
     lin, pre, _ = select_solver(_prof(n=5_000, diag_dominance=2.2, kappa_est=1.8), mode="transient_const", backends=gpu_all)
     assert lin.name == "cg" and type(pre).__name__ == "_Jacobi"
 
-    # Saddle-point -> direct lu
+    # Saddle-point -> deferred lu()
     lin, pre, _ = select_solver(_prof(n=10_000, has_zero_diag=True, is_spd=False), backends=gpu_all)
-    assert lin.name == "lu-cudss" and pre is None
+    assert lin.name == "lu" and pre is None
 
-    # Complex symmetric on GPU -> cuDSS LDL^T
+    # Complex symmetric on GPU -> deferred lu() (cuDSS LDL^T via _preferred_direct_backend)
     lin, pre, _ = select_solver(
         _prof(n=8_000, complex_n=4_000, is_symmetric=False, is_complex_symmetric=True, is_spd=False),
         backends=gpu_all,
     )
-    assert lin.name == "lu-cudss" and pre is None
+    assert lin.name == "lu" and pre is None
 
     # Large 3-D SPD -> cg + amg
     lin, pre, _ = select_solver(_prof(n=80_000, nnz=2_160_000, dim=3, kappa_est=500.0), backends=gpu_all)
@@ -248,7 +250,11 @@ def test_fem_default_transient_and_nonlinear():
     ut = d_tr.unknown()
     vt = ut.test()
     f_tr = jno.fem(
-        [ut.d(cot[2]) * vt + inner(grad(ut, [cot[0], cot[1]]), grad(vt, [cot[0], cot[1]]), 1) - 1.0 * vt, ut(*cbt) - 0.0, ut(*cit) - 0.0]
+        [
+            ut.d(cot[2]) * vt + inner(grad(ut, [cot[0], cot[1]]), grad(vt, [cot[0], cot[1]]), 1) - 1.0 * vt,
+            ut(*cbt) - 0.0,
+            ut(*cit) - 0.0,
+        ]
     )
     traj_node = f_tr.solve()
     traj = traj_node.fn() if hasattr(traj_node, "fn") else traj_node

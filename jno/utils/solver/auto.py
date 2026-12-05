@@ -1,21 +1,22 @@
 """Automatic linear solver and preconditioner selection from assembled operators.
 
 When a user calls ``solve()`` without specifying ``linear=`` (and optionally ``precond=``), jNO probes the
-assembled sparse operator once on the host (~0.3–1 ms for small/medium systems, zero JAX compilation) and
+assembled sparse operator once on the host (~0.3-1 ms for small/medium systems, zero JAX compilation) and
 picks both a linear solver and a preconditioner suited to the system's numerical structure, size, dimension,
 solve phase, and available hardware backends.
 
 Why host SciPy rather than JAX:
     Operators are assembled on the host (``_host_assembly_scope``), so converting a concrete BCOO to SciPy
     CSR is zero-copy and avoids triggering JAX compilation or ``matvec_format`` timing before the solver is
-    even chosen (which would waste ~0.5–1.5 s when a direct solver is picked).
+    even chosen (which would waste ~0.5-1.5 s when a direct solver is picked).
 
 Differentiability & tracing:
     Selection always runs eagerly outside ``jit``/``grad``; the chosen ``(linear, precond)`` specs are
     passed as static configuration into the normal slot composer (``solver_api.py``), so every solve
-    inherits ``custom_linear_solve`` / ``custom_root``, ``jit``, and ``vmap`` unchanged. When an operator
-    is only available as a tracer, selection falls back cleanly to size, dimension, and symbolic symmetry
-    metadata without reading values.
+    inherits ``custom_linear_solve`` / ``custom_root``, ``jit``, and ``vmap`` unchanged. Direct choices
+    defer to ``jno.solve.lu()`` (``_preferred_direct_backend()``: cuDSS on GPU, native JAX ``spsolve`` on
+    CPU) so forward/reverse AD and ``vmap`` stay native. When an operator is only available as a tracer,
+    selection falls back cleanly to size, dimension, and symbolic symmetry metadata without reading values.
 
 Opt out with ``jno.setup(..., auto_solver=False)`` or ``[jno] auto_solver = false`` in ``.jno.toml``.
 """
@@ -48,7 +49,6 @@ _LOG = logging.getLogger("jno")
 _AUTO_SOLVER: bool = True
 
 #: Thresholds grounded in jNO's measured direct vs iterative crossovers.
-_TINY_DENSE_N = 500
 _STRICT_DIAG_DOM_THRESHOLD = 1.15  # strictly > 1 (acute P1 Laplacians have dd == 1.00 identically)
 _WELL_COND_KAPPA = 25.0  # 12-step Lanczos is reliable for genuinely small kappa, not large kappa
 _DIRECT_MAX_N_2D = 150_000
@@ -73,7 +73,25 @@ def auto_solver_enabled() -> bool:
 
 @dataclass(frozen=True)
 class MatrixProfile:
-    """Cheap O(nnz) structural and spectral summary of an assembled linear operator."""
+    """Cheap O(nnz) structural and spectral summary of an assembled linear operator.
+
+    Attributes:
+        n: Matrix dimension (number of rows/columns).
+        nnz: Number of stored nonzero entries after duplicate summation.
+        nnz_per_row: Average stored nonzeros per row.
+        dim: Spatial dimension of the underlying domain, if known.
+        complex_n: Half-size ``n // 2`` for a fused real-equivalent complex block, else ``None``.
+        is_symmetric: Whether the real matrix satisfies ``A == A^T`` within probe tolerance.
+        is_complex_symmetric: Whether a fused complex block satisfies ``R == R^T`` and ``I == I^T``.
+        is_spd: Whether ``A`` is symmetric positive definite (all positive diagonal and ``lam_min_est > 0``).
+        has_zero_diag: Whether any diagonal entry is zero or numerically negligible (saddle-point indicator).
+        has_mixed_diag_sign: Whether the diagonal has both strictly positive and strictly negative entries.
+        diag_dominance: Minimum ratio ``|a_ii| / sum_{j != i} |a_ij|`` over rows with off-diagonal entries.
+        lam_min_est: Estimated minimum eigenvalue of ``D^{-1/2} A D^{-1/2}`` from short Lanczos, if run.
+        lam_max_est: Estimated maximum eigenvalue of ``D^{-1/2} A D^{-1/2}`` from short Lanczos, if run.
+        kappa_est: Estimated condition number ``lam_max_est / lam_min_est`` when ``lam_min_est > 0``.
+        probe_ms: Wall time spent probing the operator, in milliseconds.
+    """
 
     n: int
     nnz: int
@@ -124,13 +142,14 @@ def _has_jaxamg() -> bool:
 
 def _available_backends() -> dict[str, Any]:
     """Snapshot of the active device and installed sparse backends."""
-    from .linear import _cudss_available
+    from ...solve import _preferred_direct_backend
     from .placement import solve_device
 
     dev = solve_device()
     platform = dev.platform
     x64 = bool(jax.config.jax_enable_x64)
-    cudss = x64 and platform == "gpu" and _cudss_available()
+    preferred = _preferred_direct_backend()
+    cudss = preferred == "cudss"
     pardiso = _has_pardiso()
     amg = (_has_jaxamg() if platform == "gpu" else False) or _has_pyamg()
     vram_bytes = None
@@ -142,6 +161,7 @@ def _available_backends() -> dict[str, Any]:
     return {
         "platform": platform,
         "x64": x64,
+        "preferred_direct": preferred,
         "cudss": cudss,
         "pardiso": pardiso,
         "amg": amg,
@@ -150,20 +170,28 @@ def _available_backends() -> dict[str, Any]:
 
 
 def _is_concrete(A: Any) -> bool:
+    from .solver_api import LinearOperator
+
+    if isinstance(A, LinearOperator):
+        A = A.bcoo
     if A is None or getattr(A, "matrix_free", False):
         return False
     if hasattr(A, "data") and hasattr(A, "indices"):
         return not (isinstance(A.data, jax.core.Tracer) or isinstance(A.indices, jax.core.Tracer))
-    if hasattr(A, "shape") and not isinstance(A, jax.core.Tracer):
+    if isinstance(A, (np.ndarray, jax.Array)) and not isinstance(A, jax.core.Tracer):
         return True
     return False
 
 
 def _to_scipy_csr(A: Any) -> sp.csr_matrix | None:
     """Convert a concrete 2-D BCOO or dense array to SciPy CSR on the host."""
+    from .solver_api import LinearOperator
+
+    if isinstance(A, LinearOperator):
+        A = A.bcoo
     if not _is_concrete(A):
         return None
-    if hasattr(A, "shape") and len(A.shape) != 2:
+    if not hasattr(A, "shape") or len(A.shape) != 2:
         return None
     n, m = int(A.shape[0]), int(A.shape[1])
     if n != m or n == 0:
@@ -332,7 +360,9 @@ def _krylov_for_precond(
     if is_spd and mode != "nonlinear":
         return _solve.cg(**kw), "SPD with user preconditioner"
     if is_sym and mode != "nonlinear" and not getattr(precond, "nonsymmetric", False):
-        if profile is not None and (profile.has_zero_diag or profile.has_mixed_diag_sign or (profile.lam_min_est or 1.0) <= 0):
+        if profile is not None and (
+            profile.has_zero_diag or profile.has_mixed_diag_sign or (profile.lam_min_est or 1.0) <= 0
+        ):
             return _solve.minres(**kw), "symmetric indefinite with user preconditioner"
         return _solve.cg(**kw), "symmetric with user preconditioner"
     return _solve.gmres(**kw), "general system with user preconditioner"
@@ -349,28 +379,18 @@ def _pick_direct(
     complex_native_ok: bool,
     prefer_cpu_ram: bool = False,
 ):
-    """Choose the best direct backend given hardware, phase, and problem structure."""
+    """Choose the direct backend, deferring to ``jno.solve.lu()`` (preferred native backend) by default."""
     from ... import solve as _solve
 
-    cudss = backends["cudss"] and not prefer_cpu_ram
     pardiso = backends["pardiso"]
-
-    if complex_n is not None:
-        if is_complex_symmetric and cudss:
-            return _solve.lu(backend="cudss"), "complex symmetric LDL^T (cuDSS)"
-        if pardiso and complex_native_ok:
-            return _solve.lu(backend="pardiso"), "complex native MKL PARDISO"
-        if cudss:
-            return _solve.lu(backend="cudss"), "GPU direct (cuDSS)"
-        return _solve.lu(backend="host"), "CPU SuperLU"
 
     if mode in ("nonlinear", "transient_var") and dim == 3 and n > _PARDISO_REFACTOR_3D_N and pardiso:
         return _solve.lu(backend="pardiso"), "re-factorizing 3-D system (MKL PARDISO)"
-    if cudss:
-        return _solve.lu(backend="cudss"), "GPU direct (cuDSS)"
-    if pardiso:
-        return _solve.lu(backend="pardiso"), "CPU direct (MKL PARDISO)"
-    return _solve.lu(backend="host"), "CPU direct (SuperLU)"
+    if prefer_cpu_ram and pardiso:
+        return _solve.lu(backend="pardiso"), "CPU RAM direct (MKL PARDISO)"
+    # Deferred lu() resolves via _preferred_direct_backend(): cuDSS on GPU where available (including
+    # in-program LDL^T for symmetric and complex-symmetric forms), native JAX spsolve on CPU.
+    return _solve.lu(), "preferred direct"
 
 
 def _direct_budget_ok(n: int, nnz: int, dim: int | None, backends: dict[str, Any]) -> bool:
@@ -416,7 +436,9 @@ def select_solver(
     from ... import precond as _precond
     from ... import solve as _solve
 
-    kw = {} if tol is None else {"tol": tol}
+    # Transient marches need tighter per-step Krylov tolerances (matching SemidiscreteTimeBlock.step's 1e-10).
+    eff_tol = 1e-10 if (tol is None and mode in ("transient_const", "transient_var")) else tol
+    kw = {} if eff_tol is None else {"tol": eff_tol}
     backends = _available_backends() if backends is None else backends
 
     # Caller fixed precond= -> pick only the matching Krylov method.
@@ -425,7 +447,7 @@ def select_solver(
             profile,
             precond,
             mode=mode,
-            tol=tol,
+            tol=eff_tol,
             symbolic_symmetric=fallback_symmetric,
             complex_n=fallback_complex_n,
         )
@@ -437,11 +459,7 @@ def select_solver(
         dim = fallback_dim
         cplx_n = fallback_complex_n
         if sharded or not allow_direct:
-            if fallback_symmetric and cplx_n is None and mode != "nonlinear":
-                return _solve.cg(**kw), _precond.jacobi(), "traced/matrix-free symmetric"
-            return _solve.bicgstab(**kw), _precond.jacobi(), "traced/matrix-free general"
-        if 0 < n <= _TINY_DENSE_N and cplx_n is None:
-            return _solve.dense(), None, f"tiny system (n={n})"
+            return None, None, None
         est_nnz = n * (27 if dim == 3 else 9)
         if n > 0 and _direct_budget_ok(n, est_nnz, dim, backends):
             lin, why = _pick_direct(
@@ -461,19 +479,17 @@ def select_solver(
     n = profile.n
     dim = profile.dim
 
-    # Multi-device sharded or matrix-free/non-direct caller: keep shardable Krylov + Jacobi.
+    # Multi-device sharded or non-direct caller: keep shardable/matrix-free iterative path.
     if sharded or not allow_direct:
-        if profile.is_spd and mode != "nonlinear":
+        if mode == "nonlinear":
+            return None, None, None
+        if profile.is_spd:
             return _solve.cg(**kw), _precond.jacobi(), "SPD (iterative/sharded)"
-        if profile.is_symmetric and mode != "nonlinear" and not profile.has_zero_diag:
+        if profile.is_symmetric and not profile.has_zero_diag:
             return _solve.minres(**kw), _precond.jacobi(), "symmetric indefinite (iterative/sharded)"
         return _solve.bicgstab(**kw), _precond.jacobi(), "general (iterative/sharded)"
 
-    # 1. Tiny system -> dense LAPACK (no sparse overhead).
-    if n <= _TINY_DENSE_N and profile.complex_n is None:
-        return _solve.dense(), None, f"tiny system (n={n})"
-
-    # 2. Strictly diagonally dominant (e.g. small-dt transient M + dt*K) or genuinely tiny kappa.
+    # 1. Strictly diagonally dominant (e.g. small-dt transient M + dt*K) or genuinely tiny kappa.
     if (
         not profile.has_zero_diag
         and not profile.has_mixed_diag_sign
@@ -490,7 +506,7 @@ def select_solver(
 
     direct_ok = _direct_budget_ok(n, profile.nnz, dim, backends)
 
-    # 3. Saddle-point / zero diagonal -> direct (Jacobi/AMG diverge on zero-diagonal blocks).
+    # 2. Saddle-point / zero diagonal -> direct (Jacobi/AMG diverge on zero-diagonal blocks).
     if profile.has_zero_diag:
         prefer_cpu = (not direct_ok) and backends["pardiso"]
         lin, why = _pick_direct(
@@ -505,7 +521,7 @@ def select_solver(
         )
         return lin, None, f"saddle-point (zero diagonal) · {why}"
 
-    # 4. Complex systems.
+    # 3. Complex systems.
     if profile.complex_n is not None:
         if direct_ok:
             lin, why = _pick_direct(
@@ -522,7 +538,7 @@ def select_solver(
             return _solve.cocg(**kw), _precond.jacobi(), f"large complex symmetric (n={n})"
         return _solve.gmres(**kw), _precond.jacobi(), f"large complex nonsymmetric (n={n})"
 
-    # 5. Symmetric indefinite.
+    # 4. Symmetric indefinite.
     if profile.is_symmetric and not profile.is_spd:
         if direct_ok:
             lin, why = _pick_direct(
@@ -539,7 +555,7 @@ def select_solver(
             return _solve.lu(backend="pardiso"), None, f"large symmetric indefinite (n={n}) · MKL PARDISO"
         return _solve.minres(**kw), _precond.jacobi(), f"large symmetric indefinite (n={n})"
 
-    # 6. Symmetric positive definite.
+    # 5. Symmetric positive definite.
     if profile.is_spd:
         if direct_ok:
             lin, why = _pick_direct(
@@ -561,7 +577,7 @@ def select_solver(
             return _solve.gmres(**kw), _precond.jacobi(), f"large nonlinear symmetric (n={n})"
         return _solve.cg(**kw), _precond.jacobi(), f"large SPD (n={n}, no AMG)"
 
-    # 7. General nonsymmetric.
+    # 6. General nonsymmetric.
     if direct_ok:
         lin, why = _pick_direct(
             dim=dim,
@@ -580,7 +596,7 @@ def select_solver(
 
 
 def _log_decision(profile: MatrixProfile | None, linear: Any, precond: Any, reason: str | None) -> None:
-    if reason is None:
+    if reason is None or linear is None:
         return
     lname = getattr(linear, "name", None) or type(linear).__name__
     pname = "none" if precond is None else (getattr(precond, "name", None) or type(precond).__name__.lstrip("_").lower())
@@ -660,12 +676,12 @@ def select_for_fem(
 
     from .placement import solve_device
     from .sharding import resolve_devices
+    from .solver_api import LinearOperator
 
     dev = solve_device()
     devices = resolve_devices(shard)
     sharded = len(devices) > 1
 
-    # Respect explicit matrix-free nonlinear drivers (direct=False) or matrix-free forms.
     op = getattr(fem, "_op", None)
     if op is None:
         return linear, precond
@@ -674,12 +690,19 @@ def select_for_fem(
     if mode_raw == "complex_transient":
         return linear, precond
 
+    # Matrix-free forms, staggered sweeps, and explicit direct=False drivers have no single assembled matrix
+    # to probe (and may not expose diag_fn); leave them on their own driver defaults.
+    nl_name = getattr(nonlinear, "name", None) if nonlinear is not None else None
     nl_direct = getattr(nonlinear, "direct", None) if nonlinear is not None else None
-    allow_direct = nl_direct is not False
+    if nl_name == "staggered" or nl_direct is False:
+        return linear, precond
     if getattr(op, "matrix_free", False):
-        allow_direct = False
-    if isinstance(op, tuple) and getattr(op[0], "matrix_free", False):
-        allow_direct = False
+        return linear, precond
+    if isinstance(op, tuple) and (getattr(op[0], "matrix_free", False) or isinstance(op[0], LinearOperator)):
+        return linear, precond
+    # Sharded transient marches have their own sharded stepper when linear=None, precond=None.
+    if sharded and mode_raw == "transient" and precond is None:
+        return linear, precond
 
     dim = getattr(getattr(fem, "domain", None), "dimension", None)
     complex_n = getattr(fem, "_complex_n", None)
@@ -688,6 +711,8 @@ def select_for_fem(
         sym_sym = bool(fem._symmetric_operator())
 
     # Cache key so repeat solves on the same FEM object do not re-probe or re-log.
+    from ...solve import _preferred_direct_backend
+
     cache_key = (
         id(op),
         mode_raw,
@@ -695,11 +720,11 @@ def select_for_fem(
         repr(nonlinear),
         repr(time),
         sharded,
-        allow_direct,
         has_values,
         dev.platform,
         dev.id,
         bool(jax.config.jax_enable_x64),
+        _preferred_direct_backend(),
     )
     cache = fem.__dict__.setdefault("_auto_solver_cache", {})
     if cache_key in cache:
@@ -707,7 +732,8 @@ def select_for_fem(
 
     A_probe = None
     sel_mode = "linear"
-    n_fallback = getattr(fem, "n_dofs", None)
+    n_fallback = getattr(fem, "dofs", None)
+    allow_direct = True
     complex_native_ok = (
         complex_n is not None
         and getattr(fem, "_complex_legs", None) is not None
@@ -728,53 +754,71 @@ def select_for_fem(
         sel_mode = "nonlinear"
         jac_fn = getattr(op, "jacobian", None)
         if jac_fn is None or getattr(op, "matrix_free", False):
-            allow_direct = False
-        elif allow_direct:
-            try:
-                u_probe = None
-                if x0 is not None and not isinstance(x0, jax.core.Tracer):
-                    u_probe = np.asarray(x0).reshape(-1)
-                elif n_fallback is not None:
-                    u_probe = np.zeros(int(n_fallback), dtype=np.float64)
-                if u_probe is not None:
-                    with jax.ensure_compile_time_eval():
-                        A_probe = jac_fn(jax.numpy.asarray(u_probe))
-            except Exception:  # noqa: BLE001 — parametric/traced tangent falls back cleanly
-                A_probe = None
+            return linear, precond
+        # Keep nonlinear problems on newton(direct=None) when the tangent is well-behaved (preserving
+        # Eisenstat-Walker forcing tolerances and tangent reuse); only step in with direct lu() when the
+        # probed tangent is saddle-point/indefinite/complex or when newton(direct=True) was requested.
+        try:
+            u_probe = None
+            if x0 is not None and not isinstance(x0, jax.core.Tracer):
+                u_probe = np.asarray(x0).reshape(-1)
+            elif n_fallback is not None:
+                u_probe = np.zeros(int(n_fallback), dtype=np.float64)
+            if u_probe is not None:
+                with jax.ensure_compile_time_eval():
+                    A_probe = jac_fn(jax.numpy.asarray(u_probe))
+        except Exception:  # noqa: BLE001 — parametric/traced tangent falls back cleanly
+            return linear, precond
+        prof_nl = probe_matrix(A_probe, dim=dim, complex_n=complex_n, symbolic_symmetric=sym_sym)
+        if prof_nl is None:
+            return linear, precond
+        # If the user asked for newton(direct=True) explicitly, or the tangent is saddle/indefinite/complex,
+        # select_solver picks direct lu(); otherwise keep nonlinear's own assembled-tangent driver unless
+        # the system is large enough to benefit from AMG/GMRES.
+        needs_override = (
+            nl_direct is True
+            or prof_nl.has_zero_diag
+            or prof_nl.complex_n is not None
+            or (prof_nl.is_symmetric and not prof_nl.is_spd)
+            or not _direct_budget_ok(prof_nl.n, prof_nl.nnz, dim, _available_backends())
+        )
+        if not needs_override and precond is None:
+            cache[cache_key] = (None, None)
+            return None, None
     elif mode_raw == "transient":
         if getattr(op, "is_nonlinear", None) and op.is_nonlinear():
-            sel_mode = "transient_var"
-            # Nonlinear transient: probe step tangent if concrete, else fallback.
-            A_probe = None
+            # Nonlinear transient marches use kept-tangent Newton with forcing tolerances by default.
+            return linear, precond
+        if isinstance(getattr(op, "M", None), LinearOperator) or isinstance(getattr(op, "A", None), LinearOperator):
+            return linear, precond
+        const_op = (
+            getattr(op, "operator_fn", None) is None
+            and getattr(op, "mass_fn", None) is None
+            and getattr(op, "A", None) is not None
+            and getattr(op, "M", None) is not None
+            and hasattr(op.A, "todense")
+            and hasattr(op.M, "todense")
+            and getattr(op, "dt", None) is not None
+        )
+        sel_mode = "transient_const" if const_op else "transient_var"
+        if const_op:
+            try:
+                from .solver_api import _add_step_operator
+
+                md = getattr(op, "metadata", None) or {}
+                scale = float(md.get("theta", 1.0)) * float(op.dt)
+                A_probe = _add_step_operator(op.M, op.A, scale)
+            except Exception:  # noqa: BLE001
+                A_probe = None
         else:
-            const_op = (
-                getattr(op, "operator_fn", None) is None
-                and getattr(op, "mass_fn", None) is None
-                and getattr(op, "A", None) is not None
-                and getattr(op, "M", None) is not None
-                and getattr(op, "dt", None) is not None
-            )
-            sel_mode = "transient_const" if const_op else "transient_var"
-            if const_op:
-                try:
-                    from .solver_api import _add_step_operator
+            return linear, precond
+        if getattr(getattr(fem, "domain", None), "_fem_prefer_direct", False):
+            from ... import solve as _solve
 
-                    md = getattr(op, "metadata", None) or {}
-                    scale = float(md.get("theta", 1.0)) * float(op.dt)
-                    A_probe = _add_step_operator(op.M, op.A, scale)
-                except Exception:  # noqa: BLE001
-                    A_probe = None
-            else:
-                # Non-constant operator_fn: cannot form a static step matrix for direct lu().
-                allow_direct = False
-            if getattr(getattr(fem, "domain", None), "_fem_prefer_direct", False) and const_op:
-                # C0/C1 vertex families (Hermite/Argyris/Morley): ill-conditioned mass; prefer direct.
-                from ... import solve as _solve
-
-                lin = _solve.lu()
-                cache[cache_key] = (lin, None)
-                _log_decision(None, lin, None, "C0/C1 vertex family (prefer direct)")
-                return lin, None
+            lin = _solve.lu()
+            cache[cache_key] = (lin, None)
+            _log_decision(None, lin, None, "C0/C1 vertex family (prefer direct)")
+            return lin, None
 
     lin, pre = select_for_operator(
         A_probe,

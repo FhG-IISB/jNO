@@ -98,7 +98,8 @@ def test_a_steady_solve_with_no_linear_slot_uses_the_preferred_direct_backend(sc
     want = np.asarray(fem.solve())  # CPU: the choice is JAX's spsolve
     counts = forced_direct_backend(backend)
     got = np.asarray(fem.solve())
-    assert counts[backend] >= 1 and counts["device"] == 0, (
+    used = counts[backend] + (counts["cudss_ldl"] if backend == "cudss" else 0)
+    assert used >= 1 and counts["device"] == 0, (
         f"{scenario}: fem.solve() with the preferred backend {backend!r} called {dict(counts)}; "
         "a site ignores jno.solve.lu()'s choice and calls sparse_lu_solve"
     )
