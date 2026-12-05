@@ -87,7 +87,11 @@ def test_the_counted_loops_return_the_upstream_answer():
         ({"linear": "gmres"}, "jno.solve.gmres"),
     ],
 )
-def test_a_steady_linear_solve_reports_its_count(slot, who):
+def test_a_steady_linear_solve_reports_its_count(slot, who, monkeypatch):
+    from jno.utils.solver import auto as auto_mod
+
+    if not slot:
+        monkeypatch.setattr(auto_mod, "_AUTO_SOLVER", False)
     _, u, vi, ui, (xb, yb) = _dirichlet_square()
     fem = jno.fem([ui.x * vi.x + ui.y * vi.y - vi, u(xb, yb) - 0.0])
     kw = {}
