@@ -93,7 +93,7 @@ def test_a_linear_march_splits_the_operator_and_keeps_the_answer(one, n_dev):
     for total, per_device in r["placed"]:  # M's and A's triplets
         assert per_device == total // n_dev, (total, per_device)
     assert r["all_reduce"] and not r["all_gather"], "the operator must never be gathered onto one device"
-    np.testing.assert_allclose(r["traj"], one["traj"], rtol=0, atol=1e-9)
+    np.testing.assert_allclose(r["traj"], one["traj"], rtol=0, atol=1e-13)
 
 
 def test_shard_false_keeps_one_device():

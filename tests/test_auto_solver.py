@@ -147,9 +147,17 @@ def test_select_solver_rules():
     lin, pre, _ = select_solver(_prof(n=120, nnz=800), backends=gpu_all)
     assert lin.name == "lu" and pre is None
 
-    # Strictly diag-dominant transient -> cg + jacobi
+    # Well-behaved transient step -> left to the driver default (its own Jacobi-preconditioned Krylov)
     lin, pre, _ = select_solver(_prof(n=5_000, diag_dominance=2.2, kappa_est=1.8), mode="transient_const", backends=gpu_all)
-    assert lin.name == "cg" and type(pre).__name__ == "_Jacobi"
+    assert lin is None and pre is None
+
+    # Transient saddle-point step (zero diagonal: Jacobi divides by zero) -> deferred lu()
+    lin, pre, _ = select_solver(_prof(n=5_000, has_zero_diag=True, is_spd=False), mode="transient_const", backends=gpu_all)
+    assert lin.name == "lu" and pre is None
+
+    # Small well-conditioned steady SPD -> direct, not Krylov (rule 1 needs n > 2000)
+    lin, pre, _ = select_solver(_prof(n=300, nnz=2_000, diag_dominance=2.2, kappa_est=1.8), backends=gpu_all)
+    assert lin.name == "lu" and pre is None
 
     # Saddle-point -> deferred lu()
     lin, pre, _ = select_solver(_prof(n=10_000, has_zero_diag=True, is_spd=False), backends=gpu_all)
@@ -239,7 +247,7 @@ def test_fem_default_solves_saddle_and_indefinite_and_complex():
 def test_fem_default_transient_and_nonlinear():
     inner, grad = jno.np.inner, jno.np.grad
 
-    # Transient heat with small dt (strictly diagonally dominant -> cg + jacobi)
+    # Transient heat with small dt (well-behaved step -> the driver default)
     d_tr = jno.shape.rect(0.0, 0.0, 1.0, 1.0, size=0.12).domain(time=(0.0, 0.002, 6))
     d_tr.tag("bdry", lambda x, y: (x < 1e-9) | (x > 1 - 1e-9) | (y < 1e-9) | (y > 1 - 1e-9))
     cot, cbt, cit = (

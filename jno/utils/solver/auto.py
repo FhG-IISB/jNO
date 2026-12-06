@@ -489,14 +489,26 @@ def select_solver(
             return _solve.minres(**kw), _precond.jacobi(), "symmetric indefinite (iterative/sharded)"
         return _solve.bicgstab(**kw), _precond.jacobi(), "general (iterative/sharded)"
 
-    # 1. Strictly diagonally dominant (e.g. small-dt transient M + dt*K) or genuinely tiny kappa.
+    # Transient steps: with linear=None the driver steps with its own Jacobi-preconditioned Krylov
+    # (SemidiscreteTimeBlock), which is built for M + dt*K and keeps marches that are compared with each other
+    # (matrix-free against assembled, sharded against one device) on one algorithm; an explicit solver on one
+    # side only moved them apart by 5e-7. Step in only where that default breaks: a zero or mixed-sign diagonal
+    # (saddle point, where Jacobi divides by zero) or a complex block.
+    if mode in ("transient_const", "transient_var") and not (
+        profile.has_zero_diag or profile.has_mixed_diag_sign or profile.complex_n is not None
+    ):
+        return None, None, None
+
+    # 1. Strictly diagonally dominant (e.g. small-dt transient M + dt*K) or genuinely tiny kappa,
+    #    for systems large enough that Krylov + Jacobi actually beats direct factorization (n > 2000).
     if (
-        not profile.has_zero_diag
+        n > 2000
+        and not profile.has_zero_diag
         and not profile.has_mixed_diag_sign
         and profile.complex_n is None
         and (
             profile.diag_dominance >= _STRICT_DIAG_DOM_THRESHOLD
-            or (profile.is_spd and profile.kappa_est is not None and profile.kappa_est <= _WELL_COND_KAPPA and n > 2000)
+            or (profile.is_spd and profile.kappa_est is not None and profile.kappa_est <= _WELL_COND_KAPPA)
         )
     ):
         if profile.is_spd and mode != "nonlinear":

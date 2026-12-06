@@ -78,12 +78,12 @@ def test_a_matrix_free_heat_march_is_the_assembled_one(scheme, quadrature):
     else:
         assert getattr(mf._op.M, "matrix_free", False)
     a, b = _march(mf, SCHEMES[scheme]), _march(asm, SCHEMES[scheme])
-    assert np.abs(a - b).max() < 1e-8
+    assert np.abs(a - b).max() < 1e-12
 
 
 def test_a_time_dependent_source_reaches_the_matrix_free_march():
     a, b = _march(_heat(True, "gll", source=True)), _march(_heat(False, "gll", source=True))
-    assert np.abs(b[-1]).max() > 1e-3 and np.abs(a - b).max() < 1e-8
+    assert np.abs(b[-1]).max() > 1e-3 and np.abs(a - b).max() < 1e-12
 
 
 @pytest.mark.parametrize("quadrature", ["gll", None])
