@@ -107,7 +107,9 @@ def _preferred_direct_backend() -> str:
     return "device"
 
 
-def lu(*, backend: str | None = None, host: bool | None = None, reuse: bool | None = None) -> LinearSolver:
+def lu(
+    *, backend: str | None = None, host: bool | None = None, reuse: bool | None = None, float32: bool = False
+) -> LinearSolver:
     """Differentiable sparse-direct solve (JAX ``spsolve``: cuSolver on GPU, native LU on CPU).
 
     Wraps the existing :func:`jno.utils.solver.linear.sparse_lu_solve` -- robust on the
@@ -209,6 +211,18 @@ def lu(*, backend: str | None = None, host: bool | None = None, reuse: bool | No
             ``reuse=False`` is the leanest choice (nothing outlives its solve) and costs the adjoint a second
             factorization; measured on 13,116 unknowns, 3-D elasticity: RSS 997 MB with ``False``, 1079 MB
             by default, 2441 MB before the change.
+        float32: factor in SINGLE precision and refine every answer in double (mixed-precision iterative
+            refinement, LU-IR: Carson & Higham, SIAM J. Sci. Comput. 40, 2018) -- the same promise as every
+            ``jno.precond`` constructor's ``float32=``: the answer is the double one, only the arithmetic is
+            cheaper. The residual ``b - A x`` is formed with the double operator, the correction solves against
+            the single factorization, and the loop stops at the double answer (relative residual ~1e-14, or where
+            round-off floors it). ``"cudss"`` only (``backend=None`` means it): the factorization is where the
+            time goes, and a consumer GPU runs float64 at 1/64 of its float32 rate. Measured on an RTX 3070
+            (lap3d, symmetric and convective; factorize + solve + refinement): 2.2x at 8k unknowns, 3.3x at 64k,
+            6.0x at 216k, in 1-2 refinement steps to a relative residual of 3e-16. It runs through the host
+            callback with general/symmetric LU, never the in-program LDL^T path (that extension is double-only).
+            An operator too ill-conditioned for single precision (refinement stalls above 1e-8) is factored in
+            double instead, with one warning. A transpose (adjoint) solve gets its own single factorization.
     """
     if host is not None:
         if backend is not None:
@@ -217,6 +231,15 @@ def lu(*, backend: str | None = None, host: bool | None = None, reuse: bool | No
                 f'deprecated spelling of backend="host" -- pass only backend=.'
             )
         backend = "host" if host else "device"
+    if not isinstance(float32, bool):
+        raise TypeError(f"jno.solve.lu(float32={float32!r}): must be True or False.")
+    if float32:
+        if backend not in (None, "cudss"):
+            raise ValueError(
+                f"jno.solve.lu(backend={backend!r}, float32=True): the single-precision factorization with "
+                f"double refinement runs on 'cudss' only. Use backend='cudss' (or leave backend out), or float32=False."
+            )
+        backend = "cudss"
     if backend is None:
         # Which backend is known only at the solve: `jax.default_device` says where that runs, and it need not be
         # where this spec was built. Until then (a caller that does not compose it) this is the device's own solve.
@@ -240,6 +263,8 @@ def lu(*, backend: str | None = None, host: bool | None = None, reuse: bool | No
             "cudss": cudss_lu_solve,
             "pardiso": pardiso_lu_solve,
         }[backend]
+        if op.bcoo is not None and float32:  # single factorization + double refinement: host-callback LU only
+            return cudss_lu_solve(op.bcoo, b, float32=True)
         if op.bcoo is not None and backend == "cudss" and getattr(op, "solver_context", None):
             # A fused COMPLEX form ([[R, -I], [I, R]]) with a symmetric R + jI: factor the n x n complex
             # symmetric matrix (LDL^T) inside the compiled program instead of LU on the real 2n block through
@@ -299,7 +324,7 @@ def lu(*, backend: str | None = None, host: bool | None = None, reuse: bool | No
         # runtime parameters and gradients; handed the complex legs it saw an operator of the wrong size
         "complex_native": backend == "pardiso",
     }
-    return LinearSolver(_fn, name=name, direct=True, traits=traits, settings={"reuse": reuse})
+    return LinearSolver(_fn, name=name, direct=True, traits=traits, settings={"reuse": reuse, "float32": float32})
 
 
 def dense() -> LinearSolver:

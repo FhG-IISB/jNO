@@ -103,7 +103,8 @@ def solve_shared(evaluator, node, ctx, memo) -> bool:
     X = None
     spec = getattr(members[0], "_linear_spec", None)
     # the solver context only where it decides something: building it assembles the form once more
-    ctx0 = members[0]._fem_ref._linear_solver_context() if getattr(spec, "name", None) == "lu-cudss" else None
+    f32 = bool((getattr(spec, "settings", None) or {}).get("float32"))  # lu(float32=True): host-callback LU only
+    ctx0 = members[0]._fem_ref._linear_solver_context() if getattr(spec, "name", None) == "lu-cudss" and not f32 else None
     if ctx0 is not None and (ctx0.get("complex_n") is not None or ctx0.get("symmetric")):
         # in-program LDL^T for a complex form or a provably symmetric real one -- the same choice a single solve
         # makes (jno.solve.lu): the block in ONE call, one factorisation
@@ -115,7 +116,10 @@ def solve_shared(evaluator, node, ctx, memo) -> bool:
         # (their adjoint is the same block call with the cotangents)
         from .linear import cudss_lu_solve, pardiso_lu_solve
 
-        X = {"lu-pardiso": pardiso_lu_solve, "lu-cudss": cudss_lu_solve}[spec.name](A0, B)
+        if spec.name == "lu-cudss" and f32:
+            X = cudss_lu_solve(A0, B, float32=True)
+        else:
+            X = {"lu-pardiso": pardiso_lu_solve, "lu-cudss": cudss_lu_solve}[spec.name](A0, B)
     if X is None:
         # any other solver: column by column on the SAME matrix. Not `jax.vmap` over the solve: JAX's sparse
         # matvec (bcoo_dot_general) inside custom_linear_solve gets its cotangent shape wrong under vmap + grad
