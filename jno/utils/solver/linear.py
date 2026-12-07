@@ -605,10 +605,15 @@ def superlu_failure_detail(text: str):
 _CLEAN_REL = 1e-8
 _REFINE_TARGET = 1e-10
 _REFINE_MAX = 50  # a backstop; the contraction test below is what decides
+#: Target of the refinement after a SINGLE-precision factorization (`jno.solve.lu(float32=True)`): the f64 answer,
+#: not the 1e-10 that suffices to repair a replaced pivot. Where round-off floors the residual above it, refinement
+#: stops at the floor (the non-contraction test), one step later.
+_REFINE_TARGET_F32 = 1e-14
+_warned_f32_fallback = False
 _warned_perturbed = False
 
 
-def _cudss_refine(solver, Ag, bg, x, b, cp, _max_steps=None):
+def _cudss_refine(solver, Ag, bg, x, b, cp, _max_steps=None, target=_REFINE_TARGET):
     """Fixed-precision iterative refinement against the TRUE matrix. Returns ``(x, rel, stalled)``.
 
     Wilkinson's classical scheme (Rounding Errors in Algebraic Processes, 1963, ch. 3; also Higham,
@@ -626,6 +631,11 @@ def _cudss_refine(solver, Ag, bg, x, b, cp, _max_steps=None):
     solver's bound operand buffer; it is left holding the LAST residual pushed through it, so callers
     needing the original rhs must rebind afterwards. ``b`` may alias ``bg`` (the check-time probe
     does): the right-hand side is copied before the buffer is first overwritten.
+
+    The same loop is **mixed-precision** refinement (LU-IR; Carson & Higham, SIAM J. Sci. Comput. 40, 2018)
+    when ``solver`` holds a single-precision factorization: ``Ag``, ``x`` and ``b`` are double, ``bg`` is the
+    solver's single-precision buffer, so the residual is formed in double and only the correction solve runs in
+    single. ``target`` is then the double-precision one (:data:`_REFINE_TARGET_F32`).
     """
     denom = float(cp.linalg.norm(b))
     denom = denom if denom > 0.0 else 1.0
@@ -638,13 +648,13 @@ def _cudss_refine(solver, Ag, bg, x, b, cp, _max_steps=None):
     # which made it the decision-maker on a larger, worse-scaled operator: a 165k saddle with 434
     # replaced pivots was still contracting when the loop ran out and was then reported as singular.
     for _ in range(_REFINE_MAX if _max_steps is None else _max_steps):
-        if rel <= _REFINE_TARGET:
+        if rel <= target:
             break
         if b0 is None:
             b0 = b.copy()
         bg[...] = b0 - Ag @ x
         solver.reset_operands(b=bg)
-        x = x + solver.solve()
+        x = x + solver.solve().astype(x.dtype)
         new = float(cp.linalg.norm(Ag @ x - b0) / denom)
         if new >= rel:
             rel = new
@@ -717,8 +727,12 @@ def _cudss_check_factorization(solver, Ag, bg, cp, shape):
     return True
 
 
-def _cudss_host_solve(data, indices, rhs, shape, transpose):
+def _cudss_host_solve(data, indices, rhs, shape, transpose, float32=False):
     """One cuDSS solve, with the plan/factorization cache described on :data:`_CUDSS_CACHE`.
+
+    ``float32``: factor a single-precision copy (float32, or complex64) and refine every answer against the
+    double matrix to :data:`_REFINE_TARGET_F32` (:func:`_cudss_refine`). A factorization whose refinement cannot
+    get below :data:`_CLEAN_REL` is replaced by a double one for this pattern, with one warning.
 
     Runs inside a ``pure_callback``, so it sees concrete numpy arrays. The transpose direction is
     obtained by swapping the COO row/column arrays -- cuDSS exposes no ``trans`` flag on ``solve``
@@ -751,7 +765,7 @@ def _cudss_host_solve(data, indices, rhs, shape, transpose):
         return cp.asfortranarray(cp.asarray(r)) if r.ndim > 1 else cp.asarray(r)
 
     if _np.ndim(rhs) == 2 and rhs.shape[1] == 1:  # one column: the plan of a vector, whose device arrays are (n,)
-        return _cudss_host_solve(data, indices, _np.asarray(rhs)[:, 0], shape, transpose)[:, None]
+        return _cudss_host_solve(data, indices, _np.asarray(rhs)[:, 0], shape, transpose, float32)[:, None]
     data = _np.ascontiguousarray(data)
     idx = _np.ascontiguousarray(_np.asarray(indices))
     rhs = _np.ascontiguousarray(rhs)
@@ -760,7 +774,9 @@ def _cudss_host_solve(data, indices, rhs, shape, transpose):
 
     # nrhs is in the key because a cuDSS solver is planned against a specific operand shape; a Newton
     # loop is always 1 and an eigen block always m, so this does not fragment the cache in practice.
-    skey = (_h(rows, cols), shape, data.dtype.str, bool(transpose), nrhs)
+    # single precision only where the values are double: on float32/complex64 data the flag changes nothing
+    lo = (_np.complex64 if _np.iscomplexobj(data) else _np.float32) if float32 and data.dtype.itemsize >= 8 else None
+    skey = (_h(rows, cols), shape, data.dtype.str, bool(transpose), nrhs, lo is not None)
     dhash = _h(data)  # the VALUES: what a numeric factorization depends on
     # The values can change the matrix TYPE (a Newton tangent that starts symmetric need not stay so), and
     # the type is baked into the plan: one plan per type, see `_typed_lookup`.
@@ -773,19 +789,24 @@ def _cudss_host_solve(data, indices, rhs, shape, transpose):
         csr = _sp.coo_matrix((data, (rows, cols)), shape=shape).tocsr()
         csr.sum_duplicates()
         Ag = csp.csr_matrix(csr)
-        bg = _to_device_rhs(rhs)
+        As = Ag.astype(lo) if lo is not None else None  # the single-precision copy cuDSS factors; Ag stays for residuals
+        bg = _to_device_rhs(rhs).astype(lo if lo is not None else rhs.dtype)
         opts = {"sparse_system_type": mtype, "sparse_system_view": nsa.DirectSolverMatrixViewType.FULL}
-        solver = nsa.DirectSolver(Ag, bg, options=opts)
+        solver = nsa.DirectSolver(Ag if As is None else As, bg, options=opts)
         solver.plan()
         solver.factorize()
         try:
-            perturbed = _cudss_check_factorization(solver, Ag, bg, cp, shape)
+            # a single factorization is always refined (_cudss_mixed_solve), and one it cannot refine is replaced by a
+            # double one, which gets this check: judging the single factor here would call ill-conditioned singular
+            perturbed = False if As is not None else _cudss_check_factorization(solver, Ag, bg, cp, shape)
         except Exception:
             solver.free()  # never cached, so nothing else will ever free it
             raise
         _CUDSS_CACHE[(skey, kind)] = entry = {
             "solver": solver,
             "Ag": Ag,
+            "As": As,
+            "opts": opts,
             "bg": bg,
             "perturbed": perturbed,
             "dhash": dhash,
@@ -809,11 +830,18 @@ def _cudss_host_solve(data, indices, rhs, shape, transpose):
             csr = _sp.coo_matrix((data, (entry["rows"], entry["cols"])), shape=shape).tocsr()
             csr.sum_duplicates()
             entry["Ag"].data[:] = cp.asarray(csr.data)
+            if entry["As"] is not None:
+                entry["As"].data[:] = entry["Ag"].data.astype(entry["As"].dtype)
             entry["solver"].factorize()
-            entry["perturbed"] = _cudss_check_factorization(entry["solver"], entry["Ag"], entry["bg"], cp, shape)
+            if entry["As"] is None:  # see the build above: a single factorization is judged by its refinement
+                entry["perturbed"] = _cudss_check_factorization(entry["solver"], entry["Ag"], entry["bg"], cp, shape)
             entry["dhash"] = dhash
 
     _CUDSS_LAST_KIND[skey] = entry["kind"]
+    if entry["As"] is not None:
+        return _np.asarray(
+            _cudss_mixed_solve(entry, _to_device_rhs(rhs), shape, cp, nsa).get().reshape(rhs.shape), dtype=rhs.dtype
+        )
     entry["bg"][...] = _to_device_rhs(rhs)
     entry["solver"].reset_operands(b=entry["bg"])
     x = entry["solver"].solve()
@@ -828,7 +856,46 @@ def _cudss_host_solve(data, indices, rhs, shape, transpose):
     return _np.asarray(out.reshape(rhs.shape), dtype=rhs.dtype)
 
 
-def cudss_lu_solve(A, b):
+def _cudss_mixed_solve(entry, b, shape, cp, nsa):
+    """Solve against a cached SINGLE-precision factorization and refine in double (LU-IR). ``b`` is the double
+    right-hand side on the device; returns the double answer there. Falls back to a double factorization of
+    ``entry``'s matrix (kept for the pattern) when refinement does not get below :data:`_CLEAN_REL`."""
+    global _warned_f32_fallback
+    solver, Ag, bg = entry["solver"], entry["Ag"], entry["bg"]
+    bg[...] = b
+    solver.reset_operands(b=bg)
+    x = solver.solve().astype(b.dtype)
+    x, rel, _ = _cudss_refine(solver, Ag, bg, x, b, cp, target=_REFINE_TARGET_F32)
+    solver.reset_operands(b=bg)
+    if rel <= _CLEAN_REL:
+        return x
+    # The single-precision factor is not a usable preconditioner here (too ill-conditioned for float32):
+    # factor in double instead, for this pattern from now on.
+    if not _warned_f32_fallback:
+        _warned_f32_fallback = True
+        warnings.warn(
+            f"jno.solve.lu(float32=True): refinement of the single-precision factorization of a "
+            f"{shape[0]}x{shape[1]} operator stopped at relative residual {rel:.2e}, short of {_CLEAN_REL:.0e} -- "
+            f"the operator is too ill-conditioned for float32. It is factored in float64 instead, from now on "
+            f"for this sparsity pattern; float32=False saves the wasted single-precision factorization.",
+            RuntimeWarning,
+            stacklevel=2,
+        )
+    solver.free()
+    bg = entry["bg"] = cp.asfortranarray(b.copy()) if b.ndim > 1 else b.copy()
+    solver = entry["solver"] = nsa.DirectSolver(Ag, bg, options=entry["opts"])
+    entry["As"] = None
+    solver.plan()
+    solver.factorize()
+    entry["perturbed"] = _cudss_check_factorization(solver, Ag, bg, cp, shape)
+    x = solver.solve()
+    if entry["perturbed"]:
+        x, _, _ = _cudss_refine(solver, Ag, bg, x, bg, cp)
+        solver.reset_operands(b=bg)
+    return x
+
+
+def cudss_lu_solve(A, b, *, float32: bool = False):
     """Sparse-direct solve factored on the GPU by **NVIDIA cuDSS**, driven from the device.
 
     Same contract as :func:`sparse_lu_solve` -- ``(A, b) -> x``, jit-compatible, reverse-mode
@@ -866,6 +933,10 @@ def cudss_lu_solve(A, b):
     w.r.t. the right-hand side) arrives as ONE block right-hand side -- see
     :func:`_vmapped_direct_solve`.
 
+    ``float32=True`` factors in single precision and refines each answer in double to the double answer
+    (:func:`_cudss_mixed_solve`), the adjoint's transpose solves too: measured 2.2x (8k unknowns) to 6.0x (216k)
+    faster per factorize + solve than double on lap3d, RTX 3070, in 1-2 refinement steps.
+
     Requires the optional stack (``nvmath-python``, ``cudss``, ``cupy``) and a GPU; raises a clear
     ``ImportError`` otherwise. The callback is forward-only (the ``custom_linear_solve`` firewall
     means it need not be differentiable itself).
@@ -893,10 +964,13 @@ def cudss_lu_solve(A, b):
     # columns of a subspace-iteration block every sweep.
     bshape = (n,) if b.ndim == 1 else (n, int(b.shape[1]))
 
+    # only an explicit choice changes the call, so what wraps or stubs _cudss_host_solve need not know the option
+    kw = {"float32": True} if float32 else {}
+
     def _call(rhs, transpose):
         return jax.pure_callback(
             lambda d, i, r: _vmapped_direct_solve(
-                lambda dd, ii, rr, tt: _cudss_host_solve(dd, ii, rr, shape, tt), d, i, r, len(bshape), transpose
+                lambda dd, ii, rr, tt: _cudss_host_solve(dd, ii, rr, shape, tt, **kw), d, i, r, len(bshape), transpose
             ),
             jax.ShapeDtypeStruct(bshape, rhs.dtype),
             A.data,
