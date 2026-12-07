@@ -889,9 +889,20 @@ class _TraceFVM(StrongFormProblem):
         return hit
 
     def _defaults(self, A, linear, precond):
-        """``cg`` + ``amg`` for a symmetric operator, ``gmres`` + ``ilu`` otherwise."""
+        """Automatic solver + preconditioner from ``A`` (or legacy ``cg+amg`` / ``gmres+ilu`` if disabled)."""
         if linear is not None:
             return linear, precond
+        from ..utils.solver.auto import auto_solver_enabled, select_for_operator
+
+        if auto_solver_enabled():
+            return select_for_operator(
+                A,
+                linear=linear,
+                precond=precond,
+                dim=getattr(self.domain, "dimension", None),
+                mode="linear",
+                tol=1e-12,
+            )
         a, b = self._symmetry_probe(A)
         symmetric = abs(a - b) <= _rtol() * max(abs(a), abs(b), np.finfo(float).tiny)
         if symmetric:

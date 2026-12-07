@@ -28,12 +28,17 @@ SADDLE = "saddle-point system"
 
 @pytest.fixture(autouse=True)
 def _x64():
+    from jno.utils.solver.auto import auto_solver_enabled, set_auto_solver
+
     prev = jax.config.jax_enable_x64
+    prev_auto = auto_solver_enabled()
     jax.config.update("jax_enable_x64", True)
+    set_auto_solver(False)
     try:
         yield
     finally:
         jax.config.update("jax_enable_x64", prev)
+        set_auto_solver(prev_auto)
 
 
 def _stokes(size=0.4):

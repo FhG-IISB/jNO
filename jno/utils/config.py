@@ -361,6 +361,7 @@ def setup(
     compile_cache: bool | str | None = None,
     lu_stack: int | None = None,
     matvec_format: str | None = None,
+    auto_solver: bool | None = None,
 ) -> str:
     """Initialise logging and return the run directory for *script_file*.
 
@@ -447,6 +448,13 @@ def setup(
               small 3-D Laplacian on the same card.
             * ``"csr"`` / ``"coo"`` — force one, e.g. for reproducible timings or to rule the choice out
               while debugging. Both are exact, differentiable and vmappable.
+        auto_solver: Automatic linear solver and preconditioner selection when ``linear=`` is omitted.
+
+            * ``None`` (default) — read ``[jno] auto_solver`` from the TOML config; ``True`` if absent.
+            * ``True`` — probe the assembled operator once on the host (~0.3–1 ms) and choose both
+              linear solver and preconditioner from its size, dimension, symmetry, diagonal structure,
+              and conditioning.
+            * ``False`` — keep the legacy Jacobi-BiCGStab default.
 
     Returns:
         The path of the run directory (created if absent).
@@ -507,6 +515,13 @@ def setup(
     from .solver.matvec_format import set_matvec_format
 
     set_matvec_format(get_config().get("jno", {}).get("matvec_format", "auto") if matvec_format is None else matvec_format)
+
+    # --- Automatic linear solver & preconditioner selection (explicit kwarg wins over TOML; default True) ---
+    from .solver.auto import set_auto_solver
+
+    set_auto_solver(
+        bool(get_config().get("jno", {}).get("auto_solver", True)) if auto_solver is None else bool(auto_solver)
+    )
 
     # --- Optional Weights & Biases ---
     _init_wandb(wandb, stem, str(dire))
