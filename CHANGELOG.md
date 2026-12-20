@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.4.4] — 2026-12-20
 
 jNO gains a finite-volume method. `jno.fvm` solves the same constraint list as `jno.fdm` by integrating every term over a control volume, so it conserves to round-off and handles convection-dominated flow, shocks, systems of conservation laws and incompressible flow. Nothing in it is specific to a PDE: the fluxes, limiters, well-balancing, boundary conditions and pressure-velocity coupling all read the expressions you write. And `jno.core` couples `jno.fem`, `jno.fdm` and `jno.fvm` problems on their own meshes through interface conditions written as for one problem, differentiably: a `jno.core` loss trains a parameter through the coupling.
 
@@ -26,6 +26,7 @@ jNO gains a finite-volume method. `jno.fvm` solves the same constraint list as `
 - A neural operator's output as the trial of `jno.fem`: `u = net(rho).field.bind(x=xi, y=yi)`, written where the unknown goes, makes `jno.fem` return the FE residual `A u - b(rho)` of the prediction, per sample of a batched domain, and `.solve(precond=...)` preconditions it with any `jno.precond` spec: a physics-informed loss for operator learning without labels (Wen, Mishra & Zeinhofer 2026). Essential rows are imposed on the prediction, not trained for; linear forms only. Example: `docs/tutorial_examples/11_operator_learning/preconditioned_pino_poisson_2d.py`, an FNO for Poisson trained on a multigrid-preconditioned residual.
 
 ### Fixed
+- `pip install jax-numerical-operators[cudss]` installs a working cuDSS stack again: nvmath-python is capped below 1.1, which requires cuDSS >= 1.0 while the `nvidia-cudss-cu12` wheels stop at 0.8. The pixi `fem` environment carries the cuDSS packages.
 - `jno.fdm`: a nodal data field injected as a traced value (`extra_params`, a march's `_override`: how a coupling and a `jno.core` inverse pass it) was read as `(N,)` where its stored value is `(N, 1)`, so a Neumann row `∇u·n - g` broadcast to `(N, N)`, lost its gradient part and the solve was singular (NaN with `lu`); a march read a Dirichlet data value from its stored value and ignored the injected one.
 - `jno.fem`: a nodal field parameter in a boundary term failed with a broadcast error; a coupling's nodal data in an essential condition are read at solve time.
 - `jno.fem`: a slip wall `n·u = 0` meeting a face whose essential condition already fixes the normal component (a rolling contact beside a clamped face) was refused at build ("prescribed DOF ... was eliminated by a weighted tie"). A prescribed component is never the elimination's pivot now, and a slip condition left with only prescribed components is dropped when their values satisfy it and raises when they contradict it.
