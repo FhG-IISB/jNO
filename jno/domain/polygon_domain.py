@@ -1576,6 +1576,7 @@ class PolygonDomain(domain):
         time_value: Optional[float] = None,
         where=None,
         region=None,
+        nodes=None,
     ) -> "tuple[Variable, ...]": ...
 
     @overload
@@ -1594,6 +1595,7 @@ class PolygonDomain(domain):
         time_value: Optional[float] = None,
         where=None,
         region=None,
+        nodes=None,
     ) -> Any: ...
 
     # docstring-from: jno.domain.domain_class.domain.variable
@@ -1612,6 +1614,7 @@ class PolygonDomain(domain):
         time_value: Optional[float] = None,
         where=None,
         region=None,
+        nodes=None,
     ) -> Any:
         """Create Variable placeholders for a tagged point set or tensor.
 
@@ -1678,6 +1681,10 @@ class PolygonDomain(domain):
                 slice is taken (default: the start time).
             region: With ``where=``, restrict the new tag to one body or region -- the way to pick a
                 single side of a non-conforming interface.
+            nodes: For a spectral problem (``domain.unknown(space="spectral", ...)``): the node set the points
+                belong to -- a spectral unknown (its own nodes) or ``jno.sp.gauss(...)`` /
+                ``jno.sp.lobatto(...)``. Without it, a domain with a spectral unknown hands back the first such
+                unknown's nodes on ``tag``; no mesh is built. See ``docs/methods/spectral.md``.
 
         Returns:
             For point sets: Tuple of Variable placeholders, one per dimension.
@@ -1688,6 +1695,8 @@ class PolygonDomain(domain):
                 from a separate ``domain.variable(region)`` / ``split=True`` call.)
             For tensor tags: Single TensorTag placeholder.
         """
+        if nodes is not None:
+            raise TypeError("domain.variable(..., nodes=...): spectral node sets are not supported on a polygon domain.")
         # Define-and-fetch: a predicate names the region here, then we return its coordinates.
         if where is not None:
             self.tag(tag, where, region=region)
