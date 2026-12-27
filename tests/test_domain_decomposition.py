@@ -981,3 +981,69 @@ def test_fdm_region_keeps_second_order_whether_or_not_it_starts_on_a_coefficient
     field, so both layouts are second order."""
     e1, e2 = _jump_layout_error(0.1, fdm_start), _jump_layout_error(0.05, fdm_start)
     assert e2 < 2.5e-3 and e1 / e2 > 3.0, (e1, e2)
+
+
+def _two_halves(size=0.1):
+    """The unit square split at x = 0.5, with a ``fem(k)`` builder for ``-k Δu = 1 + 4x`` on a half
+    and a single-domain FEM reference for a coefficient that jumps at the split."""
+    import jno.jnp_ops as jnn
+
+    regions = {"L": box(0.0, 0.0, 0.5, 1.0), "R": box(0.5, 0.0, 1.0, 1.0)}
+    d = jno.domain(box(0.0, 0.0, 1.0, 1.0))
+    for tag, region in regions.items():
+        d.region(tag, region)
+    d.build_mesh(mesh_size=size)
+    xb, yb, _ = d.variable("boundary", split=True)
+
+    def fem(tag, k):
+        x, y, _ = d.variable(tag, split=True)
+        u = d.unknown()
+        a, w = u.bind(x=x, y=y), u.test().bind(x=x, y=y)
+        kx = jnn.where(x < 0.5, *k) if isinstance(k, tuple) else k
+        return jno.fem([kx * (a.x * w.x + a.y * w.y) - (1.0 + 4.0 * x) * w, u(xb, yb) - 0.0])
+
+    def reference(k_left, k_right):
+        return np.asarray(fem("interior", (k_left, k_right)).solve()).reshape(-1)
+
+    return regions, fem, reference
+
+
+def _rel(u, ref):
+    return float(np.linalg.norm(np.asarray(u).reshape(-1) - ref) / np.linalg.norm(ref))
+
+
+@pytest.mark.parametrize("k_left, k_right", [(1.0, 5.0), (5.0, 1.0), (1.0, 100.0)])
+def test_line_dn_converges_in_either_order_at_a_coefficient_jump(k_left, k_right):
+    """The first FEM problem of the list is the Neumann side. With the softer side there a fixed relaxation
+    factor of 0.5 diverged from a contrast of about 3 (1e129 at 5, no warning)."""
+    from jno.dd import couple
+
+    regions, fem, reference = _two_halves()
+    ref = reference(k_left, k_right)
+    pair = [(fem("L", k_left), regions["L"]), (fem("R", k_right), regions["R"])]
+    for order in (pair, pair[::-1]):
+        u, info = couple(order).solve(return_info=True)
+        assert info["iterations"] < 20
+        assert _rel(u, ref) < 1e-5
+
+
+def test_line_dn_gradient_at_a_coefficient_jump():
+    """The differentiable path runs the same iteration: the softer, trainable side first, contrast 5."""
+    import jax
+
+    from jno.dd import couple
+
+    regions, fem, _ = _two_halves()
+    k = jno.np.parameter((1,), name="k")
+    node = couple([(fem("L", k), regions["L"]), (fem("R", 5.0), regions["R"])]).solve(tol=1e-10)
+    mean = lambda v: jnp.mean(node.fn(jnp.array([v])))  # noqa: E731
+    fd = float(mean(1.0 + 1e-4) - mean(1.0 - 1e-4)) / 2e-4
+    np.testing.assert_allclose(float(jax.grad(mean)(1.0)), fd, rtol=1e-4)
+
+
+def test_line_dn_warns_when_it_stops_at_max_iter():
+    from jno.dd import couple
+
+    regions, fem, _ = _two_halves()
+    with pytest.warns(UserWarning, match="did not reach tol"):
+        couple([(fem("L", 1.0), regions["L"]), (fem("R", 5.0), regions["R"])]).solve(max_iter=2)
