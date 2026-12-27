@@ -2056,7 +2056,12 @@ class _TraceFDM(StrongFormProblem):
             mask_host = np.ones(self._Ntot)
             mask_host[self._dirichlet_dofs()] = 0.0
             mask = jnp.asarray(mask_host)
-        matvec = lambda v: jax.jvp(residual, (at,), (v * mask,))[1] * mask  # noqa: E731
+        tangent = lambda v: jax.jvp(residual, (at,), (v * mask,))[1] * mask  # noqa: E731
+        # A coefficient the user closed over is a tracer under `jax.grad`. The V-cycle is a preconditioner, so
+        # it is built at the coefficient's current value and carries no derivative of its own.
+        hoisted, held = jax.closure_convert(tangent, at)
+        held = [jax.lax.stop_gradient(h) for h in held]
+        matvec = lambda v: hoisted(v, *held)  # noqa: E731
         vcycle = self._lattice_vcycle(matvec, self._Ntot)
         if vcycle is None:
             return None

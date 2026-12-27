@@ -390,3 +390,20 @@ def test_a_non_shape_geometry_cannot_ask_for_a_lattice():
     is a `shape` method, so the request is unspellable rather than refused at runtime."""
     assert not hasattr(box(0.0, 0.0, 1.0, 1.0), "structured")
     assert jno.domain(box(0.0, 0.0, 1.0, 1.0)).grid is None  # still meshes, just unstructured
+
+
+@pytest.mark.parametrize("power", [1, 3])
+def test_grad_through_a_structured_solve_of_a_closed_over_coefficient(power):
+    """``jax.grad`` over a plain number in the operator (not a ``jno.np.parameter``): the multigrid setup read
+    its stencil with ``float`` and met the tracer, for a linear and a nonlinear reaction alike."""
+
+    def loss(s):
+        d = jno.domain(jno.shape.rect(0, 0, 1, 1, size=1 / 16).structured())
+        x, y, _ = d.variable("interior", split=True)
+        xb, yb, _ = d.variable("boundary", split=True)
+        u = d.unknown()
+        v = u.bind(x=x, y=y)
+        return jnp.mean(jnp.asarray(jno.fdm([-v.xx - v.yy + s * v**power - 10.0, u(xb, yb) - 0.0]).solve()) ** 2)
+
+    fd = float(loss(2.0 + 1e-3) - loss(2.0 - 1e-3)) / 2e-3
+    np.testing.assert_allclose(float(jax.grad(loss)(2.0)), fd, rtol=1e-4)
