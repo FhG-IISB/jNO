@@ -441,9 +441,20 @@ def _line_dn_map(fem_prob, other_prob, geo, fem_vals, other_vals):
     return phi
 
 
+def _aitken(theta, r_old, r_new):
+    """Aitken's next relaxation factor from two successive interface residuals (Irons & Tuck 1969). A fixed
+    factor diverges once the Dirichlet side is about three times as stiff as the Neumann side."""
+    import jax.numpy as jnp
+
+    dr = r_new - r_old
+    dd = jnp.vdot(dr, dr)
+    return jnp.where(dd > 0, -theta * jnp.vdot(r_old, dr) / jnp.where(dd > 0, dd, 1.0), theta)
+
+
 def _line_dn_custom_root(phi, geo, *, tol, max_iter, theta):
     """Converge ``U = Φ(U)`` and return it, **differentiable** via ``jax.lax.custom_root``. Forward:
-    relax only the interface component (the numpy driver's iteration). Residual: ``f0(U) = U - Φ(U)``."""
+    relax only the interface component, by ``theta`` in the first sweep and :func:`_aitken` after it.
+    Residual: ``f0(U) = U - Φ(U)``."""
     import jax
     import jax.numpy as jnp
 
@@ -454,17 +465,19 @@ def _line_dn_custom_root(phi, geo, *, tol, max_iter, theta):
 
     def forward(_f, U0):
         def cond(s):
-            _U, r, k = s
-            return (r > tol) & (k < max_iter)
+            _U, _rg, _th, step, k = s
+            return (step > tol) & (k < max_iter)
 
         def body(s):
-            U, _r, k = s
+            U, rg_old, th, _step, k = s
             p = phi(U)
-            un = p.at[gam].set((1.0 - theta) * U[gam] + theta * p[gam])  # relax the interface only
-            return un, jnp.max(jnp.abs(un - U)), k + 1
+            rg = p[gam] - U[gam]
+            th = jnp.where(k > 0, _aitken(th, rg_old, rg), th)
+            un = p.at[gam].set(U[gam] + th * rg)  # relax the interface only
+            return un, rg, th, jnp.max(jnp.abs(p - U)), k + 1
 
-        U, _r, _k = jax.lax.while_loop(cond, body, (U0, jnp.asarray(jnp.inf), 0))
-        return U
+        start = (U0, jnp.zeros(gam.shape, U0.dtype), jnp.asarray(theta, U0.dtype), jnp.asarray(jnp.inf), 0)
+        return jax.lax.while_loop(cond, body, start)[0]
 
     bicg = lambda mv, rr: bicgstab(mv, rr, tol=1e-11, maxit=10000)
     tangent = lambda g, y: jax.lax.custom_linear_solve(g, y, bicg, transpose_solve=bicg)
@@ -473,25 +486,37 @@ def _line_dn_custom_root(phi, geo, *, tol, max_iter, theta):
 
 def _line_dn_forward_eager(phi, geo, *, tol, max_iter, theta):
     """Host-controlled DN relaxation for the plain (no trainable parameter) forward solve — JAX sweep
-    (jit'd once), Python convergence check. Returns ``(U, iters, interface_step)``."""
+    (jit'd once), Python convergence check on the unrelaxed step ``max|Φ(U) - U|``. A run that reaches
+    ``max_iter`` with that step above ``tol`` warns. Returns ``(U, iters, interface_step)``."""
+    import warnings
+
     import jax
     import jax.numpy as jnp
 
     gam, n = jnp.asarray(geo["gamma"]), geo["n"]
 
     @jax.jit
-    def sweep(U):
+    def sweep(U, rg_old, th, first):
         p = phi(U)
-        un = p.at[gam].set((1.0 - theta) * U[gam] + theta * p[gam])
-        return un, jnp.max(jnp.abs(un - U))
+        rg = p[gam] - U[gam]
+        th = jnp.where(first, th, _aitken(th, rg_old, rg))
+        return p.at[gam].set(U[gam] + th * rg), rg, th, jnp.max(jnp.abs(p - U))
 
     U = jnp.zeros(n)
+    rg, th = jnp.zeros(gam.shape), jnp.asarray(theta, U.dtype)
     step, it = float("inf"), 0
     for it in range(1, max_iter + 1):
-        U, s = sweep(U)
+        U, rg, th, s = sweep(U, rg, th, it == 1)
         step = float(s)
         if step < tol:
             break
+    else:
+        warnings.warn(
+            f"couple(...).solve: the line Dirichlet-Neumann iteration did not reach tol={tol:g} in "
+            f"max_iter={max_iter} sweeps (the iterate still changes by {step:.3e} per sweep), so the result is "
+            "not a solution. Raise max_iter, or list the stiffer FEM subdomain first: it becomes the Neumann side.",
+            stacklevel=4,
+        )
     return U, it, step
 
 
