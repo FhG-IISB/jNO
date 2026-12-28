@@ -755,11 +755,9 @@ class _TraceFDM(StrongFormProblem):
             exprs = [_unwrap(expr)]
         else:
             exprs = [_unwrap(self._pde[k]) for k in range(len(self.unknowns))]
-        # Not on a sub-region: a domain-decomposition subdomain exports its interface flux from the
-        # area-weighted gradient, which is consistent with the per-axis stencil but not the cotangent one;
-        # fused, the FEM/FDM Dirichlet–Neumann iteration diverged (1e103). A cotangent-consistent interface
-        # flux (the P1 reaction, as for a FEM subdomain) would lift this.
-        if self.domain.mesh_connectivity.get("grid") is None and getattr(self, "region", None) is None:
+        # On a sub-region too: a line-coupled subdomain exports the P1 reaction as its interface flux
+        # (`jno.dd`), which is consistent with the cotangent Laplacian.
+        if self.domain.mesh_connectivity.get("grid") is None:
             exprs = [_fuse_fd_laplacian(e, int(self.domain.dimension)) for e in exprs]
         return exprs
 

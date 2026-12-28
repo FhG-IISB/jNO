@@ -55,26 +55,6 @@ def _element_partition(pts, tris, geom0):
     return [nodes0, nodes1], gamma
 
 
-def _interface_edge_lengths(pts, tris, gamma):
-    """Nodal edge-lengths ``ell_i`` on the interface (half-sum of the interface edges at node ``i``) — the
-    weight that turns a pointwise flux into a consistent FEM Neumann nodal load ``g_i * ell_i``."""
-    gs = {int(x) for x in gamma}
-    ell = np.zeros(len(pts))
-    seen: set = set()
-    for t in tris:
-        for a, b in ((t[0], t[1]), (t[1], t[2]), (t[2], t[0])):
-            a, b = int(a), int(b)
-            if a in gs and b in gs:
-                key = (min(a, b), max(a, b))
-                if key in seen:
-                    continue
-                seen.add(key)
-                L = float(np.linalg.norm(pts[a] - pts[b]))
-                ell[a] += L / 2
-                ell[b] += L / 2
-    return ell
-
-
 def _interface_normal(pts, gamma, into_geom):
     """Unit normal of the (straight) interface line, oriented to point INTO ``into_geom`` (the Neumann
     region). This is the Dirichlet region's outward normal — the direction of the flux it exports."""
@@ -91,6 +71,24 @@ def _interface_normal(pts, gamma, into_geom):
     if not bool(_region_mask(probe, into_geom)[0]):
         nrm = -nrm
     return nrm
+
+
+def _one_sided_stiffness(pts, tris, gamma, nodes):
+    """``(K, m)`` of the P1 elements on ONE side of the interface, for the rows of the interface nodes:
+    ``(K u)_i = Σ_T |T| ∇u·∇φ_i`` and the lumped mass ``m_i = Σ_T |T| / 3``."""
+    inside = np.zeros(len(pts), bool)
+    inside[nodes] = True
+    row = np.full(len(pts), -1)
+    row[gamma] = np.arange(len(gamma))
+    K, m = np.zeros((len(gamma), len(pts))), np.zeros(len(gamma))
+    for t in tris[inside[tris].all(axis=1)]:
+        P = np.column_stack([np.ones(3), pts[t]])
+        area = 0.5 * abs(np.linalg.det(P))
+        grads = np.linalg.inv(P)[1:]  # column a: ∇φ_a on this element
+        for a in np.nonzero(row[t] >= 0)[0]:
+            K[row[t[a]], t] += area * (grads[:, a] @ grads)
+            m[row[t[a]]] += area / 3.0
+    return K, m
 
 
 def _region_edge_nodes(cells, mask):
@@ -318,13 +316,12 @@ def _schwarz_forward_eager(solve0, solve1, mask0, c0, c1, overlap, n, *, tol, ma
 # The subdomains meet at a single interface line Γ (no overlap). The FEM side is the **Neumann** side
 # (Γ is a free DOF that carries the interface flux load); the other side is the **Dirichlet** side (Γ
 # pinned to the interface values). One sweep Φ(U): the Dirichlet side solves with Γ pinned to U|Γ, its
-# interface flux is recovered (FEM reaction ``(A u - b)|Γ`` / FDM ``(∇u·n)·ℓ``), the Neumann side solves
+# interface flux is recovered (the P1 reaction of that side's elements), the Neumann side solves
 # with that flux, and the two are combined. The coupled solution is the fixed point ``U = Φ(U)``.
 # Differentiable via ``jax.lax.custom_root``: the forward relaxes only the interface component (matching
 # the numpy driver's convergence), and the tangent solve of ``(I - Φ')`` is a matrix-free BiCGStab —
 # so a trainable parameter (e.g. a FEM coefficient) reaches the loss through the converged fixed point.
-# The FDM interface flux is *two-sided* (its gradient stencil at Γ reaches into the Neumann region), so
-# the fixed-point variable is the full field, not only Γ.
+# An FDM side may use a scheme that reads across Γ, so the fixed-point variable is the full field, not only Γ.
 # ---------------------------------------------------------------------------
 
 
@@ -357,7 +354,7 @@ def _fdm_extra_params(prob, param_values):
 def _line_geometry(probs, geoms):
     """Host-side line-DN geometry (runs once, never differentiated): the interface nodes ``gamma``, the
     Neumann/Dirichlet sides (``ni``/``di`` — FEM is Neumann), each region's node set, the empty
-    (non-region) rows, the interface nodal edge-lengths ``ell`` and unit normal ``nrm``."""
+    (non-region) rows, the unit normal ``nrm`` and, for an FDM Dirichlet side, that side's P1 rows ``side_D``."""
     dom = probs[0].domain
     dim = int(getattr(dom, "dimension", 2))
     pts = np.asarray(dom.mesh_connectivity["points"])[:, :dim]
@@ -382,8 +379,9 @@ def _line_geometry(probs, geoms):
         "Nint": np.setdiff1d(region_nodes[ni], gamma),  # Neumann interior (fed to the Dirichlet solve)
         "nonN": np.setdiff1d(np.arange(n), region_nodes[ni]),  # empty rows of the region-local Neumann matrix
         "nonD": np.setdiff1d(np.arange(n), region_nodes[di]),
-        "ell": _interface_edge_lengths(pts, tris, gamma),
         "nrm": _interface_normal(pts, gamma, geoms[ni]),  # Dirichlet outward normal = into the Neumann region
+        "side_D": None if _is_fem(probs[di]) else _one_sided_stiffness(pts, tris, gamma, region_nodes[di]),
+        "pts": pts,
         "mask_N": mask_N,  # nodes owned by the Neumann side (incl. gamma)
         "ni": ni,
         "di": di,
@@ -393,13 +391,14 @@ def _line_geometry(probs, geoms):
 def _line_dn_map(fem_prob, other_prob, geo, fem_vals, other_vals):
     """Build the differentiable one-sweep map ``Φ(U) -> new combined field`` for given resolved parameters
     (``fem_vals`` for the Neumann FEM, ``other_vals`` for the Dirichlet side)."""
+    import jax
     import jax.numpy as jnp
 
-    from .fdm import gradient as _grad
+    from .fdm import laplacian as _lap
 
     gam, nonn = jnp.asarray(geo["gamma"]), jnp.asarray(geo["nonN"])
     nint, maskN = jnp.asarray(geo["Nint"]), jnp.asarray(geo["mask_N"])
-    ellg, nrmj = jnp.asarray(geo["ell"][geo["gamma"]]), jnp.asarray(geo["nrm"])
+    nrmj = jnp.asarray(geo["nrm"])
     dom = geo["dom"]
 
     # Neumann (FEM) side: A(θ) region-local, empty rows pinned to identity, gamma a FREE DOF whose row
@@ -422,7 +421,7 @@ def _line_dn_map(fem_prob, other_prob, geo, fem_vals, other_vals):
 
         def dirichlet_flux(uD):
             return (AD @ uD - bD)[gam]
-    else:  # Dirichlet side is FDM → pointwise strong-form flux, consistent nodal load via edge-length
+    else:  # Dirichlet side is FDM → the same reaction, from the P1 elements of that side
         extra = _fdm_extra_params(other_prob, other_vals)
 
         def dirichlet_solve(lam, U):
@@ -430,8 +429,19 @@ def _line_dn_map(fem_prob, other_prob, geo, fem_vals, other_vals):
             vals = jnp.concatenate([jnp.asarray(lam), U[nint]])
             return jnp.asarray(other_prob._steady_solve(extra_params=extra or None, extra_pins=(pins, vals))).reshape(-1)
 
+        residual = other_prob._pde_residual_fn(extra_params=extra or None)
+        K_D, m_D = (jnp.asarray(a) for a in geo["side_D"])
+        bend = 0.5 * ((jnp.asarray(geo["pts"]) - geo["pts"][geo["gamma"][0]]) @ nrmj) ** 2  # ∂²/∂n² = 1
+        # An end of the interface on a prescribed outer boundary has a prescribed value, so it takes no load.
+        free = jnp.asarray(~np.isin(geo["gamma"], other_prob._dirichlet_dofs()))
+
         def dirichlet_flux(uD):
-            return (_grad(uD, dom)[gam] @ nrmj) * ellg
+            # The residual at Γ is `-k Δu + g`. Its response to `bend` over the Laplacian's own is `-k`, and
+            # `g` (source, reaction, advection) is what the diffusion term leaves over.
+            r, dr = (v.reshape(-1)[gam] for v in jax.jvp(residual, (uD,), (bend,)))
+            k = -dr / _lap(bend, dom)[gam]
+            g = r + k * _lap(uD, dom)[gam]
+            return jnp.where(free, jnp.sign(k) * (k * (K_D @ uD) + g * m_D), 0.0)
 
     def phi(U):
         uD = dirichlet_solve(U[gam], U)

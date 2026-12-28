@@ -200,9 +200,8 @@ The built-in stencils (parsed from the scheme string) are:
     and `ui.laplacian(x, y)` with the default scheme all become the cotangent Laplacian (0.047 and 0.004 on
     the same two problems). The fusion needs every spatial axis once, with one shared coefficient.
     `a·ui.xx + b·ui.yy`, a partial sum in 3-D, and an explicit sub-scheme are left as written, and
-    `scheme="finite_difference:area_weighted"` still gives the gradient-of-gradient stencil. One exception:
-    an FDM problem posed on a named sub-region (a domain-decomposition subdomain) keeps the per-axis
-    stencil for now, because its interface flux is only consistent with that stencil.
+    `scheme="finite_difference:area_weighted"` still gives the gradient-of-gradient stencil. The same
+    holds for an FDM problem posed on a named sub-region (a domain-decomposition subdomain).
 
 An unknown sub-scheme (a typo, or one jNO does not have, such as `":upwind"`) raises. It used to fall
 through silently to the default area-weighted stencil.
